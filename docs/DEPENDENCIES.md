@@ -1,25 +1,30 @@
 # Dependencies
 
 DRED keeps to the Go standard library and as few well-known libraries as possible. Anything beyond a SQLite driver,
-an OIDC/JWT library and a migration tool needs Kaihanga's approval first.
+an OIDC/JWT library and a migration tool needs Kaihanga's approval first. The PostgreSQL driver was approved on
+2026-12-17.
 
 ## Direct
 
 | Module | Version | Why | Instead of |
 |---|---|---|---|
 | `modernc.org/sqlite` | v1.60.1 | The SQLite driver (`database/sql`), the default database. Pure Go, so the binary builds with `CGO_ENABLED=0` and cross-compiles. | `mattn/go-sqlite3`, which needs cgo and a C compiler |
+| `github.com/jackc/pgx/v5` | v5.10.0 | The PostgreSQL driver, through its `database/sql` adapter (`pgx/v5/stdlib`). Pure Go. Used when `postgres` is configured. | `lib/pq`, which is in maintenance mode and points users to pgx |
 | `github.com/go-jose/go-jose/v4` | v4.1.4 | Checks OIDC ID tokens: JWS signature verification (RS256, PS256, ES256, EdDSA), JWKS parsing, standard claim checks. Also signs tokens in the test stub provider. | Hand-written JWT checks, which are easy to get subtly wrong |
 
 ## Indirect
 
 These come with `modernc.org/sqlite`: `modernc.org/libc`, `modernc.org/mathutil`, `modernc.org/memory`,
 `golang.org/x/sys`, `github.com/dustin/go-humanize`, `github.com/google/uuid`, `github.com/mattn/go-isatty`,
-`github.com/ncruces/go-strftime`, `github.com/remyoudompheng/bigfft`. `go.sum` pins them all.
+`github.com/ncruces/go-strftime`, `github.com/remyoudompheng/bigfft`. These come with `jackc/pgx`:
+`github.com/jackc/pgpassfile`, `github.com/jackc/pgservicefile`, `github.com/jackc/puddle/v2`, `golang.org/x/sync`,
+`golang.org/x/text`. `go.sum` pins them all.
 
 ## Written here instead of taken as a dependency
 
-* **Migrations:** a small runner in `internal/sqlitestore` applies the embedded `migrations/NNNN_*.sql` files in
-  order, each in a transaction, recorded in `schema_migrations`. No migration tool was needed.
+* **Migrations:** a small runner in `internal/sqlstore` applies each store's embedded `migrations/NNNN_*.sql` files
+  in order, each in a transaction (under an advisory lock on PostgreSQL), recorded in `schema_migrations`. No
+  migration tool was needed.
 * **The OIDC client flow** (discovery, authorisation URL, PKCE S256, token exchange): standard library HTTP, with
   go-jose only for the token checks. `coreos/go-oidc` and `golang.org/x/oauth2` were not needed.
 * **GitHub sign-in:** standard library HTTP (GitHub is OAuth 2, not OIDC, for users).
@@ -33,5 +38,3 @@ These come with `modernc.org/sqlite`: `modernc.org/libc`, `modernc.org/mathutil`
   paragraphs. Needs approval.
 * **WebP re-encoding of screenshots** (spec 3.2): the standard library cannot write WebP. Needs a decision when
   screenshots are built.
-* **PostgreSQL** (decision 12): a driver such as `jackc/pgx` behind the same `catalog.Store` interface. Needs approval
-  when it is built.

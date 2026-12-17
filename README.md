@@ -1,7 +1,8 @@
 # DRED
 
 DRED is a catalogue and update service for WildStar addons. It is one Go binary with its own accounts and roles,
-SQLite storage, and release files stored on disk by content hash. It runs on its own, with no Bezgelor server.
+SQLite or PostgreSQL storage, and release files stored on disk by content hash. It runs on its own, with no Bezgelor
+server.
 The specification is in [docs/SPEC.md](docs/SPEC.md), and the dependencies and the reasons for each are in
 [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md).
 
@@ -26,6 +27,9 @@ make lint    # gofmt check + go vet
 make test    # all tests
 make build   # bin/dred and bin/oidcstub
 ```
+
+The PostgreSQL store's tests skip unless `DRED_TEST_POSTGRES` names a database where they may create and drop
+schemas, for example `DRED_TEST_POSTGRES=postgres://postgres:postgres@127.0.0.1:5432/postgres make test`.
 
 ## Try it locally
 
@@ -60,6 +64,7 @@ secrets in the environment.
 | `base_url` | `DRED_BASE_URL` | `http://localhost:8080` | Public origin. Redirect URIs use it, and an `https` origin makes cookies Secure |
 | `data_dir` | `DRED_DATA_DIR` | `data` | Holds `dred.db` and `files/` |
 | `database` | `DRED_DATABASE` | `<data_dir>/dred.db` | SQLite file |
+| `postgres` | `DRED_POSTGRES` | none | PostgreSQL URL; when set, DRED uses it instead of the SQLite file. Keep it in the environment, since it may hold a password |
 | `site_name` | `DRED_SITE_NAME` | `DRED` | Name shown on pages |
 | `providers` | `DRED_PROVIDER_<NAME>_CLIENT_ID`, `_CLIENT_SECRET`, `_ISSUER` | none | Sign-in providers, see below |
 | `local_passwords` | `DRED_LOCAL_PASSWORDS` | `false` | Allow local password accounts |
@@ -79,6 +84,20 @@ A provider looks like this:
 Register `<base_url>/auth/<name>/callback` as the redirect URI with each provider. For OIDC, DRED reads the
 provider's discovery document and requires its `issuer` to match the configured one. It uses the authorisation
 code flow with PKCE (S256) and checks the ID token's signature, issuer, audience (and `azp`), expiry and nonce.
+
+### PostgreSQL
+
+dred.bezgelor.com runs on the PostgreSQL server Bezgelor already uses, in a database of its own with a login role of
+its own. It never shares a database or a schema with the portal. As a superuser:
+
+```sql
+CREATE ROLE dred LOGIN PASSWORD '...';
+CREATE DATABASE dred OWNER dred;
+REVOKE ALL ON DATABASE dred FROM PUBLIC;
+```
+
+Then set `DRED_POSTGRES=postgres://dred:...@127.0.0.1:5432/dred` and run `dred migrate`. Migrations run in a
+transaction under an advisory lock, so two servers starting together take turns.
 
 ### Accounts and roles
 
@@ -115,7 +134,10 @@ record of who downloaded what.
 cmd/dred            the server and admin commands
 cmd/oidcstub        the stub OIDC provider for local tests
 internal/catalog    domain types and the Store interface
-internal/sqlitestore  SQLite Store and migrations
+internal/sqlstore   the SQL behind the Store, shared by both databases
+internal/sqlitestore  SQLite: opening, driver details, migrations
+internal/pgstore    PostgreSQL: opening, driver details, migrations
+internal/storetest  the behaviour table every Store must pass
 internal/auth       OIDC, GitHub, passwords, PKCE
 internal/web        pages, sign-in, staff forms, API (templates and CSS embedded)
 internal/addonzip   reads toc.xml and dred.json from an addon zip

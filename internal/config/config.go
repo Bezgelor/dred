@@ -43,6 +43,7 @@ type Config struct {
 	BaseURL        string     `json:"base_url"`
 	DataDir        string     `json:"data_dir"`
 	Database       string     `json:"database,omitempty"` // SQLite file; default <data_dir>/dred.db
+	Postgres       string     `json:"postgres,omitempty"` // PostgreSQL URL; set, it replaces the SQLite file
 	SiteName       string     `json:"site_name"`
 	Providers      []Provider `json:"providers,omitempty"`
 	LocalPasswords bool       `json:"local_passwords"`
@@ -95,6 +96,7 @@ func (c *Config) applyEnv(getenv func(string) string) error {
 		"DRED_BASE_URL":  &c.BaseURL,
 		"DRED_DATA_DIR":  &c.DataDir,
 		"DRED_DATABASE":  &c.Database,
+		"DRED_POSTGRES":  &c.Postgres,
 		"DRED_SITE_NAME": &c.SiteName,
 	}
 	for k, p := range str {
@@ -167,6 +169,15 @@ func (c *Config) validate() error {
 	}
 	if strings.ContainsAny(c.Database, "?#") {
 		return fmt.Errorf("database %q: a file path, without ? or #", c.Database)
+	}
+	if c.Postgres != "" {
+		// The URL may hold a password: errors name the setting, never the value.
+		if pu, err := url.Parse(c.Postgres); err != nil || (pu.Scheme != "postgres" && pu.Scheme != "postgresql") || pu.Host == "" {
+			return errors.New("postgres: want a URL such as postgres://dred@127.0.0.1:5432/dred")
+		}
+		if c.Database != "" {
+			return errors.New("database and postgres: set one, not both")
+		}
 	}
 	seen := map[string]bool{}
 	for _, p := range c.Providers {

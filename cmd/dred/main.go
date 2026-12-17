@@ -27,7 +27,9 @@ import (
 	"dred/internal/catalog"
 	"dred/internal/config"
 	"dred/internal/fieldkit"
+	"dred/internal/pgstore"
 	"dred/internal/sqlitestore"
+	"dred/internal/sqlstore"
 	"dred/internal/web"
 )
 
@@ -72,9 +74,9 @@ func run(args []string) error {
 	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
 		return err
 	}
-	st, err := sqlitestore.Open(ctx, cfg.DatabasePath())
+	st, err := openStore(ctx, cfg)
 	if err != nil {
-		return fmt.Errorf("database %s: %w", cfg.DatabasePath(), err)
+		return err
 	}
 	defer st.Close()
 
@@ -102,6 +104,22 @@ func run(args []string) error {
 		return seedFieldKit(ctx, cfg, st, *zipPath, *owner)
 	}
 	return errors.New(usage)
+}
+
+// openStore opens PostgreSQL when configured, else the SQLite file.
+func openStore(ctx context.Context, cfg config.Config) (*sqlstore.Store, error) {
+	if cfg.Postgres != "" {
+		st, err := pgstore.Open(ctx, cfg.Postgres)
+		if err != nil {
+			return nil, fmt.Errorf("postgres: %w", err)
+		}
+		return st, nil
+	}
+	st, err := sqlitestore.Open(ctx, cfg.DatabasePath())
+	if err != nil {
+		return nil, fmt.Errorf("database %s: %w", cfg.DatabasePath(), err)
+	}
+	return st, nil
 }
 
 func serve(ctx context.Context, cfg config.Config, st catalog.Store) error {

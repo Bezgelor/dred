@@ -6,10 +6,11 @@ import (
 	"testing"
 
 	"dred/internal/catalog"
+	"dred/internal/sqlstore"
 	"dred/internal/storetest"
 )
 
-func open(t *testing.T) *Store {
+func open(t *testing.T) *sqlstore.Store {
 	t.Helper()
 	s, err := Open(context.Background(), filepath.Join(t.TempDir(), "dred.db"))
 	if err != nil {
@@ -40,7 +41,7 @@ func TestMigrateIsIdempotent(t *testing.T) {
 }
 
 func migrationFiles(t *testing.T) []string {
-	m, err := migrations()
+	m, err := sqlstore.Migrations(Migrations())
 	if err != nil {
 		t.Fatal(err)
 	}

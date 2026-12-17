@@ -26,12 +26,13 @@ import (
 	"dred/internal/oidcstub"
 	"dred/internal/ratelimit"
 	"dred/internal/sqlitestore"
+	"dred/internal/sqlstore"
 )
 
 type app struct {
 	t     *testing.T
 	srv   *httptest.Server
-	store *sqlitestore.Store
+	store *sqlstore.Store
 	blobs *blob.Store
 	stub  *oidcstub.Provider // provider "stub"
 	other *oidcstub.Provider // provider "other"
