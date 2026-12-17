@@ -24,6 +24,7 @@ import (
 	"dred/internal/config"
 	"dred/internal/github"
 	"dred/internal/ratelimit"
+	"dred/internal/scan"
 	"dred/internal/signing"
 )
 
@@ -56,6 +57,7 @@ type Server struct {
 	log         *slog.Logger
 	now         func() time.Time
 
+	scanner    *scan.Scanner  // antivirus (spec 3.4); nil when none is configured
 	signer     signing.Signer // signs release records (spec 3.5); nil on a DRED without one
 	gh         *github.Client // linked GitHub repositories (decision 13)
 	hookClient *http.Client   // release announcements
@@ -85,6 +87,9 @@ func New(cfg config.Config, store catalog.Store, blobs *blob.Store, providers []
 	}
 	for _, p := range providers {
 		s.byName[p.Name()] = p
+	}
+	if len(cfg.ScanCommand) > 0 {
+		s.scanner = scan.New(cfg.ScanCommand, time.Minute, 2)
 	}
 	if err := s.parseTemplates(); err != nil {
 		return nil, err

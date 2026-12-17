@@ -126,3 +126,21 @@ func TestGitHubAndAnnounce(t *testing.T) {
 		t.Fatalf("a bad webhook URL must be refused without echoing it: %v", err)
 	}
 }
+
+func TestScanSignerAndOpenUploads(t *testing.T) {
+	c, err := Load("", env(map[string]string{"DRED_SCAN_COMMAND": "clamscan --no-summary -", "DRED_SIGNER_SOCKET": "/run/dred-signer/sock", "DRED_OPEN_UPLOADS": "true"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(c.ScanCommand, "|") != "clamscan|--no-summary|-" || c.SignerSocket != "/run/dred-signer/sock" || !c.OpenUploads {
+		t.Fatalf("%+v", c)
+	}
+	if c, _ := Load("", env(nil)); c.OpenUploads || c.ScanCommand != nil || c.SignerSocket != "" {
+		t.Errorf("these are off by default: %+v", c)
+	}
+	path := filepath.Join(t.TempDir(), "c.json")
+	os.WriteFile(path, []byte(`{"scan_command": [" "]}`), 0o600)
+	if _, err := Load(path, env(nil)); err == nil || !strings.Contains(err.Error(), "scan_command") {
+		t.Errorf("a blank scan command: %v", err)
+	}
+}

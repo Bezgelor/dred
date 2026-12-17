@@ -319,8 +319,12 @@ moderators' queue closed with a kept note, and hide or list again from the proje
 enforced for every upload (staff too), with a few extensionless names such as LICENSE let through, and a file that
 begins like a program (ELF, Mach-O, Windows, a shell script) is refused whatever its name. Four review flags
 (marketplace, mail, trade, sends chat) are found by looking for the game API's names in the Lua; the names are
-unconfirmed against the client (section 5) and a flagged release is held for a person. Still to come: the
-scanner (ClamAV), a designated agent's details on the claim page, and mail to authors.
+unconfirmed against the client (section 5) and a flagged release is held for a person. The virus scan runs a
+configured command (clamscan reading the file on standard input is the intent), two at a time, inside the upload
+request; a file it flags is refused, and one it cannot check (the command missing, timing out, or failing) is held
+for a person. Spec 3.4 has the upload sit in `checking` with its place in a queue; that, with scanning in a
+background worker, is not built, and approving a held release does not scan it again. Still to come: a designated
+agent's details on the claim page, and mail to authors.
 
 ### 3.5 Signing
 

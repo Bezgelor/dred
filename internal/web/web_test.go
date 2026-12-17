@@ -8,6 +8,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"dred/internal/scan"
 	"dred/internal/signing"
 	"encoding/base64"
 	"encoding/hex"
@@ -2145,5 +2146,41 @@ func TestReportsClaimsAndHiding(t *testing.T) {
 	}
 	if codes[http.StatusCreated] != 2 || codes[http.StatusTooManyRequests] != 2 {
 		t.Errorf("report flood: %v", codes)
+	}
+}
+
+// --- The virus scan (spec 3.4) ----------------------------------------------------
+
+func TestVirusScan(t *testing.T) {
+	ctx := context.Background()
+	a := newApp(t, func(c *config.Config) {
+		// A stand-in for clamscan: infected when standard input holds EVIL.
+		c.ScanCommand = []string{"sh", "-c", `if grep -q EVIL; then echo "stdin: Test.Signature FOUND"; exit 1; fi; exit 0`}
+	})
+	staff := a.browser()
+	staff.signInStaff()
+	createFieldKit(t, staff, "listed")
+	zipWith := func(version, lua string) []byte {
+		return addonZip(t, zipEntry{"BezgelorFieldKit/toc.xml", `<Addon Name="BezgelorFieldKit" Version="` + version + `" APIVersion="16"/>`}, zipEntry{"BezgelorFieldKit/FieldKit.lua", lua})
+	}
+	if resp, body := staff.upload("bezgelor-field-kit", zipWith("1.0.0", "-- fine"), nil); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("clean upload: %d %s", resp.StatusCode, body)
+	}
+	resp, body := staff.upload("bezgelor-field-kit", zipWith("1.1.0", "-- EVIL"), nil)
+	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "virus scanner flagged") || !strings.Contains(body, "Test.Signature FOUND") {
+		t.Fatalf("infected upload: %d %s", resp.StatusCode, body)
+	}
+	v110, _ := catalog.ParseVersion("1.1.0")
+	if _, err := a.store.Release(ctx, "bezgelor-field-kit", v110); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("an infected release was stored: %v", err)
+	}
+	// A scanner that cannot answer is not a clean bill: the release waits for a person, staff or not.
+	a.srvr.scanner = scan.New([]string{"sh", "-c", "exit 2"}, time.Second, 1)
+	if resp, body := staff.upload("bezgelor-field-kit", zipWith("1.2.0", "-- fine"), nil); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("upload with a broken scanner: %d %s", resp.StatusCode, body)
+	}
+	v120, _ := catalog.ParseVersion("1.2.0")
+	if r, _ := a.store.Release(ctx, "bezgelor-field-kit", v120); r.State != catalog.ReleaseHeld || !strings.Contains(r.HoldReason, "virus scanner could not check") {
+		t.Errorf("release with a broken scanner: %+v", r)
 	}
 }

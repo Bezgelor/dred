@@ -66,6 +66,7 @@ type Config struct {
 	MaxUploadMB    int        `json:"max_upload_mb"`
 	GitHub         GitHub     `json:"github"`
 	Announce       Announce   `json:"announce"`
+	ScanCommand    []string   `json:"scan_command,omitempty"`  // the antivirus command, the file on standard input (spec 3.4); empty: no scan
 	SignerSocket   string     `json:"signer_socket,omitempty"` // unix socket of the signing service (spec 3.5); empty: releases are not signed
 }
 
@@ -143,6 +144,9 @@ func (c *Config) applyEnv(getenv func(string) string) error {
 			}
 			*p = b
 		}
+	}
+	if v := getenv("DRED_SCAN_COMMAND"); v != "" {
+		c.ScanCommand = strings.Fields(v)
 	}
 	if v := getenv("DRED_ADMINS"); v != "" {
 		c.Admins = nil
@@ -239,6 +243,9 @@ func (c *Config) validate() error {
 		if !ok || prov == "" || sub == "" {
 			return fmt.Errorf("admins: %q, want provider:subject", a)
 		}
+	}
+	if len(c.ScanCommand) > 0 && strings.TrimSpace(c.ScanCommand[0]) == "" {
+		return errors.New("scan_command: the first word is the program to run")
 	}
 	if c.RatePerMinute <= 0 || c.MaxUploadMB <= 0 {
 		return errors.New("rate_per_minute and max_upload_mb must be positive")

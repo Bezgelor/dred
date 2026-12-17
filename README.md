@@ -76,6 +76,7 @@ secrets in the environment.
 | `bezgelor.enabled` | `DRED_BEZGELOR` | `false` | Bezgelor-only features: server modules and the `bezgelor` version field |
 | `trust_proxy` | `DRED_TRUST_PROXY` | `false` | Read the client address from `X-Forwarded-For`, as set by the front proxy |
 | `rate_per_minute` | `DRED_RATE_PER_MINUTE` | `120` | Per-address limit for the API and downloads |
+| `scan_command` | `DRED_SCAN_COMMAND` | empty | The antivirus command, the file on its standard input (`clamscan --no-summary -`); exit 0 clean, 1 infected. Two run at a time. A file it flags is refused, and one it cannot check waits for a moderator |
 | `signer_socket` | `DRED_SIGNER_SOCKET` | empty | Unix socket of the signing service; set, every release is published with a signed record and publishing stops if the service is down |
 | `max_upload_mb` | `DRED_MAX_UPLOAD_MB` | `20` | Largest upload |
 | `github.api` | `DRED_GITHUB_API` | `https://api.github.com` | Where linked GitHub repositories are read |

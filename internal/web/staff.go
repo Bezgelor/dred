@@ -348,9 +348,25 @@ func (s *Server) publish(ctx context.Context, p catalog.Project, actor int64, ad
 			return catalog.Release{}, &refusal{http.StatusForbidden, "Accept the upload terms first: tick the box on the upload or import page, or read them at /terms."}, nil
 		}
 	}
+	scanFailed := false
+	if s.scanner != nil {
+		res, err := s.scanner.Scan(ctx, in.Data)
+		switch {
+		case err != nil:
+			// Not clean and not infected: a person looks at it, whoever uploaded it.
+			s.log.Error("scanner", "project", p.ID, "err", err)
+			scanFailed = true
+		case res.Infected:
+			s.log.Warn("scanner flagged an upload", "project", p.ID, "actor", actor, "found", res.Detail)
+			return catalog.Release{}, &refusal{http.StatusUnprocessableEntity, "The virus scanner flagged the file (" + res.Detail + "), so it was not accepted."}, nil
+		}
+	}
 	reasons, err := s.holdReasons(ctx, p, actor, addr, staff, m.Flags)
 	if err != nil {
 		return catalog.Release{}, nil, err
+	}
+	if scanFailed {
+		reasons = append(reasons, "the virus scanner could not check it")
 	}
 	sum, size, err := s.blobs.Put(bytes.NewReader(in.Data), ".zip")
 	if err != nil {
