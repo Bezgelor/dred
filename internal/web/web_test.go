@@ -637,7 +637,12 @@ func TestUploadDownloadAndAPI(t *testing.T) {
 		t.Fatalf("range download: %d, %d bytes", resp.StatusCode, len(body))
 	}
 
-	// API.
+	req, _ = http.NewRequest(http.MethodHead, a.srv.URL+"/p/bezgelor-field-kit/v/1.1.14/download", nil)
+	if resp, _ := anon.do(req); resp.StatusCode != http.StatusOK || resp.Header.Get("X-Checksum-Sha256") != wantSum {
+		t.Fatalf("HEAD download: %d", resp.StatusCode)
+	}
+
+	// API: two GETs counted; the range request and the HEAD were not.
 	var list struct {
 		Projects []apiProject `json:"projects"`
 		Total    int          `json:"total"`

@@ -1,0 +1,99 @@
+#!/bin/sh
+# End-to-end pass with the real binaries: start the stub OIDC provider and
+# DRED, seed the Field Kit, sign in through the stub as the configured admin,
+# create a project, upload a release, download it and read the API.
+# Needs curl, sha256sum, and free ports 127.0.0.1:18080 and :19000.
+# Usage: make build && scripts/e2e.sh
+set -eu
+
+BIN=${BIN:-bin}
+WORK=$(mktemp -d)
+JAR=$WORK/cookies
+DRED=http://127.0.0.1:18080
+STUB=http://127.0.0.1:19000
+PIDS=""
+cleanup() { for p in $PIDS; do kill "$p" 2>/dev/null || true; done; }
+trap cleanup EXIT
+
+fail() { echo "E2E FAIL: $*" >&2; exit 1; }
+ok() { echo "ok   $*"; }
+
+cat > "$WORK/dred.json" <<EOF
+{"listen": "127.0.0.1:18080", "base_url": "$DRED", "data_dir": "$WORK/data", "local_passwords": true,
+ "admins": ["stub:1001"], "bezgelor": {"enabled": true},
+ "providers": [{"name": "stub", "label": "Stub", "type": "oidc", "issuer": "$STUB", "client_id": "dred", "client_secret": "dev-secret"}]}
+EOF
+
+"$BIN/oidcstub" -addr 127.0.0.1:19000 >"$WORK/stub.log" 2>&1 &
+PIDS="$PIDS $!"
+"$BIN/dred" migrate -config "$WORK/dred.json" | grep -q "schema at version 1" || fail "migrate"
+ok "migrate: schema at version 1"
+"$BIN/dred" seed-fieldkit -config "$WORK/dred.json" | grep -q "listed bezgelor-field-kit" || fail "seed"
+"$BIN/dred" seed-fieldkit -config "$WORK/dred.json" | grep -q "nothing to do" || fail "seed is not idempotent"
+ok "seed-fieldkit: listed, and a second run changes nothing"
+"$BIN/dred" serve -config "$WORK/dred.json" >"$WORK/dred.log" 2>&1 &
+PIDS="$PIDS $!"
+for i in $(seq 50); do curl -fs "$DRED/healthz" >/dev/null 2>&1 && break; sleep 0.1; done
+curl -fs "$DRED/healthz" >/dev/null || fail "dred did not start: $(cat "$WORK/dred.log")"
+
+c() { curl -s -b "$JAR" -c "$JAR" "$@"; }
+code() { c -o /dev/null -w '%{http_code}' "$@"; }
+
+# Public pages and the seeded listing.
+[ "$(code "$DRED/")" = 200 ] || fail "home"
+c "$DRED/p/bezgelor-field-kit" | grep -q "Download 1.1.14" || fail "Field Kit page"
+ok "Field Kit page offers 1.1.14"
+c "$DRED/api/v1/projects/bezgelor-field-kit" | grep -q '"release": "1.1.14"' || fail "API project"
+ok "API lists the Field Kit"
+
+# Staff pages need a sign-in.
+[ "$(code "$DRED/staff/projects/new")" = 303 ] || fail "anonymous staff page not redirected"
+ok "staff page redirects an anonymous visitor"
+
+# Sign in through the stub: DRED -> stub authorise (pick subject 1001) -> DRED callback.
+AUTH=$(c -o /dev/null -w '%{redirect_url}' "$DRED/auth/stub/login")
+case "$AUTH" in "$STUB"/authorize\?*) ;; *) fail "login did not redirect to the stub: $AUTH" ;; esac
+echo "$AUTH" | grep -q "code_challenge_method=S256" || fail "no PKCE"
+CB=$(curl -s -o /dev/null -w '%{redirect_url}' -X POST "$AUTH&subject=1001")
+case "$CB" in "$DRED"/auth/stub/callback\?*) ;; *) fail "stub did not return to DRED: $CB" ;; esac
+[ "$(code "$CB")" = 303 ] || fail "callback refused"
+c "$DRED/account" | grep -q "dred.admin" || fail "not signed in as admin"
+ok "OIDC sign-in through the stub (PKCE), admin from config"
+[ "$(code "$CB")" = 400 ] || fail "callback replay accepted"
+ok "callback replay refused"
+
+CSRF=$(awk '$6 == "dred_csrf" {print $7}' "$JAR")
+[ -n "$CSRF" ] || fail "no csrf cookie"
+[ "$(code -X POST "$DRED/staff/projects" --data-urlencode "csrf=$CSRF" -d id=e2e-addon -d name=E2E -d kind=addon \
+	-d license=MIT -d state=listed --data-urlencode "summary=An end-to-end test addon")" = 303 ] || fail "create project"
+ok "staff created project e2e-addon"
+
+# Upload: the fixture zip names bezgelor-field-kit in dred.json, so it is refused for e2e-addon...
+ZIP=$WORK/fk.zip
+curl -fs -o "$ZIP" "$DRED/p/bezgelor-field-kit/v/1.1.14/download" || fail "download"
+SUM=$(sha256sum "$ZIP" | cut -d' ' -f1)
+HDR=$(curl -sI "$DRED/p/bezgelor-field-kit/v/1.1.14/download" | tr -d '\r' | awk -F': ' 'tolower($1) == "x-checksum-sha256" {print $2}')
+[ "$SUM" = "$HDR" ] || fail "checksum header $HDR does not match the file $SUM"
+ok "download matches X-Checksum-Sha256 ($SUM)"
+[ "$(code -X POST "$DRED/p/e2e-addon/releases" -F "csrf=$CSRF" -F "file=@$ZIP")" = 422 ] || fail "foreign zip accepted"
+ok "upload of another project's zip refused"
+# ...and taken for the Field Kit itself only as a new version, so the same version is a conflict.
+[ "$(code -X POST "$DRED/p/bezgelor-field-kit/releases" -F "csrf=$CSRF" -F "file=@$ZIP")" = 409 ] || fail "duplicate version accepted"
+ok "upload of an existing version refused (409)"
+[ "$(code -X POST "$DRED/p/bezgelor-field-kit/releases" -F "file=@$ZIP")" = 403 ] || fail "upload without csrf accepted"
+ok "upload without the CSRF token refused"
+
+# The read API, downloads counted.
+c "$DRED/api/v1/projects/bezgelor-field-kit/releases/1.1.14" | grep -q "\"sha256\": \"$SUM\"" || fail "API release sha"
+c "$DRED/api/v1/projects/bezgelor-field-kit/releases/1.1.14" | grep -q '"downloads": 1' || fail "download not counted once"
+ok "API release carries the SHA-256; the GET was counted, the HEAD was not"
+c "$DRED/api/v1/projects?q=e2e" | grep -q '"total": 1' || fail "search"
+ok "API search finds e2e-addon"
+c "$DRED/staff/audit" | grep -q "project.create" || fail "audit"
+ok "audit log holds project.create"
+
+# Sign out.
+[ "$(code -X POST "$DRED/signout" -d "csrf=$CSRF")" = 303 ] || fail "sign-out"
+[ "$(code "$DRED/staff/audit")" = 303 ] || fail "still signed in"
+ok "sign-out"
+echo "E2E PASS"

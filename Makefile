@@ -2,7 +2,7 @@
 GO      ?= go
 GOFLAGS ?=
 
-.PHONY: all build test test-race lint fmt run stub clean
+.PHONY: all build test test-race lint fmt e2e run stub clean
 
 all: lint test build
 
@@ -23,6 +23,10 @@ lint:
 
 fmt:
 	gofmt -w .
+
+# End to end with the real binaries and the stub provider (needs curl).
+e2e: build
+	sh scripts/e2e.sh
 
 # Local trial: the stub provider in one terminal (make stub), DRED in another (make run).
 run: build

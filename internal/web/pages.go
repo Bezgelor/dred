@@ -264,7 +264,7 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "file unavailable", http.StatusInternalServerError)
 		return
 	}
-	if r.Header.Get("Range") == "" {
+	if r.Method == http.MethodGet && r.Header.Get("Range") == "" { // HEAD and range requests are not downloads
 		if err := s.store.CountDownload(r.Context(), rel.ID, s.now()); err != nil {
 			s.log.Error("count download", "err", err)
 		}
