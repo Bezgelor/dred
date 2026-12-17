@@ -260,7 +260,7 @@ needs the author's permission; DRED mirrors only what the licence allows (decisi
 
 * **Project:** id (stable, URL-safe), kind (addon or module), name, summary, description (Markdown, sanitised),
   categories, owners (one or more accounts), licence (SPDX, required), links (source, issues, Discord), screenshots
-  (re-encoded on upload to WebP, size-limited), state (draft, listed, hidden, archived).
+  (re-encoded on upload to PNG or JPEG, size-limited; the re-encoding is what strips metadata), state (draft, listed, hidden, archived).
 * **Release:** version (strict SemVer, unique per project), channel (release, beta, alpha), the client API
   version(s) it declares (from `toc.xml`), the Bezgelor versions it needs (if any), dependencies (from
   `dred.json`), changelog, the file (SHA-256, size), state (checking, held, published, withdrawn), who uploaded it,

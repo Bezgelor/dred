@@ -36,5 +36,5 @@ These come with `modernc.org/sqlite`: `modernc.org/libc`, `modernc.org/mathutil`
 * **Markdown with sanitising** (spec 3.2, project descriptions): would need a renderer and an HTML sanitiser (for
   example `yuin/goldmark` and `microcosm-cc/bluemonday`). Phase 1a shows descriptions as escaped plain text with
   paragraphs. Needs approval.
-* **WebP re-encoding of screenshots** (spec 3.2): the standard library cannot write WebP. Needs a decision when
-  screenshots are built.
+* **WebP re-encoding of screenshots** (spec 3.2): decided 2026-12-17 to re-encode to PNG or JPEG with the
+  standard library instead, so no dependency is needed.

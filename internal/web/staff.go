@@ -108,6 +108,10 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil {
 		v := viewerFrom(r)
+		if !v.Staff {
+			// Seen by its owners alone until a moderator approves its first release.
+			p.State = catalog.StateDraft
+		}
 		p.CreatedAt, p.UpdatedAt = s.now(), s.now()
 		err = s.store.CreateProject(r.Context(), p, []int64{v.User.ID})
 		if errors.Is(err, catalog.ErrConflict) {
@@ -417,6 +421,9 @@ func (s *Server) publish(ctx context.Context, p catalog.Project, actor int64, ad
 		return catalog.Release{}, nil, err
 	}
 	if rel.State == catalog.ReleasePublished {
+		if !staff {
+			s.listAfterFirst(ctx, p)
+		}
 		s.announceRelease(p, rel)
 	} else {
 		s.mailHeld(p, rel)
@@ -524,6 +531,15 @@ func (s *Server) editSave(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusUnprocessableEntity, "State: listed, draft or archived. A moderator hides a project.")
 		return
 	}
+	if !viewerFrom(r).Staff && !lock && np.State == catalog.StateListed && p.State != catalog.StateListed {
+		if pub, rerr := s.store.Releases(r.Context(), p.ID, true); rerr != nil {
+			s.serverError(w, r, rerr)
+			return
+		} else if len(pub) == 0 {
+			fail(http.StatusUnprocessableEntity, "State: a project is listed once its first release has been approved.")
+			return
+		}
+	}
 	np.Repo, np.Discovery = p.Repo, p.Discovery
 	switch err := s.store.UpdateProject(r.Context(), np); {
 	case errors.Is(err, catalog.ErrNameTaken):
@@ -557,4 +573,19 @@ func changedFields(old, nw catalog.Project) string {
 		return "nothing changed"
 	}
 	return strings.Join(ch, ", ")
+}
+
+// listAfterFirst lists a draft project once its first release is published,
+// which is when a new author's project becomes visible.
+func (s *Server) listAfterFirst(ctx context.Context, p catalog.Project) {
+	if p.State != catalog.StateDraft {
+		return
+	}
+	pub, err := s.store.Releases(ctx, p.ID, true)
+	if err != nil || len(pub) != 1 {
+		return
+	}
+	if err := s.store.SetProjectState(ctx, p.ID, catalog.StateListed); err != nil {
+		s.log.Error("listing a project after its first release", "project", p.ID, "err", err)
+	}
 }

@@ -229,6 +229,7 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			s.audit(r, actor, "release.approve", target, "held for: "+rel.HoldReason)
 			rel.State, rel.PublishedAt, rel.KeyID, rel.Signature = catalog.ReleasePublished, at, keyID, sig
+			s.listAfterFirst(r.Context(), p)
 			s.announceRelease(p, *rel)
 			s.mailDecision(p, *rel, "approved and published", "")
 		}
