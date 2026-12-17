@@ -7,6 +7,7 @@
   <label for="name">Name</label><input id="name" name="name" value="{{.D.Name}}" required maxlength="80">
   {{if .Bezgelor}}<label for="kind">Kind</label><select id="kind" name="kind"><option value="addon"{{if eq .D.Kind "addon"}} selected{{end}}>addon</option><option value="module"{{if eq .D.Kind "module"}} selected{{end}}>server module</option></select>
   {{else}}<input type="hidden" name="kind" value="addon">{{end}}
+  <label for="author">Author <small>optional: the team or person credited; empty shows the owner accounts</small></label><input id="author" name="author" value="{{.D.Author}}" maxlength="80">
   <label for="summary">Summary <small>one line</small></label><input id="summary" name="summary" value="{{.D.Summary}}" maxlength="200">
   <label for="description">Description <small>plain text; blank lines make paragraphs</small></label><textarea id="description" name="description">{{.D.Description}}</textarea>
   <label for="license">Licence <small>SPDX, required</small></label><input id="license" name="license" value="{{.D.License}}" required placeholder="MIT">

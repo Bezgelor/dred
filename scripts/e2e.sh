@@ -26,8 +26,8 @@ EOF
 
 "$BIN/oidcstub" -addr 127.0.0.1:19000 >"$WORK/stub.log" 2>&1 &
 PIDS="$PIDS $!"
-"$BIN/dred" migrate -config "$WORK/dred.json" | grep -q "schema at version 1" || fail "migrate"
-ok "migrate: schema at version 1"
+"$BIN/dred" migrate -config "$WORK/dred.json" | grep -q "schema at version 2" || fail "migrate"
+ok "migrate: schema at version 2"
 "$BIN/dred" seed-fieldkit -config "$WORK/dred.json" | grep -q "listed bezgelor-field-kit" || fail "seed"
 "$BIN/dred" seed-fieldkit -config "$WORK/dred.json" | grep -q "nothing to do" || fail "seed is not idempotent"
 ok "seed-fieldkit: listed, and a second run changes nothing"
@@ -42,7 +42,8 @@ code() { c -o /dev/null -w '%{http_code}' "$@"; }
 # Public pages and the seeded listing.
 [ "$(code "$DRED/")" = 200 ] || fail "home"
 c "$DRED/p/bezgelor-field-kit" | grep -q "Download 1.1.14" || fail "Field Kit page"
-ok "Field Kit page offers 1.1.14"
+c "$DRED/p/bezgelor-field-kit" | grep -q "by Bezgelor" || fail "Field Kit credit"
+ok "Field Kit page offers 1.1.14, by Bezgelor"
 c "$DRED/projects?q=field&channel=release&api=16" | grep -q "1 found" || fail "browse"
 c "$DRED/projects?q=no-such-addon" | grep -q "No project matches" || fail "browse, no match"
 ok "browse: search with channel and API filters finds it; a miss says so"

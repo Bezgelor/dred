@@ -228,6 +228,7 @@ type Project struct {
 	ID          string
 	Kind        Kind
 	Name        string
+	Author      string // credited maker (a team or a person), shown in place of the owner accounts; may be empty
 	Summary     string
 	Description string
 	License     string // SPDX

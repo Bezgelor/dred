@@ -31,11 +31,13 @@
 </body>
 </html>{{end}}
 
+{{define "byline"}}by {{if .Author}}{{.Author}}{{else}}{{range $i, $o := .Owners}}{{if $i}}, {{end}}<a href="/u/{{$o.ID}}">{{$o.DisplayName}}</a>{{else}}unclaimed{{end}}{{end}}{{end}}
+
 {{define "row"}}<div class="row">
   <div class="ic" aria-hidden="true">{{initial .Name}}</div>
   <div>
     <div class="nm"><a href="/p/{{.ID}}">{{.Name}}</a>{{if eq .State "archived"}} <span class="chip t-warn">archive</span>{{else if ne .State "listed"}} <span class="chip t-bad">{{.State}}</span>{{end}}</div>
-    <div class="by">by {{range $i, $o := .Owners}}{{if $i}}, {{end}}<a href="/u/{{$o.ID}}">{{$o.DisplayName}}</a>{{else}}unclaimed{{end}}</div>
+    <div class="by">{{template "byline" .}}</div>
     <div class="desc">{{.Summary}}</div>
     <div class="chips">{{range .Categories}}<span class="chip">{{.}}</span>{{end}}<span class="chip">{{.Kind}}</span><span>{{count .Downloads}} downloads</span><span>updated {{date .UpdatedAt}}</span><span class="chip">{{.License}}</span></div>
   </div>

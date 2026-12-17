@@ -22,8 +22,8 @@ var (
 )
 
 type projectForm struct {
-	ID, Kind, Name, Summary, Description, License, SourceURL, IssuesURL, DiscordURL, Categories, State string
-	Error                                                                                              string
+	ID, Kind, Name, Author, Summary, Description, License, SourceURL, IssuesURL, DiscordURL, Categories, State string
+	Error                                                                                                      string
 }
 
 func (s *Server) newProjectForm(w http.ResponseWriter, r *http.Request) {
@@ -41,7 +41,7 @@ func validURL(raw string) bool {
 // validate checks the form and builds the project.
 func (f *projectForm) validate(bezgelor bool) (catalog.Project, error) {
 	p := catalog.Project{
-		ID: strings.TrimSpace(f.ID), Kind: catalog.Kind(f.Kind), Name: strings.TrimSpace(f.Name), Summary: strings.TrimSpace(f.Summary),
+		ID: strings.TrimSpace(f.ID), Kind: catalog.Kind(f.Kind), Name: strings.TrimSpace(f.Name), Author: strings.TrimSpace(f.Author), Summary: strings.TrimSpace(f.Summary),
 		Description: strings.TrimSpace(f.Description), License: strings.TrimSpace(f.License), SourceURL: strings.TrimSpace(f.SourceURL),
 		IssuesURL: strings.TrimSpace(f.IssuesURL), DiscordURL: strings.TrimSpace(f.DiscordURL), State: catalog.ProjectState(f.State),
 	}
@@ -54,6 +54,8 @@ func (f *projectForm) validate(bezgelor bool) (catalog.Project, error) {
 		return p, errors.New("Server modules are a Bezgelor feature, off on this DRED.")
 	case p.Name == "" || utf8.RuneCountInString(p.Name) > 80:
 		return p, errors.New("Name: 1 to 80 characters.")
+	case utf8.RuneCountInString(p.Author) > 80:
+		return p, errors.New("Author: at most 80 characters.")
 	case utf8.RuneCountInString(p.Summary) > 200:
 		return p, errors.New("Summary: at most 200 characters.")
 	case len(p.Description) > 20000:
@@ -88,7 +90,7 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 	}
 	g := r.PostFormValue
 	f := projectForm{ID: g("id"), Kind: g("kind"), Name: g("name"), Summary: g("summary"), Description: g("description"), License: g("license"),
-		SourceURL: g("source_url"), IssuesURL: g("issues_url"), DiscordURL: g("discord_url"), Categories: g("categories"), State: g("state")}
+		Author: g("author"), SourceURL: g("source_url"), IssuesURL: g("issues_url"), DiscordURL: g("discord_url"), Categories: g("categories"), State: g("state")}
 	p, err := f.validate(s.cfg.Bezgelor.Enabled)
 	if err == nil {
 		v := viewerFrom(r)

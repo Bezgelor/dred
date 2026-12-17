@@ -343,9 +343,9 @@ func (s *Store) CreateProject(ctx context.Context, p catalog.Project, ownerIDs [
 		return err
 	}
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, `INSERT INTO projects (id, kind, name, summary, description, license, source_url, issues_url, discord_url, state, created_at, updated_at)
+	_, err = tx.ExecContext(ctx, `INSERT INTO projects (id, kind, name, author, summary, description, license, source_url, issues_url, discord_url, state, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		p.ID, string(p.Kind), p.Name, p.Summary, p.Description, p.License, p.SourceURL, p.IssuesURL, p.DiscordURL, string(p.State), unix(p.CreatedAt), unix(p.UpdatedAt))
+		p.ID, string(p.Kind), p.Name, p.Author, p.Summary, p.Description, p.License, p.SourceURL, p.IssuesURL, p.DiscordURL, string(p.State), unix(p.CreatedAt), unix(p.UpdatedAt))
 	if isConstraint(err) {
 		return catalog.ErrConflict
 	}
@@ -365,14 +365,14 @@ func (s *Store) CreateProject(ctx context.Context, p catalog.Project, ownerIDs [
 	return tx.Commit()
 }
 
-const projectCols = `p.id, p.kind, p.name, p.summary, p.description, p.license, p.source_url, p.issues_url, p.discord_url, p.state, p.created_at, p.updated_at,
+const projectCols = `p.id, p.kind, p.name, p.author, p.summary, p.description, p.license, p.source_url, p.issues_url, p.discord_url, p.state, p.created_at, p.updated_at,
 	(SELECT COALESCE(SUM(d.count), 0) FROM download_counts d JOIN releases r ON r.id = d.release_id WHERE r.project_id = p.id)`
 
 func scanProject(sc interface{ Scan(...any) error }) (catalog.Project, error) {
 	var p catalog.Project
 	var kind, state string
 	var c, u int64
-	err := sc.Scan(&p.ID, &kind, &p.Name, &p.Summary, &p.Description, &p.License, &p.SourceURL, &p.IssuesURL, &p.DiscordURL, &state, &c, &u, &p.Downloads)
+	err := sc.Scan(&p.ID, &kind, &p.Name, &p.Author, &p.Summary, &p.Description, &p.License, &p.SourceURL, &p.IssuesURL, &p.DiscordURL, &state, &c, &u, &p.Downloads)
 	p.Kind, p.State, p.CreatedAt, p.UpdatedAt = catalog.Kind(kind), catalog.ProjectState(state), fromUnix(c), fromUnix(u)
 	return p, err
 }
@@ -443,10 +443,10 @@ func (s *Store) SearchProjects(ctx context.Context, q catalog.SearchQuery) ([]ca
 	}
 	if t := strings.TrimSpace(q.Text); t != "" {
 		pat := likeEscape(t)
-		where = append(where, `(LOWER(p.name) LIKE ? ESCAPE '\' OR LOWER(p.summary) LIKE ? ESCAPE '\' OR LOWER(p.id) LIKE ? ESCAPE '\'
+		where = append(where, `(LOWER(p.name) LIKE ? ESCAPE '\' OR LOWER(p.author) LIKE ? ESCAPE '\' OR LOWER(p.summary) LIKE ? ESCAPE '\' OR LOWER(p.id) LIKE ? ESCAPE '\'
 			OR EXISTS (SELECT 1 FROM project_categories c WHERE c.project_id = p.id AND LOWER(c.category) LIKE ? ESCAPE '\')
 			OR EXISTS (SELECT 1 FROM project_owners o JOIN users u ON u.id = o.user_id WHERE o.project_id = p.id AND LOWER(u.display_name) LIKE ? ESCAPE '\'))`)
-		args = append(args, pat, pat, pat, pat, pat)
+		args = append(args, pat, pat, pat, pat, pat, pat)
 	}
 	if q.Kind != "" {
 		where = append(where, `p.kind = ?`)

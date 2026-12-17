@@ -30,7 +30,7 @@ var fixtureFS embed.FS
 // Project is the Field Kit's listing.
 func Project(now time.Time) catalog.Project {
 	return catalog.Project{
-		ID: ProjectID, Kind: catalog.KindAddon, Name: "Bezgelor Field Kit",
+		ID: ProjectID, Kind: catalog.KindAddon, Name: "Bezgelor Field Kit", Author: "Bezgelor",
 		Summary: "Testing and bug reporting for Bezgelor servers.",
 		Description: "The Field Kit is an in-game addon for Bezgelor servers: guided test cases, quest and retest tracking, " +
 			"and bug reports sent straight from the game.\n\n" +

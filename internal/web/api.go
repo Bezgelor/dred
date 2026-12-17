@@ -29,6 +29,7 @@ type apiProject struct {
 	ID          string            `json:"id"`
 	Kind        catalog.Kind      `json:"kind"`
 	Name        string            `json:"name"`
+	Author      string            `json:"author,omitempty"`
 	Summary     string            `json:"summary"`
 	Description string            `json:"description,omitempty"`
 	License     string            `json:"license"`
@@ -65,7 +66,7 @@ type apiRelease struct {
 }
 
 func (s *Server) toAPIProject(p catalog.Project, full bool) apiProject {
-	a := apiProject{ID: p.ID, Kind: p.Kind, Name: p.Name, Summary: p.Summary, License: p.License, Categories: p.Categories, State: string(p.State),
+	a := apiProject{ID: p.ID, Kind: p.Kind, Name: p.Name, Author: p.Author, Summary: p.Summary, License: p.License, Categories: p.Categories, State: string(p.State),
 		Links:     apiLinks{Page: s.cfg.BaseURL + "/p/" + p.ID, Source: p.SourceURL, Issues: p.IssuesURL, Discord: p.DiscordURL},
 		Downloads: p.Downloads, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, Owners: []apiOwner{}}
 	if a.Categories == nil {
