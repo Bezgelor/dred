@@ -1,5 +1,5 @@
 {{define "content"}}{{$p := .D.P}}{{$r := .D.R}}
-<p class="by"><a href="/p/{{$p.ID}}">{{$p.Name}}</a> / versions</p>
+<p class="by"><a href="/p/{{$p.ID}}">{{$p.Name}}</a> / <a href="/p/{{$p.ID}}#versions">versions</a></p>
 <h1 style="margin:4px 0 10px">{{$p.Name}} {{$r.Version}}</h1>
 {{if eq $r.State "withdrawn"}}<p class="banner bad">Withdrawn{{with $r.WithdrawnReason}}: {{.}}{{end}}. Use another version.</p>
 {{else if ne $r.State "published"}}<p class="banner">This release is {{$r.State}} and not public.</p>{{end}}

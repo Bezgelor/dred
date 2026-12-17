@@ -19,7 +19,7 @@ trap cleanup EXIT
 cat > "$WORK/dred.json" <<EOT
 {"listen": "127.0.0.1:18081", "base_url": "$DRED", "data_dir": "$WORK/data", "local_passwords": true,
  "admins": ["stub:1001"], "bezgelor": {"enabled": true},
- "providers": [{"name": "stub", "label": "Stub", "type": "oidc", "issuer": "$STUB", "client_id": "dred", "client_secret": "dev-secret"}]}
+ "providers": [{"name": "stub", "label": "Bezgelor", "type": "oidc", "issuer": "$STUB", "client_id": "dred", "client_secret": "dev-secret"}]}
 EOT
 
 "$BIN/oidcstub" -addr 127.0.0.1:19001 >"$WORK/stub.log" 2>&1 &

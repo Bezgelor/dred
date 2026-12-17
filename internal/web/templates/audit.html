@@ -1,8 +1,8 @@
 {{define "content"}}
 <h1>Audit log</h1>
-<p class="by" style="margin-top:4px">Sign-ins, accounts, roles, projects and releases. Actor 0 is the system.</p>
+<p class="by" style="margin-top:4px">Sign-ins, accounts, roles, projects and releases. </p>
 <table style="margin-top:14px"><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Detail</th><th>Address</th></tr>
-{{range .D.Entries}}<tr><td>{{datetime .At}}</td><td>{{if .ActorID}}<a href="/u/{{.ActorID}}">{{.ActorID}}</a>{{else}}system{{end}}</td><td>{{.Action}}</td><td class="mono">{{.Target}}</td><td>{{.Detail}}</td><td class="mono">{{.Addr}}</td></tr>
+{{range .D.Entries}}<tr><td>{{datetime .At}}</td><td>{{if .ActorID}}<a href="/u/{{.ActorID}}">{{with index $.D.Actors .ActorID}}{{.}}{{else}}{{.ActorID}}{{end}}</a>{{else}}system{{end}}</td><td>{{.Action}}</td><td class="mono">{{.Target}}</td><td>{{.Detail}}</td><td class="mono">{{.Addr}}</td></tr>
 {{else}}<tr><td colspan="6">Nothing yet.</td></tr>{{end}}</table>
 <div class="pager">{{if gt .D.Page 1}}<a class="btn ghost" href="/staff/audit?page={{sub .D.Page 1}}">Newer</a>{{end}}{{if .D.More}}<a class="btn ghost" href="/staff/audit?page={{add .D.Page 1}}">Older</a>{{end}}</div>
 {{end}}

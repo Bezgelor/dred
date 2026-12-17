@@ -308,5 +308,17 @@ func (s *Server) auditLog(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "audit", "Audit log", map[string]any{"Entries": es, "Page": pg, "More": len(es) == 100})
+	// Name each actor once; an account that cannot be read shows as its number.
+	actors := map[int64]string{}
+	for _, e := range es {
+		if _, seen := actors[e.ActorID]; e.ActorID == 0 || seen {
+			continue
+		}
+		if u, err := s.store.User(r.Context(), e.ActorID); err == nil {
+			actors[e.ActorID] = u.DisplayName
+		} else {
+			actors[e.ActorID] = ""
+		}
+	}
+	s.render(w, r, http.StatusOK, "audit", "Audit log", map[string]any{"Entries": es, "Page": pg, "More": len(es) == 100, "Actors": actors})
 }

@@ -104,7 +104,7 @@ func Seed(ctx context.Context, st catalog.Store, blobs *blob.Store, data []byte,
 	}
 	rel := catalog.Release{ProjectID: ProjectID, Version: m.Version, Channel: catalog.ChannelRelease, APIVersions: m.APIVersions,
 		FileSHA256: sum, FileSize: size, FileName: m.Folder + "-" + m.Version.String() + ".zip", State: catalog.ReleasePublished,
-		Changelog: "Seeded as DRED's first listing.", CreatedAt: now, PublishedAt: now}
+		Changelog: "Seeded as DRED's first listing.", CreatedAt: now, PublishedAt: builtAt(data, now)}
 	if m.DRED != nil {
 		if m.DRED.Channel != "" {
 			rel.Channel = m.DRED.Channel
@@ -115,4 +115,23 @@ func Seed(ctx context.Context, st catalog.Store, blobs *blob.Store, data []byte,
 		return false, err
 	}
 	return true, nil
+}
+
+// builtAt is when the zip was made: its newest entry's time, or fallback when
+// the zip carries none. A seeded release is dated by its build, not the seeding.
+func builtAt(data []byte, fallback time.Time) time.Time {
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return fallback
+	}
+	var t time.Time
+	for _, f := range zr.File {
+		if f.Modified.After(t) {
+			t = f.Modified
+		}
+	}
+	if t.IsZero() || t.After(fallback) {
+		return fallback
+	}
+	return t.UTC()
 }

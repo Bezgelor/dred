@@ -84,8 +84,14 @@ func (s *Server) parseTemplates() error {
 		"initial":  initial,
 		"short":    func(s string) string { return s[:min(12, len(s))] },
 		"add":      func(a, b int) int { return a + b },
-		"sub":      func(a, b int) int { return a - b },
-		"list":     func(xs ...string) []string { return xs },
+		"plural": func(n int, one, many string) string {
+			if n == 1 {
+				return one
+			}
+			return many
+		},
+		"sub":  func(a, b int) int { return a - b },
+		"list": func(xs ...string) []string { return xs },
 	}
 	pages, err := fs.Glob(templateFS, "templates/*.html")
 	if err != nil {

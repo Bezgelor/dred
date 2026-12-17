@@ -1,7 +1,8 @@
-{{define "content"}}<div class="narrow">
+{{define "content"}}
 <h1>New project</h1>
 {{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
-<form method="post" action="/staff/projects" class="rivet card" style="margin-top:14px" id="new-project">
+<div class="formcols">
+<form method="post" action="/staff/projects" class="rivet card" id="new-project">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <label for="name">Name <small>unique, ignoring case and spacing</small> <span class="chk" id="name-chk" aria-live="polite"></span></label><input id="name" name="name" value="{{.D.Name}}" required maxlength="80" autocomplete="off">
   <label for="id">Id <small>made from the name; edit it if you like; it never changes once created</small> <span class="chk" id="id-chk" aria-live="polite"></span></label><input id="id" name="id" value="{{.D.ID}}" pattern="[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?" maxlength="64" autocomplete="off" placeholder="made from the name">
@@ -18,5 +19,17 @@
   <label for="state">State</label><select id="state" name="state">{{range $s := (list "listed" "draft" "hidden" "archived")}}<option value="{{$s}}"{{if eq $.D.State $s}} selected{{end}}>{{$s}}</option>{{end}}</select>
   <p style="margin-top:14px"><button class="btn" type="submit">Create</button></p>
 </form>
+<aside class="help" aria-label="Help">
+  <h3>Name and id</h3>
+  <p>The name is what players see. No two projects may share one, ignoring case and spacing.</p>
+  <p>The id is the project's address, <span class="mono">/p/&lt;id&gt;</span>, and the name a <span class="mono">dred.json</span> uses to depend on it. It is made from the name, and you can change it until you create the project. After that it never changes.</p>
+  <h3>Licence</h3>
+  <p>An SPDX identifier, such as <span class="mono">MIT</span>, <span class="mono">GPL-3.0-or-later</span> or <span class="mono">AGPL-3.0-only</span>, or an expression such as <span class="mono">MIT OR Apache-2.0</span>. DRED hosts only what its licence lets it share.</p>
+  <h3>Author and categories</h3>
+  <p>Author is the team or person credited as the maker. Leave it empty to show the owner accounts. Up to five categories, in lower case, such as <span class="mono">ui, tools</span>.</p>
+  <h3>What happens next</h3>
+  <p>You become the project's owner, and it opens on its own page. A draft or hidden project is seen only by staff and its owners. Then upload a release: an addon zip with its <span class="mono">toc.xml</span>.</p>
+</aside>
+</div>
 <script src="/static/newproject.js" defer></script>
-</div>{{end}}
+{{end}}

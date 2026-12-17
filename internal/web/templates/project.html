@@ -5,6 +5,7 @@
   <div>
     <h1>{{$p.Name}}</h1>
     <div class="by">{{template "byline" $p}}</div>
+    {{if $p.Summary}}<p class="desc summary">{{$p.Summary}}</p>{{end}}
     <div class="chips" style="margin-top:6px">{{range $p.Categories}}<span class="chip">{{.}}</span>{{end}}<span class="chip">{{$p.Kind}}</span><span class="chip">{{$p.License}}</span><span>{{count $p.Downloads}} downloads</span><span>updated {{date $p.UpdatedAt}}</span></div>
   </div>
   <div class="act">{{with .D.Current}}<a class="btn big" href="/p/{{$p.ID}}/v/{{.Version}}/download">Download {{.Version}}</a><small>{{.Channel}} · {{bytes .FileSize}}</small>{{end}}
@@ -12,10 +13,9 @@
 </div>
 <div class="cols">
 <div>
-  {{if $p.Summary}}<p class="desc" style="font-size:15px">{{$p.Summary}}</p>{{end}}
   <h2>About</h2>
   <div class="prose">{{range paras $p.Description}}<p>{{.}}</p>{{else}}<p class="by">No description.</p>{{end}}</div>
-  <h2>Versions</h2>
+  <h2 id="versions">Versions</h2>
   {{if .D.Releases}}<table>
     <tr><th>Version</th><th>Channel</th><th>API</th><th>Published</th><th>Size</th><th>Downloads</th><th>State</th></tr>
     {{range .D.Releases}}<tr{{if eq .State "withdrawn"}} class="withdrawn"{{end}}>

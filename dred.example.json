@@ -10,6 +10,6 @@
   "rate_per_minute": 120,
   "max_upload_mb": 20,
   "providers": [
-    {"name": "stub", "label": "Local stub (testing only)", "type": "oidc", "issuer": "http://127.0.0.1:9000", "client_id": "dred", "client_secret": "dev-secret"}
+    {"name": "stub", "label": "Bezgelor (local stub)", "type": "oidc", "issuer": "http://127.0.0.1:9000", "client_id": "dred", "client_secret": "dev-secret"}
   ]
 }
