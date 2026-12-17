@@ -1,0 +1,108 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func env(m map[string]string) func(string) string {
+	return func(k string) string { return m[k] }
+}
+
+func TestDefaults(t *testing.T) {
+	c, err := Load("", env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Listen != "127.0.0.1:8080" || c.BaseURL != "http://localhost:8080" || c.DataDir != "data" || c.MaxUploadMB != 20 {
+		t.Fatalf("defaults: %+v", c)
+	}
+	if c.DatabasePath() != filepath.Join("data", "dred.db") || c.FilesDir() != filepath.Join("data", "files") {
+		t.Fatalf("paths: %s %s", c.DatabasePath(), c.FilesDir())
+	}
+	if c.SecureCookies() {
+		t.Error("http base URL must not set Secure cookies")
+	}
+}
+
+func TestFileAndEnvironment(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "dred.json")
+	os.WriteFile(file, []byte(`{
+		"listen": ":9000",
+		"base_url": "https://dred.example.org",
+		"data_dir": "/var/lib/dred",
+		"site_name": "DRED test",
+		"local_passwords": true,
+		"admins": ["local:kaihanga"],
+		"bezgelor": {"enabled": true, "portal_url": "https://portal.example.org"},
+		"providers": [
+			{"name": "bezgelor", "label": "Bezgelor", "type": "oidc", "issuer": "https://portal.example.org", "client_id": "dred"},
+			{"name": "github", "label": "GitHub", "type": "github", "client_id": "gh"}
+		]
+	}`), 0o600)
+	c, err := Load(file, env(map[string]string{
+		"DRED_LISTEN":                          "127.0.0.1:7000",
+		"DRED_PROVIDER_BEZGELOR_CLIENT_SECRET": "s3cret",
+		"DRED_PROVIDER_GITHUB_CLIENT_SECRET":   "gh-secret",
+		"DRED_ADMINS":                          "bezgelor:42, local:kaihanga",
+		"DRED_MAX_UPLOAD_MB":                   "5",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name      string
+		got, want any
+	}{
+		{"listen from env", c.Listen, "127.0.0.1:7000"},
+		{"base from file", c.BaseURL, "https://dred.example.org"},
+		{"secret from env", c.Providers[0].ClientSecret, "s3cret"},
+		{"github secret", c.Providers[1].ClientSecret, "gh-secret"},
+		{"github auth default", c.Providers[1].AuthURL, "https://github.com/login/oauth/authorize"},
+		{"admins from env", strings.Join(c.Admins, ","), "bezgelor:42,local:kaihanga"},
+		{"upload limit", c.MaxUploadMB, 5},
+		{"secure cookies", c.SecureCookies(), true},
+		{"bezgelor", c.Bezgelor.Enabled, true},
+		{"local", c.LocalPasswords, true},
+	}
+	for _, tt := range tests {
+		if tt.got != tt.want {
+			t.Errorf("%s: got %v, want %v", tt.name, tt.got, tt.want)
+		}
+	}
+}
+
+func TestValidation(t *testing.T) {
+	tests := []struct {
+		name string
+		json string
+		env  map[string]string
+		want string
+	}{
+		{"unknown field", `{"lisen": ":1"}`, nil, "unknown field"},
+		{"bad base url", `{"base_url": "dred.example.org"}`, nil, "base_url"},
+		{"base url with path", `{"base_url": "https://x.org/dred"}`, nil, "base_url"},
+		{"bad provider name", `{"providers": [{"name": "Bez Gelor", "type": "oidc", "issuer": "https://i", "client_id": "c"}]}`, nil, "provider name"},
+		{"reserved name", `{"providers": [{"name": "local", "type": "oidc", "issuer": "https://i", "client_id": "c"}]}`, nil, "reserved"},
+		{"duplicate", `{"providers": [{"name": "a", "type": "oidc", "issuer": "https://i", "client_id": "c"}, {"name": "a", "type": "oidc", "issuer": "https://i", "client_id": "c"}]}`, nil, "twice"},
+		{"unknown type", `{"providers": [{"name": "a", "type": "saml", "client_id": "c"}]}`, nil, "type"},
+		{"oidc without issuer", `{"providers": [{"name": "a", "type": "oidc", "client_id": "c"}]}`, nil, "issuer"},
+		{"no client id", `{"providers": [{"name": "a", "type": "oidc", "issuer": "https://i"}]}`, nil, "client_id"},
+		{"bad admin", `{"admins": ["kaihanga"]}`, nil, "admins"},
+		{"database path with query", `{"database": "x.db?_pragma=x"}`, nil, "database"},
+		{"bad env number", `{}`, map[string]string{"DRED_MAX_UPLOAD_MB": "lots"}, "DRED_MAX_UPLOAD_MB"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "c.json")
+			os.WriteFile(file, []byte(tt.json), 0o600)
+			_, err := Load(file, env(tt.env))
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("err = %v, want it to mention %q", err, tt.want)
+			}
+		})
+	}
+}

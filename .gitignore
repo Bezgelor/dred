@@ -1,0 +1,6 @@
+/bin/
+/data/
+/vendor/
+*.db
+*.db-wal
+*.db-shm
