@@ -18,7 +18,7 @@ phases, with its own forge so an author can build and publish entirely on Bezgel
 |---|---|---|
 | **1. Catalogue and hosted files** | A page per project, versions with release, beta and alpha channels, typed dependencies, the client API version, search, download counts, a public read API; authors upload addon zips and module source; an automated check pipeline and a moderation queue | Storage and bandwidth (small), a moderator's time, upload terms and a takedown process, our name on what we host |
 | **2. The DRED app** | A desktop manager for Windows, Linux and Steam Deck (Proton) and macOS: finds the WildStar addon folder, installs, updates and removes addons, keeps channels and dependencies, adopts addons already installed by hand | A second product on three systems, code-signing certificates, a signed update channel: the app is the real attack surface |
-| **Forge (with phase 1b)** | Source hosting, issues and CI at git.bezgelor.com, linked to DRED accounts; a tag builds, signs and publishes the release to DRED (decision 10, section 7) | Running a forge well: spam and abuse control, backups, CI runners; GitHub, Codeberg and Forgejo imports stay for authors who prefer them |
+| **Forge (with phase 1b)** | Source hosting, issues and CI at git.dred.bezgelor.com, linked to DRED accounts; a tag builds, signs and publishes the release to DRED (decision 10, section 7) | Running a forge well: spam and abuse control, backups, CI runners; GitHub, Codeberg and Forgejo imports stay for authors who prefer them |
 
 **Not planned:** author rewards or money, ads, comments and ratings (later at most), per-game generalisation.
 
@@ -57,7 +57,7 @@ Settled by Kaihanga (2026-12-17):
   explicit consent to install, installed and updated by the app. Amended by Kaihanga (2026-12-17): a native mod
   whose author does not build on DRED may be listed for discovery only, a link to the author's own page that DRED
   neither builds, hosts nor installs (section 1.4.1).
-* **Decision 10, The forge comes forward:** git.bezgelor.com is built with phase 1b, not deferred to a later phase,
+* **Decision 10, The forge comes forward:** git.dred.bezgelor.com is built with phase 1b, not deferred to a later phase,
   so an author can host, build, sign and publish end to end on Bezgelor (section 7). Old WildStar addons stay as
   decision 2 says (mirrored where their licence allows, linked otherwise): that limit is legal, not a choice.
 * **Decision 11, DRED is standalone:** it is independently distributable and does not need Bezgelor to work. Its
@@ -71,7 +71,7 @@ Settled by Kaihanga (2026-12-17):
   Tauri 2 (Rust core, web UI), because its signed updater is the most exposed part of the product.
 * **Decision 13, Two ways to host a project** (Kaihanga, 2026-12-17): **linked**, to a repository on GitHub (or
   another outside forge), with a limited feature set: DRED takes releases from its tags and links to its issues,
-  and the author keeps their repository, issues and CI where they are; or **on the forge**, git.bezgelor.com
+  and the author keeps their repository, issues and CI where they are; or **on the forge**, git.dred.bezgelor.com
   (section 7), with the richer set: builds DRED manages, releases cut from signed tags, and issues and CI beside
   the source. Authors already shipping through Discord and GitHub can list a project without moving it (section 7.1).
 
@@ -372,6 +372,12 @@ anything. Its existing "needs an update" signal from the server (`Link.lua` hell
 | A hostile or hijacked app update | Code-signed app, signed update feed, verification failing closed, never over plain HTTP |
 | A hostile or hijacked native client mod (section 1.4) | Source required; DRED builds and signs it from a tagged commit, authors never upload binaries; a person reviews every release diff; explicit consent to install; declared file list; fast withdrawal. Native code has the player's full rights, so this is the class with the most to lose |
 
+**The forge stays on its own origin** (Kaihanga, 2026-12-17): git.dred.bezgelor.com, never a path or port under
+dred.bezgelor.com. Repository content (READMEs, rendered files, attachments, issue text) is written by authors, and on
+a separate host it can never read or ride DRED's sign-in cookies or post to DRED as a signed-in user; SSH clones use
+port 22 on that name. A self-hosted DRED follows the same pattern: the forge at `git.<DRED's host>`, with no cookie
+set for the parent domain.
+
 What the WildStar client's Lua sandbox allows was read only in part (no file, process or socket access is known
 from Carbine's API and the community's documentation); **to confirm against the client before phase 1 opens to
 third-party authors.**
@@ -460,7 +466,8 @@ styling is DRED's own.
 
 ## 7. The forge (with phase 1b, decision 10)
 
-**git.bezgelor.com**, a Forgejo instance, signed in with DRED (Bezgelor) accounts. It is where an author can keep a
+**git.dred.bezgelor.com**, a Forgejo instance, signed in with DRED (Bezgelor) accounts, on its own hostname so
+authors' repository content never shares an origin with DRED's sign-in (section 5; Kaihanga, 2026-12-17). It is where an author can keep a
 project's source, issues and CI, and where DRED's own build jobs run.
 
 * **Repositories are created with a DRED project**, not by open sign-up: a new project (or an approved request)
@@ -470,7 +477,7 @@ project's source, issues and CI, and where DRED's own build jobs run.
   mod's binary, section 1.4), records the source hash and build log, and hands the result to DRED's signing step
   (3.5) and, for native mods, to the review queue. Authors never upload built files.
 * **Outside forges stay first-class** (the linked mode of section 7.1): a project on GitHub, Codeberg or another Forgejo is mirrored read-only into
-  git.bezgelor.com by tag, and the same CI builds it, so every DRED release, wherever its source lives, is built
+  git.dred.bezgelor.com by tag, and the same CI builds it, so every DRED release, wherever its source lives, is built
   the same way. Release zips imported from GitHub (3.3) remain for UI addons only.
 * **Runners:** isolated, ephemeral, no network after fetching declared dependencies, no secrets; the signing key
   never reaches a runner (3.5). Windows builds for native mods run on a Windows runner or cross-compile with a
@@ -484,7 +491,7 @@ Every project is one of two kinds of host. DRED drives the forge through Forgejo
 releases, issues, Actions), and reads an outside forge the same way as far as that forge's API allows; DRED does
 not rebuild an issue tracker or CI of its own.
 
-| | Linked (GitHub or another outside forge) | On the forge (git.bezgelor.com) |
+| | Linked (GitHub or another outside forge) | On the forge (git.dred.bezgelor.com) |
 |---|---|---|
 | Source, issues, CI | stay where the author has them | in the project's forge repository, created with the DRED project |
 | Releases | a release or tag there becomes a DRED release (webhook, or "import release"); UI addons may bring the release zip (3.3) | a signed tag starts a build DRED manages; the result is signed and published |
@@ -509,7 +516,7 @@ releases and download counts.
    signed updates; Windows first, then Linux and Steam Deck, then macOS.
 5. **Phase 2b:** the app as launcher and client set-up (decision 4); the scripts it replaces stay downloadable
    for a release.
-6. **The forge (decision 10)** is built with phase 1b: Forgejo at git.bezgelor.com, DRED sign-in, project
+6. **The forge (decision 10)** is built with phase 1b: Forgejo at git.dred.bezgelor.com, DRED sign-in, project
    repositories, the tag-to-release CI and runners, mirrors of outside repositories. Phase 1b's uploads become
    builds from source wherever the project has source.
 
