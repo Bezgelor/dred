@@ -165,6 +165,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /projects/new", s.publisher(s.newProjectForm))
 	mux.HandleFunc("POST /projects", s.publisher(s.createProject))
 	mux.HandleFunc("GET /projects/check", s.publisher(s.checkProject))
+	mux.HandleFunc("GET /p/{id}/edit", s.publisher(s.editForm))
+	mux.HandleFunc("POST /p/{id}/edit", s.publisher(s.editSave))
 	mux.HandleFunc("GET /p/{id}/upload", s.publisher(s.uploadForm))
 	mux.HandleFunc("POST /p/{id}/releases", s.publisher(s.uploadRelease))
 	mux.HandleFunc("GET /p/{id}/import", s.publisher(s.importPage))

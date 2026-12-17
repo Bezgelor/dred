@@ -104,6 +104,9 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 		Author: g("author"), SourceURL: g("source_url"), IssuesURL: g("issues_url"), DiscordURL: g("discord_url"), ExternalURL: g("external_url"), Categories: g("categories"), State: g("state")}
 	p, err := f.validate(s.cfg.Bezgelor.Enabled)
 	if err == nil {
+		err = s.checkNewProject(r, p)
+	}
+	if err == nil {
 		v := viewerFrom(r)
 		p.CreatedAt, p.UpdatedAt = s.now(), s.now()
 		err = s.store.CreateProject(r.Context(), p, []int64{v.User.ID})
@@ -122,6 +125,30 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 	}
 	f.Error = err.Error()
 	s.render(w, r, http.StatusUnprocessableEntity, "project_new", "New project", f)
+}
+
+// maxProjectsPerAuthor caps what one account that is not staff may create,
+// since a new project is public before anyone has looked at it.
+const maxProjectsPerAuthor = 10
+
+// checkNewProject holds a non-staff author to the rules for creating a project:
+// listed or draft only (hiding is for moderators), and no more than a few.
+func (s *Server) checkNewProject(r *http.Request, p catalog.Project) error {
+	v := viewerFrom(r)
+	if v.Staff {
+		return nil
+	}
+	if p.State != catalog.StateListed && p.State != catalog.StateDraft {
+		return errors.New("State: listed or draft. A moderator hides a project.")
+	}
+	_, n, err := s.store.SearchProjects(r.Context(), catalog.SearchQuery{OwnerID: v.User.ID, IncludeHidden: true, Limit: 1})
+	if err != nil {
+		return err
+	}
+	if n >= maxProjectsPerAuthor {
+		return fmt.Errorf("You already own %d projects, the most an account can create. Ask a moderator for more.", maxProjectsPerAuthor)
+	}
+	return nil
 }
 
 const (
@@ -422,4 +449,110 @@ func releaseFromManifest(p catalog.Project, m addonzip.Manifest, channel catalog
 		rel.Channel = catalog.ChannelRelease
 	}
 	return rel, nil
+}
+
+// editableProject loads a project the viewer owns (or staff), for the edit page.
+func (s *Server) editableProject(w http.ResponseWriter, r *http.Request) (catalog.Project, bool) {
+	p, ok, err := s.visibleProject(r, r.PathValue("id"))
+	if err != nil {
+		s.serverError(w, r, err)
+		return p, false
+	}
+	if !ok {
+		s.notFound(w, r)
+		return p, false
+	}
+	if !s.privileged(r, p) {
+		s.errorPage(w, r, http.StatusForbidden, "Not your project", "Only a project's owners and DRED staff can change it.")
+		return p, false
+	}
+	return p, true
+}
+
+type editData struct {
+	P    catalog.Project
+	F    projectForm
+	Lock bool // a hidden project's state is for moderators to change
+}
+
+func formFromProject(p catalog.Project) projectForm {
+	return projectForm{ID: p.ID, Kind: string(p.Kind), Name: p.Name, Author: p.Author, Summary: p.Summary, Description: p.Description, License: p.License,
+		SourceURL: p.SourceURL, IssuesURL: p.IssuesURL, DiscordURL: p.DiscordURL, ExternalURL: p.ExternalURL, Categories: strings.Join(p.Categories, ", "), State: string(p.State)}
+}
+
+func (s *Server) editLocked(r *http.Request, p catalog.Project) bool {
+	return p.State == catalog.StateHidden && !viewerFrom(r).Staff
+}
+
+func (s *Server) editForm(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.editableProject(w, r)
+	if !ok {
+		return
+	}
+	s.render(w, r, http.StatusOK, "project_edit", "Edit "+p.Name, editData{P: p, F: formFromProject(p), Lock: s.editLocked(r, p)})
+}
+
+func (s *Server) editSave(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.editableProject(w, r)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	if err := r.ParseForm(); err != nil || !s.checkPost(r) {
+		s.errorPage(w, r, http.StatusForbidden, "Form expired", "Reload the page and try again.")
+		return
+	}
+	g := r.PostFormValue
+	lock := s.editLocked(r, p)
+	f := projectForm{ID: p.ID, Kind: string(p.Kind), Name: g("name"), Summary: g("summary"), Description: g("description"), License: g("license"),
+		Author: g("author"), SourceURL: g("source_url"), IssuesURL: g("issues_url"), DiscordURL: g("discord_url"), ExternalURL: g("external_url"), Categories: g("categories"), State: g("state")}
+	if lock {
+		f.State = string(p.State)
+	}
+	fail := func(status int, msg string) {
+		f.Error = msg
+		s.render(w, r, status, "project_edit", "Edit "+p.Name, editData{P: p, F: f, Lock: lock})
+	}
+	np, err := f.validate(s.cfg.Bezgelor.Enabled)
+	if err != nil {
+		fail(http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	if !viewerFrom(r).Staff && !lock && np.State != catalog.StateListed && np.State != catalog.StateDraft && np.State != catalog.StateArchived {
+		fail(http.StatusUnprocessableEntity, "State: listed, draft or archived. A moderator hides a project.")
+		return
+	}
+	np.Repo, np.Discovery = p.Repo, p.Discovery
+	switch err := s.store.UpdateProject(r.Context(), np); {
+	case errors.Is(err, catalog.ErrNameTaken):
+		fail(http.StatusUnprocessableEntity, nameTakenMsg)
+		return
+	case err != nil:
+		s.serverError(w, r, err)
+		return
+	}
+	s.audit(r, viewerFrom(r).User.ID, "project.edit", "project:"+p.ID, changedFields(p, np))
+	http.Redirect(w, r, "/p/"+p.ID, http.StatusSeeOther)
+}
+
+// changedFields names what an edit changed, for the audit log (never the texts themselves).
+func changedFields(old, nw catalog.Project) string {
+	var ch []string
+	add := func(name string, differs bool) {
+		if differs {
+			ch = append(ch, name)
+		}
+	}
+	add("name", old.Name != nw.Name)
+	add("author", old.Author != nw.Author)
+	add("summary", old.Summary != nw.Summary)
+	add("description", old.Description != nw.Description)
+	add("license", old.License != nw.License)
+	add("links", old.SourceURL != nw.SourceURL || old.IssuesURL != nw.IssuesURL || old.DiscordURL != nw.DiscordURL || old.ExternalURL != nw.ExternalURL)
+	add("categories", strings.Join(old.Categories, ",") != strings.Join(nw.Categories, ","))
+	add("state "+string(old.State)+" to "+string(nw.State), old.State != nw.State)
+	if len(ch) == 0 {
+		return "nothing changed"
+	}
+	return strings.Join(ch, ", ")
 }

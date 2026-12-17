@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,6 +36,7 @@ func Run(t *testing.T, open func(t *testing.T) catalog.Store) {
 		{"Moderation", testModeration},
 		{"ProjectTokens", testProjectTokens},
 		{"Reports", testReports},
+		{"UpdateProject", testUpdateProject},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, open(t)) })
@@ -708,5 +710,43 @@ func testReports(t *testing.T, s catalog.Store) {
 	}
 	if err := s.SetProjectState(ctx, "nope", catalog.StateHidden); !errors.Is(err, catalog.ErrNotFound) {
 		t.Errorf("hiding a missing project: %v", err)
+	}
+}
+
+func testUpdateProject(t *testing.T, s catalog.Store) {
+	seedCatalogue(t, s)
+	p, _ := s.Project(ctx, "gemini-lib")
+	before := p.UpdatedAt
+	p.Name, p.Author, p.Summary, p.Description, p.License = "Gemini Library", "The Team", "Shared code", "Long text", "MIT OR Apache-2.0"
+	p.SourceURL, p.Categories, p.State = "https://example.org/g", []string{"libraries", "tools"}, catalog.StateDraft
+	if err := s.UpdateProject(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Project(ctx, "gemini-lib")
+	if err != nil || got.Name != "Gemini Library" || got.Author != "The Team" || got.License != "MIT OR Apache-2.0" || got.State != catalog.StateDraft ||
+		strings.Join(got.Categories, ",") != "libraries,tools" || got.SourceURL != "https://example.org/g" || !got.UpdatedAt.Equal(before) || got.ID != "gemini-lib" || got.Kind != catalog.KindAddon {
+		t.Fatalf("updated: %+v %v", got, err)
+	}
+	// The new name is the one that is taken now, ignoring case and spacing; the old one is free.
+	if _, nameFree, _ := s.ProjectAvailable(ctx, "", "gemini  LIBRARY"); nameFree {
+		t.Error("the new name is not reserved")
+	}
+	if _, nameFree, _ := s.ProjectAvailable(ctx, "", "Gemini Lib"); !nameFree {
+		t.Error("the old name is not released")
+	}
+	p.Name = "bezgelor  field kit"
+	if err := s.UpdateProject(ctx, p); !errors.Is(err, catalog.ErrNameTaken) {
+		t.Errorf("taking another's name: %v", err)
+	}
+	p.Name, p.ID = "Whatever", "nope"
+	if err := s.UpdateProject(ctx, p); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("updating a missing project: %v", err)
+	}
+	p.ID, p.Name, p.Categories = "gemini-lib", "Gemini Library", nil
+	if err := s.UpdateProject(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Project(ctx, "gemini-lib"); len(got.Categories) != 0 {
+		t.Errorf("categories not cleared: %v", got.Categories)
 	}
 }

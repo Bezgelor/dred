@@ -143,6 +143,11 @@ revocable, and publishes as the account that made it, through the same checks an
 The reply is JSON with the release's `version` and `state` (`published`, or `held` with a `hold_reason`). A raw zip
 body works too, with `channel`, `version` and `changelog` in the query string.
 
+A project's owners (and staff) change its name, credit, texts, links, categories and state from its **Edit** page;
+the id and kind never change. An account that is not staff may create ten projects and may list, draft or archive
+them, but only a moderator hides one or lists it again. A new project is public before anyone has looked at it,
+so the cap and the report form are what stand between a spammer and the catalogue.
+
 ### Reports, claims and hiding
 
 Every project and release page has **Report a problem** (harmful, stolen work, broken, abuse, other), and the

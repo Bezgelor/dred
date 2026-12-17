@@ -539,6 +539,32 @@ func scanProject(sc interface{ Scan(...any) error }) (catalog.Project, error) {
 	return p, err
 }
 
+func (s *Store) UpdateProject(ctx context.Context, p catalog.Project) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `UPDATE projects SET name = ?, name_key = ?, author = ?, summary = ?, description = ?, license = ?, source_url = ?, issues_url = ?, discord_url = ?,
+		external_url = ?, state = ? WHERE id = ?`,
+		p.Name, catalog.NameKey(p.Name), p.Author, p.Summary, p.Description, p.License, p.SourceURL, p.IssuesURL, p.DiscordURL, p.ExternalURL, string(p.State), p.ID)
+	if s.d.IsUnique(err) {
+		return catalog.ErrNameTaken
+	}
+	if err := oneRow(res, err); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM project_categories WHERE project_id = ?`, p.ID); err != nil {
+		return err
+	}
+	for _, cat := range p.Categories {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO project_categories (project_id, category) VALUES (?, ?) ON CONFLICT DO NOTHING`, p.ID, cat); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 func (s *Store) ProjectAvailable(ctx context.Context, id, name string) (idFree, nameFree bool, err error) {
 	var n int
 	idFree, nameFree = true, true

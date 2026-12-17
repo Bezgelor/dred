@@ -2184,3 +2184,124 @@ func TestVirusScan(t *testing.T) {
 		t.Errorf("release with a broken scanner: %+v", r)
 	}
 }
+
+// --- Editing a project, and the rules for creating one ----------------------------
+
+func TestEditProject(t *testing.T) {
+	ctx := context.Background()
+	a := newApp(t, func(c *config.Config) { c.OpenUploads = true })
+	player, other, staff, anon := a.browser(), a.browser(), a.browser(), a.browser()
+	staff.signInStaff()
+	player.signIn("stub", a.stub, "player-7")
+	player.enrol("player-7")
+	other.signIn("other", a.other, "o-2")
+	other.enrol("o-2")
+
+	mk := func(b *browser, id, state string) (*http.Response, string) {
+		return b.post("/projects", url.Values{"id": {id}, "name": {"Name " + id}, "kind": {"addon"}, "license": {"MIT"}, "state": {state}})
+	}
+	if resp, body := mk(player, "hid", "hidden"); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "A moderator hides a project") {
+		t.Errorf("a player creating a hidden project: %d", resp.StatusCode)
+	}
+	if resp, _ := mk(player, "mine", "listed"); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("create: %d", resp.StatusCode)
+	}
+	if resp, _ := mk(other, "theirs", "listed"); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("create: %d", resp.StatusCode)
+	}
+	for i := 1; i < maxProjectsPerAuthor; i++ {
+		if resp, _ := mk(player, "p"+strconv.Itoa(i), "draft"); resp.StatusCode != http.StatusSeeOther {
+			t.Fatalf("project %d: %d", i, resp.StatusCode)
+		}
+	}
+	if resp, body := mk(player, "toomany", "listed"); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "the most an account can create") {
+		t.Errorf("past the cap: %d", resp.StatusCode)
+	}
+	if resp, _ := mk(staff, "staffs-1", "listed"); resp.StatusCode != http.StatusSeeOther {
+		t.Errorf("staff are not capped: %d", resp.StatusCode)
+	}
+
+	if resp, _ := anon.get("/p/mine/edit"); resp.StatusCode != http.StatusSeeOther {
+		t.Errorf("anonymous edit: %d", resp.StatusCode)
+	}
+	if resp, _ := other.get("/p/mine/edit"); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("another's project: %d", resp.StatusCode)
+	}
+	if resp, _ := other.post("/p/mine/edit", url.Values{"name": {"Taken Over"}, "license": {"MIT"}, "state": {"listed"}}); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("editing another's project: %d", resp.StatusCode)
+	}
+	if resp, body := player.get("/p/mine/edit"); resp.StatusCode != http.StatusOK || !strings.Contains(body, `value="Name mine"`) || !strings.Contains(body, `id="id" value="mine" disabled`) {
+		t.Fatalf("edit form: %d\n%s", resp.StatusCode, body)
+	}
+	edit := url.Values{"name": {"Mine Renamed"}, "author": {"The Team"}, "summary": {"Now with a summary."}, "description": {"Para one.\n\nPara two."}, "license": {"AGPL-3.0-only"},
+		"categories": {"ui, tools"}, "source_url": {"https://example.org/src"}, "state": {"archived"}}
+	if resp, body := player.post("/p/mine/edit", edit); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("edit: %d %s", resp.StatusCode, body)
+	}
+	p, _ := a.store.Project(ctx, "mine")
+	if p.Name != "Mine Renamed" || p.Author != "The Team" || p.License != "AGPL-3.0-only" || strings.Join(p.Categories, ",") != "tools,ui" || p.State != catalog.StateArchived || p.SourceURL != "https://example.org/src" {
+		t.Fatalf("stored: %+v", p)
+	}
+	for field, bad := range map[string]string{"name": "", "license": "not a licence!", "source_url": "javascript:alert(1)", "state": "hidden"} {
+		v := url.Values{}
+		for k, x := range edit {
+			v[k] = x
+		}
+		v.Set(field, bad)
+		if resp, _ := player.post("/p/mine/edit", v); resp.StatusCode != http.StatusUnprocessableEntity {
+			t.Errorf("a bad %s: %d", field, resp.StatusCode)
+		}
+	}
+	if resp, body := player.post("/p/mine/edit", func() url.Values {
+		v := url.Values{}
+		for k, x := range edit {
+			v[k] = x
+		}
+		v.Set("name", "name  THEIRS")
+		return v
+	}()); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "Name not available") {
+		// "Name theirs" is the other project's name, and spacing and case do not matter.
+		t.Errorf("taking another's name: %d", resp.StatusCode)
+	}
+
+	// A moderator hides it; its owner can still edit the texts but cannot list it again.
+	if resp, _ := staff.post("/p/mine/state", url.Values{"state": {"hidden"}, "reason": {"under review"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("hide: %d", resp.StatusCode)
+	}
+	edit.Set("state", "listed")
+	edit.Set("summary", "Edited while hidden.")
+	if resp, _ := player.post("/p/mine/edit", edit); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("edit while hidden: %d", resp.StatusCode)
+	}
+	p, _ = a.store.Project(ctx, "mine")
+	if p.State != catalog.StateHidden || p.Summary != "Edited while hidden." {
+		t.Errorf("owner listed a hidden project, or the edit was lost: %+v", p)
+	}
+	if resp, _ := anon.get("/p/mine"); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("hidden project is public: %d", resp.StatusCode)
+	}
+	if _, body := player.get("/p/mine/edit"); !strings.Contains(body, "a moderator hid this project") {
+		t.Errorf("the owner is not told why the state is locked")
+	}
+	// Staff can set any state.
+	edit.Set("state", "hidden")
+	if resp, _ := staff.post("/p/mine/edit", edit); resp.StatusCode != http.StatusSeeOther {
+		t.Errorf("staff edit: %d", resp.StatusCode)
+	}
+	log, _ := a.store.AuditLog(ctx, 200, 0)
+	var found bool
+	for _, e := range log {
+		if e.Action == "project.edit" && strings.Contains(e.Detail, "summary") {
+			found = true
+			if strings.Contains(e.Detail, "Edited while hidden") {
+				t.Errorf("the text itself is in the audit log: %q", e.Detail)
+			}
+		}
+	}
+	if !found {
+		t.Error("no project.edit in the audit log")
+	}
+	if _, body := player.get("/p/mine"); !strings.Contains(body, "/p/mine/edit") {
+		t.Errorf("owner's project page lacks the Edit link")
+	}
+}

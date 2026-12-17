@@ -149,6 +149,7 @@ type projectData struct {
 	Current    *catalog.Release
 	Dependents []string
 	CanUpload  bool
+	CanEdit    bool
 	RepoName   string // owner/name of a linked GitHub repository
 	Issues     string // the issues link: the project's, else the linked repository's
 }
@@ -205,8 +206,9 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 	if len(d.Latest) > 0 {
 		d.Current = &d.Latest[0].Release
 	}
-	if v := viewerFrom(r); v != nil && v.Publisher && s.privileged(r, p) && p.Kind == catalog.KindAddon {
-		d.CanUpload = true
+	if v := viewerFrom(r); v != nil && v.Publisher && s.privileged(r, p) {
+		d.CanEdit = true
+		d.CanUpload = p.Kind == catalog.KindAddon
 	}
 	s.render(w, r, http.StatusOK, "project", p.Name, d)
 }

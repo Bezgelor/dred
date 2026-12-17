@@ -477,6 +477,10 @@ type Store interface {
 	// project whatever its state. An empty id or name counts as free.
 	ProjectAvailable(ctx context.Context, id, name string) (idFree, nameFree bool, err error)
 	Project(ctx context.Context, id string) (Project, error)
+	// UpdateProject changes a project's name, credit, texts, links, categories
+	// and state; its id, kind, repo, owners and dates are not touched.
+	// ErrNotFound: no such project; ErrNameTaken: another project has the name.
+	UpdateProject(ctx context.Context, p Project) error
 	// SetProjectRepo links a project to a repository ("" unlinks). ErrNotFound: no such project.
 	SetProjectRepo(ctx context.Context, id, repo string) error
 	// SetProjectHook creates or replaces a project's webhook.
