@@ -511,4 +511,23 @@ func testLinkedRepos(t *testing.T, s catalog.Store) {
 	if r, err := s.Release(ctx, "bezgelor-field-kit", v); err != nil || r.SourceURL != "https://github.com/kai/kit/releases/tag/v3.0.0" {
 		t.Fatalf("release source: %+v, %v", r, err)
 	}
+
+	owner, _ := s.UserByIdentity(ctx, "local", "kaihanga")
+	if _, err := s.ProjectHook(ctx, "bezgelor-field-kit"); !errors.Is(err, catalog.ErrNotFound) {
+		t.Fatalf("hook before setting one: %v", err)
+	}
+	for _, secret := range []string{"first", "second"} {
+		if err := s.SetProjectHook(ctx, catalog.ProjectHook{ProjectID: "bezgelor-field-kit", Secret: secret, CreatedBy: owner.ID, CreatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if h, err := s.ProjectHook(ctx, "bezgelor-field-kit"); err != nil || h.Secret != "second" || h.CreatedBy != owner.ID || !h.CreatedAt.Equal(now) {
+		t.Fatalf("hook: %+v, %v", h, err)
+	}
+	if err := s.DeleteProjectHook(ctx, "bezgelor-field-kit"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ProjectHook(ctx, "bezgelor-field-kit"); !errors.Is(err, catalog.ErrNotFound) {
+		t.Fatalf("hook after delete: %v", err)
+	}
 }

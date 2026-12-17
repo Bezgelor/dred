@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -33,6 +34,10 @@ type importData struct {
 	Rows  []importRow
 	MaxMB int
 	Error string
+
+	Hook    *catalog.ProjectHook
+	HookBy  string // display name of the account its imports publish as
+	HookURL string
 }
 
 // importProject loads the project for the import pages: an addon, as uploads.
@@ -74,7 +79,13 @@ func (s *Server) importRows(r *http.Request, p catalog.Project, repo github.Repo
 }
 
 func (s *Server) renderImport(w http.ResponseWriter, r *http.Request, status int, p catalog.Project, d importData) {
-	d.P, d.MaxMB = p, s.cfg.MaxUploadMB
+	d.P, d.MaxMB, d.HookURL = p, s.cfg.MaxUploadMB, s.hookURL(p.ID)
+	if h, err := s.store.ProjectHook(r.Context(), p.ID); err == nil {
+		d.Hook = &h
+		if u, err := s.store.User(r.Context(), h.CreatedBy); err == nil {
+			d.HookBy = u.DisplayName
+		}
+	}
 	if repo, err := github.ParseRepo(p.Repo); err == nil {
 		d.Repo = repo.String()
 		if d.Rows == nil {
@@ -184,15 +195,30 @@ func (s *Server) importRelease(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusNotFound, "That release has no such zip.")
 		return
 	}
-	version := github.VersionFromTag(gr.Tag)
-	if _, err := catalog.ParseVersion(version); err != nil {
-		fail(http.StatusUnprocessableEntity, fmt.Sprintf("The tag %q is not a version such as v1.2.3.", gr.Tag))
+	rel, refused, err := s.importGitHubRelease(r.Context(), p, *gr, *asset, viewerFrom(r).User.ID, s.clientAddr(r))
+	if err != nil {
+		s.serverError(w, r, err)
 		return
 	}
-	data, err := s.gh.Download(r.Context(), *asset, int64(s.cfg.MaxUploadMB)<<20)
-	if err != nil {
-		fail(http.StatusBadGateway, githubMessage(err))
+	if refused != nil {
+		fail(refused.Status, refused.Msg)
 		return
+	}
+	s.audit(r, viewerFrom(r).User.ID, "release.import", "project:"+p.ID+"@"+rel.Version.String(), gr.HTMLURL+" sha256 "+rel.FileSHA256)
+	http.Redirect(w, r, "/p/"+p.ID+"/v/"+rel.Version.String(), http.StatusSeeOther)
+}
+
+// importGitHubRelease fetches a release's zip and publishes it through the
+// same checks as an upload: the tag must be the version toc.xml gives, the
+// notes become the changelog, and a pre-release goes on the beta channel.
+func (s *Server) importGitHubRelease(ctx context.Context, p catalog.Project, gr github.Release, asset github.Asset, actor int64, addr string) (catalog.Release, *refusal, error) {
+	version := github.VersionFromTag(gr.Tag)
+	if _, err := catalog.ParseVersion(version); err != nil {
+		return catalog.Release{}, &refusal{http.StatusUnprocessableEntity, fmt.Sprintf("The tag %q is not a version such as v1.2.3.", gr.Tag)}, nil
+	}
+	data, err := s.gh.Download(ctx, asset, int64(s.cfg.MaxUploadMB)<<20)
+	if err != nil {
+		return catalog.Release{}, &refusal{http.StatusBadGateway, githubMessage(err)}, nil
 	}
 	changelog := strings.TrimSpace(gr.Body)
 	if len(changelog) > 20000 {
@@ -206,16 +232,10 @@ func (s *Server) importRelease(w http.ResponseWriter, r *http.Request) {
 	if gr.Prerelease {
 		channel = catalog.ChannelBeta
 	}
-	rel, refused, err := s.publish(r, p, publishInput{Data: data, Channel: channel, Changelog: changelog,
+	rel, refused, err := s.publish(ctx, p, actor, addr, publishInput{Data: data, Channel: channel, Changelog: changelog,
 		WantVersion: version, WantedBy: "The tag " + gr.Tag + " says", SourceURL: gr.HTMLURL})
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
 	if refused != nil {
-		fail(refused.Status, asset.Name+": "+refused.Msg)
-		return
+		refused.Msg = asset.Name + ": " + refused.Msg
 	}
-	s.audit(r, viewerFrom(r).User.ID, "release.import", "project:"+p.ID+"@"+rel.Version.String(), gr.HTMLURL+" sha256 "+rel.FileSHA256)
-	http.Redirect(w, r, "/p/"+p.ID+"/v/"+rel.Version.String(), http.StatusSeeOther)
+	return rel, refused, err
 }

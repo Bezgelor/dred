@@ -19,4 +19,16 @@
 {{else if eq .Status "no zip"}}<span class="chip t-warn">no zip attached</span>
 {{else}}<span class="chip t-warn">tag is not a version</span>{{end}}</td></tr>{{end}}
 </table>{{else if not .D.Error}}<p class="empty">No published releases yet.</p>{{end}}{{end}}
+{{if .D.Repo}}<h2 id="webhook">Automatic imports</h2>
+{{if .D.Hook}}<p>On: GitHub tells DRED when a release is published, and a release with one zip is imported as {{.D.HookBy}}. One with several zips waits for an import by hand. Add this webhook in the repository's settings (Settings, Webhooks, Add webhook):</p>
+<div class="card">
+  <div class="kv">Payload URL<b class="mono" id="hook-url">{{.D.HookURL}}</b></div>
+  <div class="kv">Content type<b class="mono">application/json</b></div>
+  <div class="kv">Secret<b class="mono" id="hook-secret">{{.D.Hook.Secret}}</b></div>
+  <div class="kv">Events<b>Let me select individual events: Releases</b></div>
+</div>
+<div style="margin-top:12px"><form method="post" action="/p/{{.D.P.ID}}/hook" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="create"><button class="btn ghost" type="submit">New secret</button></form>
+<form method="post" action="/p/{{.D.P.ID}}/hook" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="delete"><button class="btn ghost" type="submit">Turn off</button></form></div>
+{{else}}<p>Off. With a webhook, a release published on GitHub is imported here at once, through the same checks, published as you.</p>
+<form method="post" action="/p/{{.D.P.ID}}/hook"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="create"><button class="btn" type="submit">Set up a webhook</button></form>{{end}}{{end}}
 </div>{{end}}

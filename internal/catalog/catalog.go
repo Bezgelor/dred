@@ -326,6 +326,15 @@ type Release struct {
 	Downloads       int64
 }
 
+// ProjectHook is a linked project's GitHub webhook: the secret GitHub signs
+// deliveries with, and the account its imports are published as.
+type ProjectHook struct {
+	ProjectID string
+	Secret    string
+	CreatedBy int64
+	CreatedAt time.Time
+}
+
 // AuditEntry is one line of DRED's own audit log. ActorID 0 is the system.
 type AuditEntry struct {
 	ID      int64
@@ -407,6 +416,11 @@ type Store interface {
 	Project(ctx context.Context, id string) (Project, error)
 	// SetProjectRepo links a project to a repository ("" unlinks). ErrNotFound: no such project.
 	SetProjectRepo(ctx context.Context, id, repo string) error
+	// SetProjectHook creates or replaces a project's webhook.
+	SetProjectHook(ctx context.Context, h ProjectHook) error
+	// ProjectHook returns ErrNotFound when the project has none.
+	ProjectHook(ctx context.Context, projectID string) (ProjectHook, error)
+	DeleteProjectHook(ctx context.Context, projectID string) error
 	SearchProjects(ctx context.Context, q SearchQuery) ([]Project, int, error)
 	CreateRelease(ctx context.Context, r Release) (Release, error)
 	Releases(ctx context.Context, projectID string, publishedOnly bool) ([]Release, error)

@@ -559,6 +559,29 @@ func (s *Store) SetProjectRepo(ctx context.Context, id, repo string) error {
 	return oneRow(res, err)
 }
 
+func (s *Store) SetProjectHook(ctx context.Context, h catalog.ProjectHook) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO project_hooks (project_id, secret, created_by, created_at) VALUES (?, ?, ?, ?)
+		ON CONFLICT (project_id) DO UPDATE SET secret = excluded.secret, created_by = excluded.created_by, created_at = excluded.created_at`,
+		h.ProjectID, h.Secret, h.CreatedBy, unix(h.CreatedAt))
+	return err
+}
+
+func (s *Store) ProjectHook(ctx context.Context, projectID string) (catalog.ProjectHook, error) {
+	h := catalog.ProjectHook{ProjectID: projectID}
+	var c int64
+	err := s.db.QueryRowContext(ctx, `SELECT secret, created_by, created_at FROM project_hooks WHERE project_id = ?`, projectID).Scan(&h.Secret, &h.CreatedBy, &c)
+	if err != nil {
+		return catalog.ProjectHook{}, notFound(err)
+	}
+	h.CreatedAt = fromUnix(c)
+	return h, nil
+}
+
+func (s *Store) DeleteProjectHook(ctx context.Context, projectID string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM project_hooks WHERE project_id = ?`, projectID)
+	return err
+}
+
 func (s *Store) Project(ctx context.Context, id string) (catalog.Project, error) {
 	p, err := scanProject(s.db.QueryRowContext(ctx, `SELECT `+projectCols+` FROM projects p WHERE p.id = ?`, id))
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -1256,5 +1257,120 @@ func TestNoAnnouncementForDrafts(t *testing.T) {
 	a.srvr.Wait()
 	if hits.Load() != 0 {
 		t.Fatal("a draft project's release was announced")
+	}
+}
+
+func TestGitHubWebhook(t *testing.T) {
+	zips := map[string][]byte{"1.1.14": fieldKitZip(t, "1.1.14", ""), "2.0.0": fieldKitZip(t, "2.0.1", "")}
+	gh := fakeGitHub(t, zips)
+	a := newApp(t, func(c *config.Config) { c.GitHub.API = gh.URL })
+	staff := a.browser()
+	staff.signInStaff()
+	createFieldKit(t, staff, "listed")
+	ctx := context.Background()
+
+	if resp, _ := staff.post("/p/bezgelor-field-kit/hook", url.Values{"action": {"create"}}); resp.StatusCode != http.StatusConflict {
+		t.Fatalf("a webhook before linking a repository: %d", resp.StatusCode)
+	}
+	staff.post("/p/bezgelor-field-kit/repo", url.Values{"repo": {"https://github.com/kai/kit"}})
+	if resp, _ := staff.post("/p/bezgelor-field-kit/hook", url.Values{"action": {"create"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("set up: %d", resp.StatusCode)
+	}
+	_, body := staff.get("/p/bezgelor-field-kit/import")
+	m := regexp.MustCompile(`id="hook-secret">([^<]+)<`).FindStringSubmatch(body)
+	if m == nil || !strings.Contains(body, a.srv.URL+"/hooks/github/bezgelor-field-kit") || !strings.Contains(body, "imported as Kaihanga") {
+		t.Fatalf("webhook section: %s", body)
+	}
+	secret := m[1]
+
+	deliver := func(project, event, secret string, payload any) (int, hookReply) {
+		t.Helper()
+		b, _ := json.Marshal(payload)
+		req, _ := http.NewRequest(http.MethodPost, a.srv.URL+"/hooks/github/"+project, bytes.NewReader(b))
+		req.Header.Set("X-GitHub-Event", event)
+		req.Header.Set("Content-Type", "application/json")
+		if secret != "" {
+			mac := hmac.New(sha256.New, []byte(secret))
+			mac.Write(b)
+			req.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var h hookReply
+		json.NewDecoder(resp.Body).Decode(&h)
+		return resp.StatusCode, h
+	}
+	asset := func(id int, name, version string) map[string]any {
+		return map[string]any{"id": id, "name": name, "size": len(zips[version]), "browser_download_url": gh.URL + "/dl/" + version}
+	}
+	release := func(action, repo, tag string, assets ...map[string]any) map[string]any {
+		if assets == nil {
+			assets = []map[string]any{}
+		}
+		return map[string]any{"action": action, "repository": map[string]any{"full_name": repo},
+			"release": map[string]any{"tag_name": tag, "body": "Notes for " + tag, "html_url": "https://github.com/kai/kit/releases/tag/" + tag, "assets": assets}}
+	}
+	one := release("published", "kai/kit", "v1.1.14", asset(20, "kit.zip", "1.1.14"))
+
+	for _, tt := range []struct {
+		name, project, event, secret string
+		payload                      any
+		code                         int
+		want                         string
+	}{
+		{"unsigned", "bezgelor-field-kit", "release", "", one, http.StatusUnauthorized, "bad signature"},
+		{"another secret", "bezgelor-field-kit", "release", "not-the-secret", one, http.StatusUnauthorized, "bad signature"},
+		{"no such hook", "nope", "release", secret, one, http.StatusNotFound, "no webhook"},
+		{"ping", "bezgelor-field-kit", "ping", secret, map[string]any{"zen": "x"}, http.StatusOK, "ping"},
+		{"push", "bezgelor-field-kit", "push", secret, map[string]any{}, http.StatusAccepted, "only release events"},
+		{"edited", "bezgelor-field-kit", "release", secret, release("edited", "kai/kit", "v1.1.14", asset(20, "kit.zip", "1.1.14")), http.StatusAccepted, "only published"},
+		{"other repository", "bezgelor-field-kit", "release", secret, release("published", "eve/kit", "v1.1.14", asset(20, "kit.zip", "1.1.14")), http.StatusConflict, "not linked to eve/kit"},
+		{"two zips", "bezgelor-field-kit", "release", secret, release("published", "kai/kit", "v1.1.14", asset(20, "a.zip", "1.1.14"), asset(21, "b.zip", "1.1.14")), http.StatusAccepted, "several zips"},
+		{"imported", "bezgelor-field-kit", "release", secret, one, http.StatusCreated, "1.1.14"},
+		{"again", "bezgelor-field-kit", "release", secret, one, http.StatusUnprocessableEntity, "already exists"},
+		{"tag and zip disagree", "bezgelor-field-kit", "release", secret, release("published", "kai/kit", "v2.0.0", asset(60, "kit.zip", "2.0.0")), http.StatusUnprocessableEntity, "toc.xml says 2.0.1"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			code, h := deliver(tt.project, tt.event, tt.secret, tt.payload)
+			if got := h.Imported + h.Skipped + h.Error; code != tt.code || !strings.Contains(got, tt.want) {
+				t.Fatalf("%d %+v; want %d with %q", code, h, tt.code, tt.want)
+			}
+		})
+	}
+
+	v, _ := catalog.ParseVersion("1.1.14")
+	rel, err := a.store.Release(ctx, "bezgelor-field-kit", v)
+	if err != nil || rel.UploadedBy != 1 || rel.Changelog != "Notes for v1.1.14" || !strings.HasPrefix(rel.UploadAddr, "github-webhook") {
+		t.Fatalf("webhook release: %+v, %v", rel, err)
+	}
+	_, body = staff.get("/staff/audit")
+	for _, want := range []string{"hook.refused", "release.import.refused", "(webhook)", "project.hook"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("audit lacks %q", want)
+		}
+	}
+
+	// An account that can no longer publish stops the imports.
+	if err := a.store.RevokeRole(ctx, 1, catalog.RoleAdmin); err != nil {
+		t.Fatal(err)
+	}
+	if code, h := deliver("bezgelor-field-kit", "release", secret, release("published", "kai/kit", "v1.1.14", asset(20, "kit.zip", "1.1.14"))); code != http.StatusForbidden {
+		t.Fatalf("after the role went: %d %+v", code, h)
+	}
+	if err := a.store.GrantRole(ctx, 1, catalog.RoleAdmin, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	// A new secret retires the old one; turning it off removes the endpoint.
+	staff.post("/p/bezgelor-field-kit/hook", url.Values{"action": {"create"}})
+	if code, _ := deliver("bezgelor-field-kit", "ping", secret, map[string]any{}); code != http.StatusUnauthorized {
+		t.Fatalf("old secret after a new one: %d", code)
+	}
+	staff.post("/p/bezgelor-field-kit/hook", url.Values{"action": {"delete"}})
+	if code, _ := deliver("bezgelor-field-kit", "ping", secret, map[string]any{}); code != http.StatusNotFound {
+		t.Fatalf("after turning off: %d", code)
 	}
 }

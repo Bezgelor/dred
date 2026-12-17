@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -257,7 +258,7 @@ func (s *Server) uploadRelease(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusRequestEntityTooLarge, fmt.Sprintf("The file is larger than %d MB.", s.cfg.MaxUploadMB))
 		return
 	}
-	rel, refused, err := s.publish(r, p, publishInput{Data: data, Channel: catalog.Channel(d.Channel), Changelog: d.Changelog,
+	rel, refused, err := s.publish(r.Context(), p, viewerFrom(r).User.ID, s.clientAddr(r), publishInput{Data: data, Channel: catalog.Channel(d.Channel), Changelog: d.Changelog,
 		WantVersion: strings.TrimSpace(r.PostFormValue("version"))})
 	if err != nil {
 		s.serverError(w, r, err)
@@ -288,9 +289,9 @@ type refusal struct {
 }
 
 // publish checks an addon zip against the project, stores it under its
-// SHA-256 and publishes the release as the signed-in staff member. Open
-// uploads, the check pipeline and signed records are phase 1b.
-func (s *Server) publish(r *http.Request, p catalog.Project, in publishInput) (catalog.Release, *refusal, error) {
+// SHA-256 and publishes the release as actor, from addr. Open uploads, the
+// check pipeline and signed records are phase 1b.
+func (s *Server) publish(ctx context.Context, p catalog.Project, actor int64, addr string, in publishInput) (catalog.Release, *refusal, error) {
 	m, err := addonzip.Inspect(in.Data)
 	if err != nil {
 		return catalog.Release{}, &refusal{http.StatusUnprocessableEntity, "The zip was refused: " + err.Error() + "."}, nil
@@ -312,8 +313,8 @@ func (s *Server) publish(r *http.Request, p catalog.Project, in publishInput) (c
 	}
 	now := s.now()
 	rel.Changelog, rel.FileSHA256, rel.FileSize, rel.SourceURL = in.Changelog, sum, size, in.SourceURL
-	rel.State, rel.UploadedBy, rel.UploadAddr, rel.CreatedAt, rel.PublishedAt = catalog.ReleasePublished, viewerFrom(r).User.ID, s.clientAddr(r), now, now
-	if rel, err = s.store.CreateRelease(r.Context(), rel); errors.Is(err, catalog.ErrConflict) {
+	rel.State, rel.UploadedBy, rel.UploadAddr, rel.CreatedAt, rel.PublishedAt = catalog.ReleasePublished, actor, addr, now, now
+	if rel, err = s.store.CreateRelease(ctx, rel); errors.Is(err, catalog.ErrConflict) {
 		return catalog.Release{}, &refusal{http.StatusConflict, "Version " + m.Version.String() + " already exists. Versions are never replaced: raise the version."}, nil
 	} else if err != nil {
 		return catalog.Release{}, nil, err

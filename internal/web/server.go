@@ -157,6 +157,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /p/{id}/import", s.staff(s.importPage))
 	mux.HandleFunc("POST /p/{id}/import", s.staff(s.importRelease))
 	mux.HandleFunc("POST /p/{id}/repo", s.staff(s.linkRepo))
+	mux.HandleFunc("POST /p/{id}/hook", s.staff(s.hookSetup))
+	mux.HandleFunc("POST /hooks/github/{id}", s.limited(s.githubHook))
 	mux.HandleFunc("GET /staff/audit", s.staff(s.auditLog))
 
 	mux.HandleFunc("GET /api/v1/projects", s.limited(s.apiProjects))
