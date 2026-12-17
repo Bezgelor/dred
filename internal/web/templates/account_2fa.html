@@ -1,0 +1,32 @@
+{{define "content"}}<div class="narrow">
+<h1>2-step verification</h1>
+{{if .D.Needed}}<p class="banner" style="margin-top:14px">Staff pages need 2-step verification. Turn it on here, then carry on.</p>{{end}}
+{{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
+{{if .D.Recovery}}
+<p class="banner ok" style="margin-top:14px">2-step verification is on.</p>
+<h2>Recovery codes</h2>
+<p>Each one signs you in once if you lose your authenticator. Keep them somewhere safe: they are shown only now.</p>
+<ul class="codes mono" id="recovery-codes">{{range .D.Recovery}}<li>{{.}}</li>{{end}}</ul>
+<p><a class="btn" href="{{.D.Return}}">Done</a></p>
+{{else if .D.On}}
+<p class="by" style="margin-top:4px">On since {{.D.Since}}. {{.D.RecoveryLeft}} recovery {{plural .D.RecoveryLeft "code" "codes"}} left.</p>
+<h2>Turn it off</h2>
+<form method="post" action="/account/2fa" class="rivet card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="off">
+  <label for="code">Current code or a recovery code</label><input id="code" name="code" autocomplete="one-time-code" required maxlength="20">
+  <p style="margin-top:12px"><button class="btn ghost" type="submit">Turn off</button></p>
+</form>
+{{else}}
+<p class="by" style="margin-top:4px">After your provider's sign-in, DRED asks for a code from an authenticator app (any app that takes TOTP codes). Staff need it to create projects and upload.</p>
+<h2>1. Add DRED to your app</h2>
+<p>Enter this key in the app, or <a href="{{.D.URI}}">open it in the app</a> on this device.</p>
+<p class="mono secret" id="secret" data-secret="{{.D.Secret}}">{{.D.Grouped}}</p>
+<h2>2. Enter the code it shows</h2>
+<form method="post" action="/account/2fa" class="rivet card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="on"><input type="hidden" name="return" value="{{.D.Return}}">
+  <label for="code">Code</label><input id="code" name="code" autocomplete="one-time-code" inputmode="numeric" required maxlength="20">
+  <p style="margin-top:12px"><button class="btn" type="submit">Turn on</button></p>
+</form>
+{{end}}
+<p class="by" style="margin-top:14px"><a href="/account">Back to your account</a></p>
+</div>{{end}}

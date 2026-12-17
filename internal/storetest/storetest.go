@@ -27,6 +27,8 @@ func Run(t *testing.T, open func(t *testing.T) catalog.Store) {
 		{"AuditLog", testAuditLog},
 		{"LocalPasswords", testLocalPasswords},
 		{"ProjectNamesAreUnique", testProjectNamesAreUnique},
+		{"PendingSessions", testPendingSessions},
+		{"TwoStep", testTwoStep},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, open(t)) })
@@ -393,5 +395,94 @@ func testProjectNamesAreUnique(t *testing.T, s catalog.Store) {
 		if err != nil || idFree != a.idFree || nameFree != a.nameFree {
 			t.Errorf("ProjectAvailable(%q, %q) = %v, %v, %v; want %v, %v", a.id, a.name, idFree, nameFree, err, a.idFree, a.nameFree)
 		}
+	}
+}
+
+func testPendingSessions(t *testing.T, s catalog.Store) {
+	now := time.Unix(1_800_000_000, 0)
+	u, _ := s.CreateUserWithIdentity(ctx, catalog.User{DisplayName: "K", CreatedAt: now}, catalog.Identity{Provider: "local", Subject: "k", CreatedAt: now})
+	if err := s.CreateSession(ctx, catalog.Session{TokenHash: "p1", UserID: u.ID, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Pending: true}); err != nil {
+		t.Fatal(err)
+	}
+	if se, err := s.Session(ctx, "p1", now); err != nil || !se.Pending {
+		t.Fatalf("new pending session: %+v, %v", se, err)
+	}
+	if err := s.CreateSession(ctx, catalog.Session{TokenHash: "f1", UserID: u.ID, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if se, err := s.Session(ctx, "f1", now); err != nil || se.Pending {
+		t.Fatalf("a full session: %+v, %v", se, err)
+	}
+}
+
+func testTwoStep(t *testing.T, s catalog.Store) {
+	now := time.Unix(1_800_000_000, 0)
+	u, _ := s.CreateUserWithIdentity(ctx, catalog.User{DisplayName: "K", CreatedAt: now}, catalog.Identity{Provider: "local", Subject: "k", CreatedAt: now})
+
+	if _, err := s.TwoStep(ctx, u.ID); !errors.Is(err, catalog.ErrNotFound) {
+		t.Fatalf("before enrolment: %v", err)
+	}
+	if ok, err := s.UseTwoStepCode(ctx, u.ID, 5); ok || err != nil {
+		t.Fatalf("a code before enrolment: %v, %v", ok, err)
+	}
+	if err := s.ConfirmTwoStep(ctx, u.ID, 5, nil, now); !errors.Is(err, catalog.ErrNotFound) {
+		t.Fatalf("confirm before enrolment: %v", err)
+	}
+
+	// Enrolment keeps the first secret: a reload of the page must not change it.
+	ts, err := s.BeginTwoStep(ctx, u.ID, "SECRETONE", now)
+	if err != nil || ts.Secret != "SECRETONE" || ts.On() {
+		t.Fatalf("begin: %+v, %v", ts, err)
+	}
+	if ts, _ := s.BeginTwoStep(ctx, u.ID, "SECRETTWO", now); ts.Secret != "SECRETONE" {
+		t.Fatalf("second begin replaced the secret: %+v", ts)
+	}
+	if ok, _ := s.UseTwoStepCode(ctx, u.ID, 5); ok {
+		t.Fatal("a code was accepted before 2-step was on")
+	}
+
+	if err := s.ConfirmTwoStep(ctx, u.ID, 100, []string{"h1", "h2", "h3"}, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	ts, err = s.TwoStep(ctx, u.ID)
+	if err != nil || !ts.On() || ts.LastStep != 100 || ts.RecoveryLeft != 3 || !ts.ConfirmedAt.Equal(now.Add(time.Minute)) {
+		t.Fatalf("after confirm: %+v, %v", ts, err)
+	}
+	if err := s.ConfirmTwoStep(ctx, u.ID, 200, nil, now); !errors.Is(err, catalog.ErrNotFound) {
+		t.Fatalf("confirming twice: %v", err)
+	}
+	if ts, _ := s.BeginTwoStep(ctx, u.ID, "SECRETTWO", now); ts.Secret != "SECRETONE" || !ts.On() {
+		t.Fatalf("begin while on: %+v", ts)
+	}
+
+	for _, tt := range []struct {
+		step int64
+		ok   bool
+	}{{100, false}, {99, false}, {101, true}, {101, false}, {103, true}, {102, false}} {
+		if ok, err := s.UseTwoStepCode(ctx, u.ID, tt.step); ok != tt.ok || err != nil {
+			t.Fatalf("code at step %d: %v, %v; want %v", tt.step, ok, err, tt.ok)
+		}
+	}
+
+	for _, tt := range []struct {
+		hash string
+		ok   bool
+	}{{"h2", true}, {"h2", false}, {"nope", false}} {
+		if ok, err := s.UseRecoveryCode(ctx, u.ID, tt.hash); ok != tt.ok || err != nil {
+			t.Fatalf("recovery %s: %v, %v; want %v", tt.hash, ok, err, tt.ok)
+		}
+	}
+	if ts, _ := s.TwoStep(ctx, u.ID); ts.RecoveryLeft != 2 {
+		t.Fatalf("recovery codes left: %d", ts.RecoveryLeft)
+	}
+
+	if err := s.DeleteTwoStep(ctx, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.TwoStep(ctx, u.ID); !errors.Is(err, catalog.ErrNotFound) {
+		t.Fatalf("after delete: %v", err)
+	}
+	if ok, _ := s.UseRecoveryCode(ctx, u.ID, "h1"); ok {
+		t.Fatal("a recovery code outlived 2-step verification")
 	}
 }

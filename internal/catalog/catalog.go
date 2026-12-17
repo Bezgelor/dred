@@ -240,12 +240,29 @@ type Identity struct {
 }
 
 // Session is a signed-in browser. Only the SHA-256 of the cookie token is kept.
+// A pending session has passed the first step of a sign-in and waits for the
+// second (a 2-step code); it signs nobody in until then.
 type Session struct {
 	TokenHash string
 	UserID    int64
 	CreatedAt time.Time
 	ExpiresAt time.Time
+	Pending   bool
 }
+
+// TwoStep is an account's 2-step verification (spec 3.1). It is on once
+// confirmed; until then the secret is only offered for enrolment.
+type TwoStep struct {
+	UserID       int64
+	Secret       string // base32, for the authenticator app
+	CreatedAt    time.Time
+	ConfirmedAt  time.Time // zero until the first code is accepted
+	LastStep     int64     // the time step of the last code accepted; older codes are refused
+	RecoveryLeft int       // unused recovery codes
+}
+
+// On reports whether 2-step verification is turned on.
+func (t TwoStep) On() bool { return !t.ConfirmedAt.IsZero() }
 
 // LoginState is one sign-in attempt in flight, used once.
 type LoginState struct {
@@ -362,6 +379,22 @@ type Store interface {
 	DeleteSession(ctx context.Context, tokenHash string) error
 	PutLoginState(ctx context.Context, ls LoginState) error
 	TakeLoginState(ctx context.Context, state string, notBefore time.Time) (LoginState, error)
+
+	// 2-step verification.
+	// TwoStep returns ErrNotFound when the account has neither turned it on nor begun to.
+	TwoStep(ctx context.Context, userID int64) (TwoStep, error)
+	// BeginTwoStep keeps secret as the account's enrolment secret unless it
+	// already has one, confirmed or not, and returns what is kept.
+	BeginTwoStep(ctx context.Context, userID int64, secret string, now time.Time) (TwoStep, error)
+	// ConfirmTwoStep turns 2-step verification on with the step of the first code
+	// and the hashes of the recovery codes. ErrNotFound: no enrolment in progress.
+	ConfirmTwoStep(ctx context.Context, userID, step int64, recoveryHashes []string, now time.Time) error
+	// UseTwoStepCode records step as used and reports false if it is not newer than the last one used.
+	UseTwoStepCode(ctx context.Context, userID, step int64) (bool, error)
+	// UseRecoveryCode spends a recovery code, reporting false if it was not one.
+	UseRecoveryCode(ctx context.Context, userID int64, hash string) (bool, error)
+	// DeleteTwoStep turns 2-step verification off and drops the recovery codes.
+	DeleteTwoStep(ctx context.Context, userID int64) error
 
 	// Catalogue.
 	// CreateProject returns ErrConflict for a taken id, ErrNameTaken for a taken name.

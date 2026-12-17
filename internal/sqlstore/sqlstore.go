@@ -338,26 +338,116 @@ func (s *Store) Roles(ctx context.Context, userID int64) ([]catalog.Role, error)
 // --- Sessions ---------------------------------------------------------------
 
 func (s *Store) CreateSession(ctx context.Context, se catalog.Session) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)`,
-		se.TokenHash, se.UserID, unix(se.CreatedAt), unix(se.ExpiresAt))
+	_, err := s.db.ExecContext(ctx, `INSERT INTO sessions (token_hash, user_id, created_at, expires_at, pending) VALUES (?, ?, ?, ?, ?)`,
+		se.TokenHash, se.UserID, unix(se.CreatedAt), unix(se.ExpiresAt), b2i(se.Pending))
 	return err
 }
 
 func (s *Store) Session(ctx context.Context, tokenHash string, now time.Time) (catalog.Session, error) {
 	var se catalog.Session
-	var c, e int64
-	err := s.db.QueryRowContext(ctx, `SELECT token_hash, user_id, created_at, expires_at FROM sessions WHERE token_hash = ? AND expires_at > ?`,
-		tokenHash, now.Unix()).Scan(&se.TokenHash, &se.UserID, &c, &e)
+	var c, e, pending int64
+	err := s.db.QueryRowContext(ctx, `SELECT token_hash, user_id, created_at, expires_at, pending FROM sessions WHERE token_hash = ? AND expires_at > ?`,
+		tokenHash, now.Unix()).Scan(&se.TokenHash, &se.UserID, &c, &e, &pending)
 	if err != nil {
 		return catalog.Session{}, notFound(err)
 	}
-	se.CreatedAt, se.ExpiresAt = fromUnix(c), fromUnix(e)
+	se.CreatedAt, se.ExpiresAt, se.Pending = fromUnix(c), fromUnix(e), pending != 0
 	return se, nil
 }
 
 func (s *Store) DeleteSession(ctx context.Context, tokenHash string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash = ?`, tokenHash)
 	return err
+}
+
+// oneRow turns an update that changed no row into ErrNotFound.
+func oneRow(res sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return catalog.ErrNotFound
+	}
+	return nil
+}
+
+// --- 2-step verification ------------------------------------------------------
+
+func (s *Store) TwoStep(ctx context.Context, userID int64) (catalog.TwoStep, error) {
+	t := catalog.TwoStep{UserID: userID}
+	var c, conf int64
+	err := s.db.QueryRowContext(ctx, `SELECT secret, created_at, confirmed_at, last_step,
+		(SELECT COUNT(*) FROM recovery_codes r WHERE r.user_id = t.user_id) FROM two_step t WHERE user_id = ?`, userID).
+		Scan(&t.Secret, &c, &conf, &t.LastStep, &t.RecoveryLeft)
+	if err != nil {
+		return catalog.TwoStep{}, notFound(err)
+	}
+	t.CreatedAt, t.ConfirmedAt = fromUnix(c), fromUnix(conf)
+	return t, nil
+}
+
+func (s *Store) BeginTwoStep(ctx context.Context, userID int64, secret string, now time.Time) (catalog.TwoStep, error) {
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO two_step (user_id, secret, created_at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO NOTHING`,
+		userID, secret, unix(now)); err != nil {
+		return catalog.TwoStep{}, err
+	}
+	return s.TwoStep(ctx, userID)
+}
+
+func (s *Store) ConfirmTwoStep(ctx context.Context, userID, step int64, recoveryHashes []string, now time.Time) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `UPDATE two_step SET confirmed_at = ?, last_step = ? WHERE user_id = ? AND confirmed_at = 0`, unix(now), step, userID)
+	if err := oneRow(res, err); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM recovery_codes WHERE user_id = ?`, userID); err != nil {
+		return err
+	}
+	for _, h := range recoveryHashes {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO recovery_codes (user_id, code_hash) VALUES (?, ?)`, userID, h); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Store) UseTwoStepCode(ctx context.Context, userID, step int64) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE two_step SET last_step = ? WHERE user_id = ? AND confirmed_at > 0 AND last_step < ?`, step, userID, step)
+	return found(oneRow(res, err))
+}
+
+func (s *Store) UseRecoveryCode(ctx context.Context, userID int64, hash string) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM recovery_codes WHERE user_id = ? AND code_hash = ?`, userID, hash)
+	return found(oneRow(res, err))
+}
+
+// found turns oneRow's answer into a yes or no.
+func found(err error) (bool, error) {
+	if errors.Is(err, catalog.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (s *Store) DeleteTwoStep(ctx context.Context, userID int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM recovery_codes WHERE user_id = ?`, userID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM two_step WHERE user_id = ?`, userID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) PutLoginState(ctx context.Context, ls catalog.LoginState) error {

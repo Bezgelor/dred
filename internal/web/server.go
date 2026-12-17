@@ -36,6 +36,7 @@ const (
 	loginCookie   = "dred_login"
 	sessionTTL    = 30 * 24 * time.Hour
 	loginTTL      = 10 * time.Minute
+	pendingTTL    = 10 * time.Minute // a sign-in waiting for its 2-step code
 )
 
 // Server is the DRED web application.
@@ -132,6 +133,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /auth/{provider}/callback", s.authCallback)
 	mux.HandleFunc("POST /signout", s.signout)
 	mux.HandleFunc("GET /account", s.account)
+	mux.HandleFunc("GET /account/2fa", s.accountTwoStep)
+	mux.HandleFunc("POST /account/2fa", s.accountTwoStepPost)
+	mux.HandleFunc("GET /signin/2fa", s.twoStepPage)
+	mux.HandleFunc("POST /signin/2fa", s.twoStepSignin)
 
 	mux.HandleFunc("GET /staff/projects/new", s.staff(s.newProjectForm))
 	mux.HandleFunc("POST /staff/projects", s.staff(s.createProject))
@@ -156,7 +161,10 @@ func (s *Server) Handler() http.Handler {
 
 type ctxKey int
 
-const viewerKey ctxKey = 0
+const (
+	viewerKey ctxKey = iota
+	pendingKey
+)
 
 // viewer is the signed-in user, if any.
 type viewer struct {
@@ -165,6 +173,7 @@ type viewer struct {
 	Staff     bool
 	Admin     bool
 	TokenHash string
+	Pending   bool // waits for a 2-step code: put under pendingKey, never viewerKey
 }
 
 func viewerFrom(r *http.Request) *viewer {
@@ -176,7 +185,11 @@ func (s *Server) withViewer(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if c, err := r.Cookie(sessionCookie); err == nil && c.Value != "" {
 			if v := s.loadViewer(r.Context(), auth.HashToken(c.Value)); v != nil {
-				r = r.WithContext(context.WithValue(r.Context(), viewerKey, v))
+				key := viewerKey
+				if v.Pending {
+					key = pendingKey
+				}
+				r = r.WithContext(context.WithValue(r.Context(), key, v))
 			}
 		}
 		next.ServeHTTP(w, r)
@@ -196,7 +209,7 @@ func (s *Server) loadViewer(ctx context.Context, hash string) *viewer {
 	if err != nil {
 		return nil
 	}
-	return &viewer{User: u, Roles: roles, Staff: catalog.IsStaff(roles), Admin: catalog.HasRole(roles, catalog.RoleAdmin), TokenHash: hash}
+	return &viewer{User: u, Roles: roles, Staff: catalog.IsStaff(roles), Admin: catalog.HasRole(roles, catalog.RoleAdmin), TokenHash: hash, Pending: se.Pending}
 }
 
 func (s *Server) securityHeaders(next http.Handler) http.Handler {
@@ -210,7 +223,8 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-// staff wraps a handler that only moderators and administrators may use.
+// staff wraps a handler that only moderators and administrators may use, and
+// only with 2-step verification turned on (publishing requires it, spec 3.1).
 func (s *Server) staff(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		v := viewerFrom(r)
@@ -220,6 +234,15 @@ func (s *Server) staff(h http.HandlerFunc) http.HandlerFunc {
 		}
 		if !v.Staff {
 			s.errorPage(w, r, http.StatusForbidden, "Staff only", "Only DRED staff (the dred.moderate or dred.admin role) can do this while uploads are closed.")
+			return
+		}
+		on, err := s.twoStepOn(r.Context(), v.User.ID)
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		if !on {
+			s.needTwoStep(w, r)
 			return
 		}
 		h(w, r)

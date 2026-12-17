@@ -184,14 +184,28 @@ func (s *Server) signinError(w http.ResponseWriter, r *http.Request, err error) 
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u catalog.User, provider, returnTo string) {
 	raw := auth.RandomToken(32)
 	now := s.now()
-	if err := s.store.CreateSession(r.Context(), catalog.Session{TokenHash: auth.HashToken(raw), UserID: u.ID, CreatedAt: now, ExpiresAt: now.Add(sessionTTL)}); err != nil {
+	pending, err := s.twoStepOn(r.Context(), u.ID)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	ttl := sessionTTL
+	if pending {
+		ttl = pendingTTL
+	}
+	if err := s.store.CreateSession(r.Context(), catalog.Session{TokenHash: auth.HashToken(raw), UserID: u.ID, CreatedAt: now, ExpiresAt: now.Add(ttl), Pending: pending}); err != nil {
 		s.serverError(w, r, err)
 		return
 	}
 	if c, err := r.Cookie(sessionCookie); err == nil {
 		s.store.DeleteSession(r.Context(), auth.HashToken(c.Value)) // no session fixation: always a fresh token
 	}
-	s.setCookie(w, sessionCookie, raw, "/", int(sessionTTL.Seconds()), http.SameSiteLaxMode)
+	s.setCookie(w, sessionCookie, raw, "/", int(ttl.Seconds()), http.SameSiteLaxMode)
+	if pending {
+		s.audit(r, u.ID, "signin", provider, "waiting for the 2-step code")
+		http.Redirect(w, r, "/signin/2fa?return="+url.QueryEscape(safeReturn(returnTo)), http.StatusSeeOther)
+		return
+	}
 	s.audit(r, u.ID, "signin", provider, "")
 	http.Redirect(w, r, safeReturn(returnTo), http.StatusSeeOther)
 }
@@ -245,7 +259,11 @@ func (s *Server) signout(w http.ResponseWriter, r *http.Request) {
 		s.errorPage(w, r, http.StatusForbidden, "Form expired", "Reload the page and try again.")
 		return
 	}
-	if v := viewerFrom(r); v != nil {
+	v := viewerFrom(r)
+	if v == nil {
+		v = pendingFrom(r)
+	}
+	if v != nil {
 		s.store.DeleteSession(r.Context(), v.TokenHash)
 		s.audit(r, v.User.ID, "signout", "", "")
 	}
@@ -256,6 +274,7 @@ func (s *Server) signout(w http.ResponseWriter, r *http.Request) {
 type accountData struct {
 	Identities []catalog.Identity
 	Linkable   []auth.Provider
+	TwoStepOn  bool
 }
 
 func (s *Server) account(w http.ResponseWriter, r *http.Request) {
@@ -279,5 +298,10 @@ func (s *Server) account(w http.ResponseWriter, r *http.Request) {
 			linkable = append(linkable, p)
 		}
 	}
-	s.render(w, r, http.StatusOK, "account", "Account", accountData{Identities: ids, Linkable: linkable})
+	on, err := s.twoStepOn(r.Context(), v.User.ID)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "account", "Account", accountData{Identities: ids, Linkable: linkable, TwoStepOn: on})
 }

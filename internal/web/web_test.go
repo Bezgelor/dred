@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"mime/multipart"
@@ -15,7 +16,10 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,6 +31,7 @@ import (
 	"dred/internal/ratelimit"
 	"dred/internal/sqlitestore"
 	"dred/internal/sqlstore"
+	"dred/internal/totp"
 )
 
 type app struct {
@@ -37,6 +42,12 @@ type app struct {
 	stub  *oidcstub.Provider // provider "stub"
 	other *oidcstub.Provider // provider "other"
 	cfg   config.Config
+
+	// The server's clock runs skew ahead of the wall clock; code moves it on a
+	// step each time, so two sign-ins in a row never reuse a 2-step code.
+	skew    atomic.Int64
+	mu      sync.Mutex
+	secrets map[string]string // 2-step keys by stub subject
 }
 
 func newStubServer(t *testing.T, users ...oidcstub.User) (*oidcstub.Provider, *httptest.Server) {
@@ -93,8 +104,10 @@ func newApp(t *testing.T, tweak func(*config.Config)) *app {
 		t.Fatal(err)
 	}
 	s.authLimit = ratelimit.New(6000, 1000) // tests sign in many times from one address
+	a := &app{t: t, srv: srv, store: st, blobs: bs, stub: stub, other: other, cfg: cfg, secrets: map[string]string{}}
+	s.now = a.now
 	h = s.Handler()
-	return &app{t: t, srv: srv, store: st, blobs: bs, stub: stub, other: other, cfg: cfg}
+	return a
 }
 
 // browser is a client with cookies that does not follow redirects, so each
@@ -174,11 +187,83 @@ func (b *browser) post(path string, vals url.Values) (*http.Response, string) {
 	return b.do(req)
 }
 
-// signIn runs the whole OIDC sign-in as subject at the named stub.
+func (a *app) now() time.Time { return time.Now().Add(time.Duration(a.skew.Load())) }
+
+// code moves the server's clock on one step and returns the 2-step code for key then.
+func (a *app) code(key string) string {
+	a.t.Helper()
+	a.skew.Add(int64(totp.Period * time.Second))
+	c, err := totp.Code(key, a.now())
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	return c
+}
+
+var (
+	secretRe = regexp.MustCompile(`data-secret="([A-Z2-7]+)"`)
+	returnRe = regexp.MustCompile(`name="return" value="([^"]*)"`)
+)
+
+// signIn runs the whole OIDC sign-in as subject at the named stub, and the
+// 2-step code after it when the account has turned 2-step on in this test.
 func (b *browser) signIn(provider string, stub *oidcstub.Provider, subject string) (*http.Response, string) {
 	b.t.Helper()
 	stub.AutoLogin = subject
-	return b.follow("/auth/" + provider + "/login")
+	resp, body := b.follow("/auth/" + provider + "/login")
+	b.a.mu.Lock()
+	key := b.a.secrets[subject]
+	b.a.mu.Unlock()
+	if key == "" || !strings.Contains(body, `id="two-step"`) {
+		return resp, body
+	}
+	ret := "/"
+	if m := returnRe.FindStringSubmatch(body); m != nil {
+		ret = m[1]
+	}
+	resp, body = b.post("/signin/2fa", url.Values{"code": {b.a.code(key)}, "return": {ret}})
+	if resp.StatusCode != http.StatusSeeOther {
+		b.t.Fatalf("2-step code refused: %d %s", resp.StatusCode, body)
+	}
+	loc, _ := resp.Location()
+	return b.follow(loc.RequestURI())
+}
+
+// enrol turns 2-step verification on for the signed-in account (stub subject
+// subject) and returns the recovery codes.
+func (b *browser) enrol(subject string) []string {
+	b.t.Helper()
+	_, body := b.get("/account/2fa")
+	m := secretRe.FindStringSubmatch(body)
+	if m == nil {
+		b.t.Fatalf("no 2-step key on the page: %s", body)
+	}
+	resp, body := b.post("/account/2fa", url.Values{"action": {"on"}, "code": {b.a.code(m[1])}})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="recovery-codes"`) {
+		b.t.Fatalf("turning 2-step on: %d %s", resp.StatusCode, body)
+	}
+	b.a.mu.Lock()
+	b.a.secrets[subject] = m[1]
+	b.a.mu.Unlock()
+	var codes []string
+	for _, m := range regexp.MustCompile(`<li>([a-z2-9]{5}-[a-z2-9]{5})</li>`).FindAllStringSubmatch(body, -1) {
+		codes = append(codes, m[1])
+	}
+	return codes
+}
+
+// signInStaff signs in as staff-1, the configured admin, turning 2-step on the
+// first time, as staff pages need it.
+func (b *browser) signInStaff() (*http.Response, string) {
+	b.t.Helper()
+	resp, body := b.signIn("stub", b.a.stub, "staff-1")
+	b.a.mu.Lock()
+	on := b.a.secrets["staff-1"] != ""
+	b.a.mu.Unlock()
+	if !on {
+		b.enrol("staff-1")
+	}
+	return resp, body
 }
 
 func (b *browser) viewer() *viewer {
@@ -196,7 +281,7 @@ func (b *browser) viewer() *viewer {
 func TestOIDCSignIn(t *testing.T) {
 	a := newApp(t, nil)
 	b := a.browser()
-	resp, body := b.signIn("stub", a.stub, "staff-1")
+	resp, body := b.signInStaff()
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Kaihanga") {
 		t.Fatalf("after sign-in: %d", resp.StatusCode)
 	}
@@ -206,7 +291,7 @@ func TestOIDCSignIn(t *testing.T) {
 	}
 	// Signing in again finds the same account.
 	b2 := a.browser()
-	b2.signIn("stub", a.stub, "staff-1")
+	b2.signInStaff()
 	if v2 := b2.viewer(); v2 == nil || v2.User.ID != v.User.ID {
 		t.Fatalf("second sign-in made another account: %+v", v2)
 	}
@@ -331,7 +416,7 @@ func TestLinkIdentity(t *testing.T) {
 	b3 := a.browser()
 	b3.signIn("other", a.other, "o-1")
 	b4 := a.browser()
-	b4.signIn("stub", a.stub, "staff-1")
+	b4.signInStaff()
 	a.other.AutoLogin = "o-1"
 	resp, _ = b4.follow("/auth/other/login?link=1")
 	if resp.StatusCode != http.StatusConflict {
@@ -414,7 +499,7 @@ func TestSignOut(t *testing.T) {
 func TestStaffOnly(t *testing.T) {
 	a := newApp(t, nil)
 	staff, player, anon := a.browser(), a.browser(), a.browser()
-	staff.signIn("stub", a.stub, "staff-1")
+	staff.signInStaff()
 	player.signIn("stub", a.stub, "player-7")
 	tests := []struct {
 		name string
@@ -453,7 +538,7 @@ func TestSecurityHeaders(t *testing.T) {
 		t.Errorf("CSP %q", csp)
 	}
 	b := a.browser()
-	b.signIn("stub", a.stub, "staff-1")
+	b.signInStaff()
 	if _, body := b.get("/staff/projects/new"); !strings.Contains(body, `<script src="/static/newproject.js" defer></script>`) || strings.Contains(body, "<script>") {
 		t.Errorf("new project page does not load its script, or has inline script")
 	}
@@ -520,7 +605,7 @@ func createFieldKit(t *testing.T, b *browser, state string) {
 func TestCreateProjectValidation(t *testing.T) {
 	a := newApp(t, nil)
 	b := a.browser()
-	b.signIn("stub", a.stub, "staff-1")
+	b.signInStaff()
 	good := url.Values{"id": {"ok-id"}, "name": {"OK"}, "kind": {"addon"}, "license": {"MIT"}, "state": {"listed"}}
 	with := func(k, v string) url.Values {
 		vals := url.Values{}
@@ -584,7 +669,7 @@ func TestProjectCheck(t *testing.T) {
 	if resp, _ := b.get("/staff/projects/check?name=x"); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("anonymous check: %d", resp.StatusCode)
 	}
-	b.signIn("stub", a.stub, "staff-1")
+	b.signInStaff()
 	b.post("/staff/projects", url.Values{"id": {"taken-id"}, "name": {"Taken Name"}, "kind": {"addon"}, "license": {"MIT"}, "state": {"draft"}})
 	type field struct {
 		OK      bool   `json:"ok"`
@@ -622,7 +707,7 @@ func TestProjectCheck(t *testing.T) {
 func TestUploadDownloadAndAPI(t *testing.T) {
 	a := newApp(t, func(c *config.Config) { c.Bezgelor.Enabled = true })
 	staff := a.browser()
-	staff.signIn("stub", a.stub, "staff-1")
+	staff.signInStaff()
 	createFieldKit(t, staff, "listed")
 
 	data := fieldKitZip(t, "1.1.14", "release")
@@ -785,7 +870,7 @@ func apiGet(t *testing.T, b *browser, path string, code int, v any) {
 func TestHiddenAndWithdrawn(t *testing.T) {
 	a := newApp(t, nil)
 	staff := a.browser()
-	staff.signIn("stub", a.stub, "staff-1")
+	staff.signInStaff()
 	createFieldKit(t, staff, "draft")
 	if resp, _ := staff.upload("bezgelor-field-kit", fieldKitZip(t, "1.1.14", "release"), nil); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("upload: %d", resp.StatusCode)
@@ -860,4 +945,142 @@ func TestClientAddr(t *testing.T) {
 			t.Errorf("trust=%v xff=%q: %s, want %s", tt.trust, tt.xff, got, tt.want)
 		}
 	}
+}
+
+func TestTwoStep(t *testing.T) {
+	a := newApp(t, nil)
+	staff := a.browser()
+	staff.signIn("stub", a.stub, "staff-1")
+
+	// Staff without 2-step are sent to turn it on, and come back after.
+	resp, _ := staff.get("/staff/projects/new")
+	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || loc != "/account/2fa?need=1&return=%2Fstaff%2Fprojects%2Fnew" {
+		t.Fatalf("staff page without 2-step: %d %q", resp.StatusCode, loc)
+	}
+	if _, body := staff.get("/account"); !strings.Contains(body, "Off. <a href=\"/account/2fa\">Turn it on</a>: staff pages need it.") {
+		t.Fatalf("account page: %s", body)
+	}
+	_, body := staff.get("/account/2fa?need=1&return=%2Fstaff%2Fprojects%2Fnew")
+	m := secretRe.FindStringSubmatch(body)
+	if m == nil || !strings.Contains(body, "Staff pages need 2-step verification") || !strings.Contains(body, `href="otpauth://totp/DRED:Kaihanga?`) {
+		t.Fatalf("enrolment page: %s", body)
+	}
+	key := m[1]
+	if _, again := staff.get("/account/2fa"); !strings.Contains(again, key) {
+		t.Fatal("reloading the enrolment page changed the key")
+	}
+	if resp, body := staff.post("/account/2fa", url.Values{"action": {"on"}, "code": {"000000"}}); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "not right") {
+		t.Fatalf("wrong first code: %d", resp.StatusCode)
+	}
+	resp, body = staff.post("/account/2fa", url.Values{"action": {"on"}, "code": {a.code(key)}, "return": {"/staff/projects/new"}})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "2-step verification is on.") || !strings.Contains(body, `href="/staff/projects/new"`) {
+		t.Fatalf("turning on: %d %s", resp.StatusCode, body)
+	}
+	var recovery []string
+	for _, m := range regexp.MustCompile(`<li>([a-z2-9]{5}-[a-z2-9]{5})</li>`).FindAllStringSubmatch(body, -1) {
+		recovery = append(recovery, m[1])
+	}
+	if len(recovery) != 10 {
+		t.Fatalf("%d recovery codes", len(recovery))
+	}
+	a.secrets["staff-1"] = key
+	if resp, _ := staff.get("/staff/projects/new"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("staff page with 2-step on: %d", resp.StatusCode)
+	}
+	if _, body := staff.get("/account/2fa"); !strings.Contains(body, "10 recovery codes left") || strings.Contains(body, key) {
+		t.Fatal("the key is still shown once 2-step is on, or the count is wrong")
+	}
+
+	// A new sign-in waits for the code: until then it signs nobody in.
+	b := a.browser()
+	a.stub.AutoLogin = "staff-1"
+	resp, body = b.follow("/auth/stub/login?return=/staff/audit")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="two-step"`) || !strings.Contains(body, `name="return" value="/staff/audit"`) {
+		t.Fatalf("sign-in did not stop at the 2-step page: %d", resp.StatusCode)
+	}
+	for _, path := range []string{"/account", "/staff/audit"} {
+		if resp, _ := b.get(path); resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/signin") {
+			t.Fatalf("%s with a pending session: %d %s", path, resp.StatusCode, resp.Header.Get("Location"))
+		}
+	}
+	ts, err := a.store.TwoStep(context.Background(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	used, _ := totp.Code(key, time.Unix(ts.LastStep*totp.Period, 0)) // the code that turned 2-step on
+	for _, code := range []string{"123456", used} {
+		if resp, body := b.post("/signin/2fa", url.Values{"code": {code}, "return": {"/staff/audit"}}); resp.StatusCode != http.StatusUnauthorized || !strings.Contains(body, "already used") {
+			t.Fatalf("code %s: %d", code, resp.StatusCode)
+		}
+	}
+	pendingCookie := b.cookie(sessionCookie)
+	resp, _ = b.post("/signin/2fa", url.Values{"code": {a.code(key)}, "return": {"/staff/audit"}})
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/staff/audit" {
+		t.Fatalf("right code: %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if c := b.cookie(sessionCookie); c == "" || c == pendingCookie {
+		t.Fatal("the session token was not replaced after the second step")
+	}
+	if resp, _ := b.get("/staff/audit"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("staff page after the second step: %d", resp.StatusCode)
+	}
+	if _, body := b.get("/staff/audit"); !strings.Contains(body, "signin.2fa") || !strings.Contains(body, "signin.refused") || !strings.Contains(body, "2fa.on") {
+		t.Fatal("audit log is missing the 2-step entries")
+	}
+
+	// A recovery code works once.
+	for i, want := range []int{http.StatusSeeOther, http.StatusUnauthorized} {
+		c := a.browser()
+		a.stub.AutoLogin = "staff-1"
+		c.follow("/auth/stub/login")
+		if resp, _ := c.post("/signin/2fa", url.Values{"code": {strings.ToUpper(recovery[3])}}); resp.StatusCode != want {
+			t.Fatalf("recovery code, use %d: %d", i+1, resp.StatusCode)
+		}
+	}
+	if _, body := staff.get("/account/2fa"); !strings.Contains(body, "9 recovery codes left") {
+		t.Fatal("spent recovery code still counted")
+	}
+
+	// Cancel from the code page signs the pending session out.
+	c := a.browser()
+	a.stub.AutoLogin = "staff-1"
+	c.follow("/auth/stub/login")
+	pending := c.cookie(sessionCookie)
+	if resp, _ := c.post("/signout", url.Values{}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("sign-out from the code page: %d", resp.StatusCode)
+	}
+	if _, err := a.store.Session(context.Background(), auth.HashToken(pending), time.Now()); !errors.Is(err, catalog.ErrNotFound) {
+		t.Fatalf("pending session outlived sign-out: %v", err)
+	}
+
+	// Turning it off needs a code; then staff pages ask again.
+	if resp, _ := staff.post("/account/2fa", url.Values{"action": {"off"}, "code": {"111111"}}); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("off with a wrong code: %d", resp.StatusCode)
+	}
+	if resp, _ := staff.post("/account/2fa", url.Values{"action": {"off"}, "code": {a.code(key)}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("off: %d", resp.StatusCode)
+	}
+	if resp, _ := staff.get("/staff/projects/new"); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("staff page after turning 2-step off: %d", resp.StatusCode)
+	}
+	if _, body := staff.get("/account/2fa"); strings.Contains(body, key) {
+		t.Fatal("turning 2-step on again offers the old key")
+	}
+
+	// Accounts without 2-step sign in in one step, as before.
+	p := a.browser()
+	if _, body := p.signIn("stub", a.stub, "player-7"); !strings.Contains(body, "Player Seven") {
+		t.Fatal("player sign-in")
+	}
+}
+
+// cookie is the value of the named cookie for the app, or "".
+func (b *browser) cookie(name string) string {
+	u, _ := url.Parse(b.a.srv.URL)
+	for _, c := range b.jar.Cookies(u) {
+		if c.Name == name {
+			return c.Value
+		}
+	}
+	return ""
 }

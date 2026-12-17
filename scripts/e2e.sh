@@ -26,8 +26,8 @@ EOF
 
 "$BIN/oidcstub" -addr 127.0.0.1:19000 >"$WORK/stub.log" 2>&1 &
 PIDS="$PIDS $!"
-"$BIN/dred" migrate -config "$WORK/dred.json" | grep -q "schema at version 3" || fail "migrate"
-ok "migrate: schema at version 3"
+"$BIN/dred" migrate -config "$WORK/dred.json" | grep -q "schema at version 4" || fail "migrate"
+ok "migrate: schema at version 4"
 "$BIN/dred" seed-fieldkit -config "$WORK/dred.json" | grep -q "listed bezgelor-field-kit" || fail "seed"
 "$BIN/dred" seed-fieldkit -config "$WORK/dred.json" | grep -q "nothing to do" || fail "seed is not idempotent"
 ok "seed-fieldkit: listed, and a second run changes nothing"
@@ -70,6 +70,13 @@ ok "callback replay refused"
 
 CSRF=$(awk '$6 == "dred_csrf" {print $7}' "$JAR")
 [ -n "$CSRF" ] || fail "no csrf cookie"
+
+# Staff pages need 2-step verification: turn it on, with the stub as the authenticator app.
+case "$(c -o /dev/null -w '%{redirect_url}' "$DRED/staff/projects/new")" in "$DRED"/account/2fa\?need=1*) ;; *) fail "staff page without 2-step not sent to turn it on" ;; esac
+KEY=$(c "$DRED/account/2fa" | sed -n 's/.*data-secret="\([A-Z2-7]*\)".*/\1/p')
+[ -n "$KEY" ] || fail "no 2-step key on the enrolment page"
+c -X POST "$DRED/account/2fa" --data-urlencode "csrf=$CSRF" -d action=on -d code="$("$BIN/oidcstub" -totp "$KEY")" | grep -q 'id="recovery-codes"' || fail "turning 2-step on"
+ok "2-step: staff are sent to turn it on; turned on with a code"
 [ "$(code -X POST "$DRED/staff/projects" --data-urlencode "csrf=$CSRF" -d id=e2e-addon -d name=E2E -d kind=addon \
 	-d license=MIT -d state=listed --data-urlencode "summary=An end-to-end test addon")" = 303 ] || fail "create project"
 ok "staff created project e2e-addon"
@@ -97,6 +104,19 @@ c "$DRED/api/v1/projects?q=e2e" | grep -q '"total": 1' || fail "search"
 ok "API search finds e2e-addon"
 c "$DRED/staff/audit" | grep -q "project.create" || fail "audit"
 ok "audit log holds project.create"
+
+# A second sign-in stops for the 2-step code; the code finishes it.
+JAR2=$WORK/cookies2
+AUTH=$(curl -s -b "$JAR2" -c "$JAR2" -o /dev/null -w '%{redirect_url}' "$DRED/auth/stub/login")
+CB=$(curl -s -o /dev/null -w '%{redirect_url}' -X POST "$AUTH&subject=1001")
+[ "$(curl -s -b "$JAR2" -c "$JAR2" -o /dev/null -w '%{redirect_url}' "$CB")" = "$DRED/signin/2fa?return=%2F" ] || fail "second sign-in did not ask for the code"
+[ "$(curl -s -b "$JAR2" -c "$JAR2" -o /dev/null -w '%{http_code}' "$DRED/staff/audit")" = 303 ] || fail "pending sign-in reached a staff page"
+curl -s -b "$JAR2" -c "$JAR2" -o /dev/null "$DRED/signin/2fa"
+CSRF2=$(awk '$6 == "dred_csrf" {print $7}' "$JAR2")
+NEXT=$(( $(date +%s) + 30 ))
+[ "$(curl -s -b "$JAR2" -c "$JAR2" -o /dev/null -w '%{http_code}' -X POST "$DRED/signin/2fa" --data-urlencode "csrf=$CSRF2" -d return=/staff/audit -d code="$("$BIN/oidcstub" -totp "$KEY" -at "$NEXT")")" = 303 ] || fail "2-step code refused"
+[ "$(curl -s -b "$JAR2" -c "$JAR2" -o /dev/null -w '%{http_code}' "$DRED/staff/audit")" = 200 ] || fail "not signed in after the code"
+ok "2-step: a second sign-in waits for the code, then is in"
 
 # Sign out.
 [ "$(code -X POST "$DRED/signout" -d "csrf=$CSRF")" = 303 ] || fail "sign-out"

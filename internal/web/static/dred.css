@@ -58,6 +58,9 @@ form.inline{display:inline}
 .head{display:grid;grid-template-columns:72px 1fr auto;gap:16px;align-items:center;margin-bottom:8px}
 .prose p{margin:0 0 10px;color:#d4d2ca;white-space:pre-wrap}
 .banner{background:#25201a;border:1px solid #6b4a2a;border-left:4px solid var(--orange);border-radius:3px;padding:9px 12px;color:#f0c9a0;margin:0 0 14px}
+.banner.ok{background:#1b2416;border-color:#3f5a2c;border-left-color:var(--ok);color:#cfe6b8}
+.codes{columns:2;list-style:none;padding:12px 16px;background:#111314;border:1px solid var(--line);border-radius:3px;font-size:15px;line-height:1.9}
+.secret{font-size:18px;letter-spacing:1px;background:#111314;border:1px solid var(--line);border-radius:3px;padding:10px 12px;word-break:break-all}
 .banner.bad{background:#2a1a17;border-color:#6b2a1f;border-left-color:var(--bad);color:#f1b8aa}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th{text-align:left;font:700 11.5px var(--narrow);letter-spacing:.14em;text-transform:uppercase;color:var(--steel);border-bottom:1px solid var(--line);padding:6px 8px}

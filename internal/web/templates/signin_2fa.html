@@ -1,0 +1,11 @@
+{{define "content"}}<div class="narrow">
+<h1>2-step verification</h1>
+<p class="by" style="margin-top:4px">Enter the 6-digit code your authenticator app shows for {{.Site}}, or one of your recovery codes.</p>
+{{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
+<form method="post" action="/signin/2fa" class="rivet card" id="two-step">
+  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="return" value="{{.D.Return}}">
+  <label for="code">Code</label><input id="code" name="code" autocomplete="one-time-code" inputmode="numeric" required autofocus maxlength="20">
+  <p style="margin-top:12px"><button class="btn" type="submit">Continue</button></p>
+</form>
+<form method="post" action="/signout" style="margin-top:14px"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn ghost" type="submit">Cancel and sign out</button></form>
+</div>{{end}}
