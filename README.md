@@ -76,6 +76,7 @@ secrets in the environment.
 | `bezgelor.enabled` | `DRED_BEZGELOR` | `false` | Bezgelor-only features: server modules and the `bezgelor` version field |
 | `trust_proxy` | `DRED_TRUST_PROXY` | `false` | Read the client address from `X-Forwarded-For`, as set by the front proxy |
 | `rate_per_minute` | `DRED_RATE_PER_MINUTE` | `120` | Per-address limit for the API and downloads |
+| `signer_socket` | `DRED_SIGNER_SOCKET` | empty | Unix socket of the signing service; set, every release is published with a signed record and publishing stops if the service is down |
 | `max_upload_mb` | `DRED_MAX_UPLOAD_MB` | `20` | Largest upload |
 | `github.api` | `DRED_GITHUB_API` | `https://api.github.com` | Where linked GitHub repositories are read |
 | `github.token` | `DRED_GITHUB_TOKEN` | none | Optional read-only token, for GitHub's higher rate limit |
@@ -141,6 +142,20 @@ revocable, and publishes as the account that made it, through the same checks an
 The reply is JSON with the release's `version` and `state` (`published`, or `held` with a `hold_reason`). A raw zip
 body works too, with `channel`, `version` and `changelog` in the query string.
 
+### Signed release records
+
+Each published release can carry an Ed25519 signature over its record (project, version, channel, file SHA-256 and
+publish time), so the app can refuse a file a mirror or network path has changed. The key lives in a process of
+its own, away from the web application:
+
+    dred signer init  -key /var/lib/dred-signer/key          # prints the key id and public key; back the key up
+    dred signer serve -key /var/lib/dred-signer/key -socket /run/dred-signer/sock -log /var/lib/dred-signer/signed.log
+
+and `signer_socket` points DRED at that socket (mode 660: give the web account the group, nobody else). The service
+signs only well-formed records, refuses a different file for a version it has signed, and logs everything it
+signs; compare that log with the catalogue to spot a forged release. The public key is at `/api/v1/key` and each
+release's signature in the API's `signed` field. A DRED with no signer publishes unsigned releases.
+
 ### Linked GitHub projects
 
 A project can be linked to a public GitHub repository (spec 7.1, the linked mode): source, issues and CI stay on
@@ -192,7 +207,7 @@ internal/github     reads a linked repository's releases
 internal/web        pages, sign-in, staff forms, API (templates and CSS embedded)
 internal/addonzip   reads toc.xml and dred.json from an addon zip
 internal/blob       content-addressed file store
-internal/signing    signed release record format and interface (no keys yet)
+internal/signing    signed release records: the format, the signing service and its client
 internal/fieldkit   the Field Kit listing and its fixture zip
 internal/ratelimit  per-address token bucket
 internal/config     file and environment configuration

@@ -66,6 +66,7 @@ type Config struct {
 	MaxUploadMB    int        `json:"max_upload_mb"`
 	GitHub         GitHub     `json:"github"`
 	Announce       Announce   `json:"announce"`
+	SignerSocket   string     `json:"signer_socket,omitempty"` // unix socket of the signing service (spec 3.5); empty: releases are not signed
 }
 
 // LocalProvider is the reserved name of password accounts.
@@ -116,6 +117,7 @@ func (c *Config) applyEnv(getenv func(string) string) error {
 		"DRED_GITHUB_API":      &c.GitHub.API,
 		"DRED_GITHUB_TOKEN":    &c.GitHub.Token,
 		"DRED_DISCORD_WEBHOOK": &c.Announce.DiscordWebhook,
+		"DRED_SIGNER_SOCKET":   &c.SignerSocket,
 	}
 	for k, p := range str {
 		if v := getenv(k); v != "" {

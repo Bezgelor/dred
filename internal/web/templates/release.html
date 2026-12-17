@@ -33,7 +33,13 @@
   <form method="post" action="/p/{{$p.ID}}/v/{{$r.Version}}/withdraw" class="card" id="withdraw"><input type="hidden" name="csrf" value="{{.CSRF}}">
     <label for="reason">Reason <small>shown to everyone</small></label><input id="reason" name="reason" maxlength="500" required>
     <p style="margin-top:8px"><button class="btn ghost" type="submit">Withdraw</button></p></form>{{end}}
-  <p class="by">Signed release records come with phase 1b; check the SHA-256 meanwhile.</p>
+  {{if $r.KeyID}}<h3>Signed record</h3>
+  <div class="card" id="signed">
+    <div class="kv">Key<b class="mono">{{$r.KeyID}}</b></div>
+    <div style="margin-top:6px;color:var(--dim)">Ed25519 signature</div><code>{{.D.Sig}}</code>
+  </div>
+  <p class="by">The DRED app refuses a file that does not match this record. The public key is at <a href="/api/v1/key">/api/v1/key</a>.</p>
+  {{else if eq $r.State "published"}}<p class="by">This release is not signed: check the SHA-256 above.</p>{{end}}
 </aside>
 </div>
 {{end}}

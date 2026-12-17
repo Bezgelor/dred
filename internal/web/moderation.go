@@ -195,10 +195,19 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 	actor := viewerFrom(r).User.ID
 	switch r.PostFormValue("action") {
 	case "approve":
-		err = s.store.SetReleaseState(r.Context(), rel.ID, catalog.ReleaseHeld, catalog.ReleasePublished, "", s.now())
+		at := s.now()
+		signed := *rel
+		signed.PublishedAt = at
+		keyID, sig, serr := s.signRelease(r.Context(), signed)
+		if serr != nil {
+			s.log.Error("signing a release", "project", p.ID, "version", rel.Version.String(), "err", serr)
+			s.errorPage(w, r, http.StatusServiceUnavailable, "Signing is down", "The signing service is not answering, so nothing can be approved right now. Try again shortly.")
+			return
+		}
+		err = s.store.ApproveRelease(r.Context(), rel.ID, at, keyID, sig)
 		if err == nil {
 			s.audit(r, actor, "release.approve", target, "held for: "+rel.HoldReason)
-			rel.State, rel.PublishedAt = catalog.ReleasePublished, s.now()
+			rel.State, rel.PublishedAt, rel.KeyID, rel.Signature = catalog.ReleasePublished, at, keyID, sig
 			s.announceRelease(p, *rel)
 		}
 	case "reject":

@@ -321,6 +321,8 @@ type Release struct {
 	FileName        string
 	State           ReleaseState
 	WithdrawnReason string
+	KeyID           string // the key that signed its record (spec 3.5); empty if unsigned
+	Signature       []byte // Ed25519 signature of the release record
 	HoldReason      string // why a person must look at it before it is published (spec 3.4)
 	UploadedBy      int64
 	UploadAddr      string
@@ -453,9 +455,13 @@ type Store interface {
 	// Moderation (spec 3.4, 3.7).
 	// ReleasesInState lists releases in a state, oldest first, with the total.
 	ReleasesInState(ctx context.Context, state ReleaseState, limit, offset int) ([]Release, int, error)
-	// SetReleaseState moves a release from one state to another: ErrNotFound
-	// when it is not in from. Publishing stamps its time and the project's
-	// updated time; a withdrawal keeps reason.
+	// ApproveRelease publishes a held release at the given time with its signed
+	// record (keyID and sig empty when DRED has no signer), and stamps the
+	// project's updated time. ErrNotFound when it is not held.
+	ApproveRelease(ctx context.Context, id int64, at time.Time, keyID string, sig []byte) error
+	// SetReleaseState moves a release from one state to another other than
+	// published (see ApproveRelease): ErrNotFound when it is not in from; a
+	// withdrawal keeps reason.
 	SetReleaseState(ctx context.Context, id int64, from, to ReleaseState, reason string, at time.Time) error
 	// PublishedBy counts the published releases an account uploaded.
 	PublishedBy(ctx context.Context, userID int64) (int, error)

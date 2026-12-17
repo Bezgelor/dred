@@ -4,8 +4,12 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
+	"dred/internal/signing"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -1862,5 +1866,120 @@ func TestUploadTokensAndAPI(t *testing.T) {
 		if strings.Contains(e.Detail, "dred_") || strings.Contains(e.Target, "dred_") {
 			t.Errorf("a token reached the audit log: %+v", e)
 		}
+	}
+}
+
+// --- Signed release records (spec 3.5) -------------------------------------------
+
+type brokenSigner struct{ signing.Signer }
+
+func (brokenSigner) Sign(context.Context, signing.Record) (signing.Signed, error) {
+	return signing.Signed{}, errors.New("signing service: connection refused")
+}
+
+// verifyAPIRelease checks a release's signed record from the open API against the published key.
+func verifyAPIRelease(t *testing.T, a *app, project, version string) {
+	t.Helper()
+	resp, err := http.Get(a.srv.URL + "/api/v1/key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var k map[string]string
+	json.NewDecoder(resp.Body).Decode(&k)
+	resp.Body.Close()
+	pub, _ := base64.StdEncoding.DecodeString(k["public_key"])
+	resp, err = http.Get(a.srv.URL + "/api/v1/projects/" + project + "/releases/" + version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rel struct {
+		Project, Version, Channel string
+		PublishedAt               time.Time `json:"published_at"`
+		File                      struct{ SHA256 string }
+		Signed                    *struct {
+			KeyID     string `json:"key_id"`
+			Signature string
+		}
+	}
+	json.NewDecoder(resp.Body).Decode(&rel)
+	resp.Body.Close()
+	if rel.Signed == nil || rel.Signed.KeyID != k["key_id"] {
+		t.Fatalf("%s %s carries no signed record: %+v", project, version, rel)
+	}
+	sig, _ := base64.StdEncoding.DecodeString(rel.Signed.Signature)
+	err = signing.Verify(pub, signing.Signed{Record: signing.Record{Project: rel.Project, Version: rel.Version, Channel: rel.Channel, SHA256: rel.File.SHA256, PublishedAt: rel.PublishedAt},
+		KeyID: rel.Signed.KeyID, Signature: sig})
+	if err != nil {
+		t.Errorf("%s %s: the record from the API does not verify: %v", project, version, err)
+	}
+}
+
+func TestSignedReleases(t *testing.T) {
+	ctx := context.Background()
+	a := newApp(t, func(c *config.Config) { c.OpenUploads = true })
+	if resp, _ := a.browser().get("/api/v1/key"); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("key on a DRED without a signer: %d", resp.StatusCode)
+	}
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	svc, err := signing.NewService(priv, filepath.Join(t.TempDir(), "signed.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer svc.Close()
+	a.srvr.SetSigner(svc)
+	staff, player := a.browser(), a.browser()
+	staff.signInStaff()
+	player.signIn("stub", a.stub, "player-7")
+	player.enrol("player-7")
+	createFieldKit(t, player, "listed")
+
+	// A staff upload is published and signed at once.
+	other := a.browser()
+	other.signIn("other", a.other, "o-2")
+	other.enrol("o-2")
+	if resp, _ := staff.post("/projects", url.Values{"id": {"staffs"}, "name": {"Staffs"}, "kind": {"addon"}, "license": {"MIT"}, "state": {"listed"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("project: %d", resp.StatusCode)
+	}
+	staffZip := addonZip(t, zipEntry{"Staffs/toc.xml", `<Addon Name="Staffs" Version="1.0.0" APIVersion="16"/>`}, zipEntry{"Staffs/S.lua", "-- s"})
+	if resp, body := staff.upload("staffs", staffZip, nil); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("staff upload: %d %s", resp.StatusCode, body)
+	}
+	verifyAPIRelease(t, a, "staffs", "1.0.0")
+	if _, body := a.browser().get("/p/staffs/v/1.0.0"); !strings.Contains(body, `id="signed"`) {
+		t.Errorf("release page lacks the signed record")
+	}
+
+	// A held release is signed when it is approved, at the approval time.
+	if resp, body := player.upload("bezgelor-field-kit", fieldKitZip(t, "1.1.14", "release"), map[string]string{"terms": "on"}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("player upload: %d %s", resp.StatusCode, body)
+	}
+	v114, _ := catalog.ParseVersion("1.1.14")
+	rel, _ := a.store.Release(ctx, "bezgelor-field-kit", v114)
+	if rel.State != catalog.ReleaseHeld || rel.KeyID != "" || len(rel.Signature) != 0 {
+		t.Fatalf("held release: %+v", rel)
+	}
+	// With the signing service down nothing is approved, and nothing is half-done.
+	a.srvr.SetSigner(brokenSigner{svc})
+	if resp, _ := staff.post("/staff/queue/"+strconv.FormatInt(rel.ID, 10), url.Values{"action": {"approve"}}); resp.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("approve with the signer down: %d", resp.StatusCode)
+	}
+	if got, _ := a.store.Release(ctx, "bezgelor-field-kit", v114); got.State != catalog.ReleaseHeld {
+		t.Errorf("state after a failed approval: %s", got.State)
+	}
+	if resp, body := staff.upload("staffs", addonZip(t, zipEntry{"Staffs/toc.xml", `<Addon Name="Staffs" Version="1.1.0" APIVersion="16"/>`}, zipEntry{"Staffs/S.lua", "-- s"}), nil); resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(body, "signing service") {
+		t.Errorf("staff upload with the signer down: %d", resp.StatusCode)
+	}
+	v110, _ := catalog.ParseVersion("1.1.0")
+	if _, err := a.store.Release(ctx, "staffs", v110); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("a release was stored although it could not be signed: %v", err)
+	}
+	a.srvr.SetSigner(svc)
+	if resp, _ := staff.post("/staff/queue/"+strconv.FormatInt(rel.ID, 10), url.Values{"action": {"approve"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("approve: %d", resp.StatusCode)
+	}
+	verifyAPIRelease(t, a, "bezgelor-field-kit", "1.1.14")
+	// The service will not sign a different file for a version it has signed.
+	if _, err := svc.Sign(ctx, signing.Record{Project: "staffs", Version: "1.0.0", Channel: "release", SHA256: strings.Repeat("0", 64), PublishedAt: a.now()}); !errors.Is(err, signing.ErrConflict) {
+		t.Errorf("a second file for a signed version: %v", err)
 	}
 }

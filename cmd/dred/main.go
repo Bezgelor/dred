@@ -6,11 +6,14 @@
 //	dred role grant     [-config dred.json] PROVIDER:SUBJECT ROLE
 //	dred role revoke    [-config dred.json] PROVIDER:SUBJECT ROLE
 //	dred seed-fieldkit  [-config dred.json] [-zip FILE] [-owner PROVIDER:SUBJECT]
+//	dred signer init    -key FILE
+//	dred signer serve   -key FILE -socket FILE -log FILE
 package main
 
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
@@ -28,6 +31,7 @@ import (
 	"dred/internal/config"
 	"dred/internal/fieldkit"
 	"dred/internal/pgstore"
+	"dred/internal/signing"
 	"dred/internal/sqlitestore"
 	"dred/internal/sqlstore"
 	"dred/internal/web"
@@ -47,6 +51,8 @@ const usage = `usage:
   dred role grant     [-config FILE] PROVIDER:SUBJECT ROLE
   dred role revoke    [-config FILE] PROVIDER:SUBJECT ROLE
   dred seed-fieldkit  [-config FILE] [-zip FILE] [-owner PROVIDER:SUBJECT]
+  dred signer init    -key FILE                       (make the signing key; prints its id and public key)
+  dred signer serve   -key FILE -socket FILE -log FILE (the signing service, a process of its own)
 
 Configuration: a JSON file (-config, or $DRED_CONFIG), then DRED_* environment variables.`
 
@@ -55,6 +61,9 @@ func run(args []string) error {
 		return errors.New(usage)
 	}
 	cmd, rest := args[0], args[1:]
+	if cmd == "signer" {
+		return signerCmd(rest)
+	}
 	if (cmd == "user" || cmd == "role") && len(rest) > 0 {
 		cmd, rest = cmd+" "+rest[0], rest[1:]
 	}
@@ -106,6 +115,49 @@ func run(args []string) error {
 	return errors.New(usage)
 }
 
+// signerCmd runs "dred signer init" and "dred signer serve": the signing key
+// and the service that holds it, which need no database or configuration.
+func signerCmd(args []string) error {
+	if len(args) == 0 || (args[0] != "init" && args[0] != "serve") {
+		return errors.New(usage)
+	}
+	fs := flag.NewFlagSet("signer "+args[0], flag.ContinueOnError)
+	key := fs.String("key", "", "the signing key file")
+	socket := fs.String("socket", "", "serve: the unix socket to answer on")
+	logPath := fs.String("log", "", "serve: the log of everything signed")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	if *key == "" {
+		return errors.New("signer: -key FILE is needed")
+	}
+	if args[0] == "init" {
+		pub, err := signing.GenerateKeyFile(*key)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("key id     %s\npublic key %s\nwrote the private key to %s (mode 600): back it up, and keep it off the web server's account\n",
+			signing.KeyID(pub), base64.StdEncoding.EncodeToString(pub), *key)
+		return nil
+	}
+	if *socket == "" || *logPath == "" {
+		return errors.New("signer serve: -socket FILE and -log FILE are needed")
+	}
+	priv, err := signing.LoadKeyFile(*key)
+	if err != nil {
+		return err
+	}
+	svc, err := signing.NewService(priv, *logPath)
+	if err != nil {
+		return err
+	}
+	defer svc.Close()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	fmt.Fprintf(os.Stderr, "signing service, key %s, on %s\n", svc.KeyID(), *socket)
+	return signing.Serve(ctx, *socket, svc)
+}
+
 // openStore opens PostgreSQL when configured, else the SQLite file.
 func openStore(ctx context.Context, cfg config.Config) (*sqlstore.Store, error) {
 	if cfg.Postgres != "" {
@@ -131,6 +183,14 @@ func serve(ctx context.Context, cfg config.Config, st catalog.Store) error {
 	s, err := web.New(cfg, st, blobs, auth.New(cfg.Providers), log)
 	if err != nil {
 		return err
+	}
+	if cfg.SignerSocket != "" {
+		sg, err := signing.Dial(ctx, cfg.SignerSocket)
+		if err != nil {
+			return err // a DRED set up to sign does not publish unsigned releases by accident
+		}
+		s.SetSigner(sg)
+		log.Info("signing releases", "key_id", sg.KeyID())
 	}
 	srv := &http.Server{Addr: cfg.Listen, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout: 5 * time.Minute, WriteTimeout: 5 * time.Minute, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}

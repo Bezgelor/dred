@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -70,6 +71,7 @@ type apiRelease struct {
 	PublishedAt     time.Time            `json:"published_at"`
 	Downloads       int64                `json:"downloads"`
 	SourceURL       string               `json:"source_url,omitempty"` // the GitHub release it was imported from
+	Signed          *apiSignature        `json:"signed,omitempty"`     // the signed release record (spec 3.5)
 }
 
 func (s *Server) toAPIProject(p catalog.Project, full bool) apiProject {
@@ -92,6 +94,9 @@ func (s *Server) toAPIRelease(r catalog.Release) apiRelease {
 	a := apiRelease{Project: r.ProjectID, Version: r.Version.String(), Channel: r.Channel, State: r.State, WithdrawnReason: r.WithdrawnReason, SourceURL: r.SourceURL,
 		APIVersions: r.APIVersions, Bezgelor: r.Bezgelor, Dependencies: r.Dependencies, Changelog: r.Changelog,
 		PublishedAt: r.PublishedAt, Downloads: r.Downloads}
+	if len(r.Signature) > 0 {
+		a.Signed = &apiSignature{KeyID: r.KeyID, Signature: base64.StdEncoding.EncodeToString(r.Signature)}
+	}
 	if a.APIVersions == nil {
 		a.APIVersions = []int{}
 	}

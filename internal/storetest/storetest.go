@@ -3,6 +3,7 @@
 package storetest
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"testing"
@@ -591,17 +592,20 @@ func testModeration(t *testing.T, s catalog.Store) {
 		t.Errorf("held counted as published: %d", n)
 	}
 	later := now.Add(48 * time.Hour)
-	if err := s.SetReleaseState(ctx, a.ID, catalog.ReleaseHeld, catalog.ReleasePublished, "", later); err != nil {
+	if err := s.SetReleaseState(ctx, a.ID, catalog.ReleaseHeld, catalog.ReleasePublished, "", later); err == nil {
+		t.Fatal("SetReleaseState published a release without ApproveRelease")
+	}
+	if err := s.ApproveRelease(ctx, a.ID, later, "key-1", []byte{0xde, 0xad, 0xbe, 0xef}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.Release(ctx, "gemini-lib", a.Version)
-	if err != nil || got.State != catalog.ReleasePublished || !got.PublishedAt.Equal(later.UTC().Truncate(time.Second)) {
+	if err != nil || got.State != catalog.ReleasePublished || !got.PublishedAt.Equal(later.UTC().Truncate(time.Second)) || got.KeyID != "key-1" || !bytes.Equal(got.Signature, []byte{0xde, 0xad, 0xbe, 0xef}) {
 		t.Fatalf("approved: %+v %v", got, err)
 	}
 	if p, _ := s.Project(ctx, "gemini-lib"); !p.UpdatedAt.Equal(later.UTC().Truncate(time.Second)) {
 		t.Errorf("project updated at %v, want %v", p.UpdatedAt, later)
 	}
-	if err := s.SetReleaseState(ctx, a.ID, catalog.ReleaseHeld, catalog.ReleasePublished, "", later); !errors.Is(err, catalog.ErrNotFound) {
+	if err := s.ApproveRelease(ctx, a.ID, later, "", nil); !errors.Is(err, catalog.ErrNotFound) {
 		t.Errorf("approving twice: %v", err)
 	}
 	if err := s.SetReleaseState(ctx, b.ID, catalog.ReleaseHeld, catalog.ReleaseWithdrawn, "contains a binary", later); err != nil {

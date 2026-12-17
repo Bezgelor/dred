@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"net/url"
@@ -243,7 +244,7 @@ func (s *Server) release(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	s.render(w, r, http.StatusOK, "release", p.Name+" "+rel.Version.String(), map[string]any{"P": p, "R": rel})
+	s.render(w, r, http.StatusOK, "release", p.Name+" "+rel.Version.String(), map[string]any{"P": p, "R": rel, "Sig": base64.StdEncoding.EncodeToString(rel.Signature)})
 }
 
 // download serves a published release's file and counts it (a number per

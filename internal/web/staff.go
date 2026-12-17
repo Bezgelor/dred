@@ -363,6 +363,10 @@ func (s *Server) publish(ctx context.Context, p catalog.Project, actor int64, ad
 		rel.State, rel.HoldReason = catalog.ReleaseHeld, strings.Join(reasons, "; ")
 	} else {
 		rel.State, rel.PublishedAt = catalog.ReleasePublished, now
+		if rel.KeyID, rel.Signature, err = s.signRelease(ctx, rel); err != nil {
+			s.log.Error("signing a release", "project", p.ID, "version", rel.Version.String(), "err", err)
+			return catalog.Release{}, &refusal{http.StatusServiceUnavailable, "Publishing is paused: the signing service is not answering. Try again shortly."}, nil
+		}
 	}
 	if rel, err = s.store.CreateRelease(ctx, rel); errors.Is(err, catalog.ErrConflict) {
 		return catalog.Release{}, &refusal{http.StatusConflict, "Version " + m.Version.String() + " already exists. Versions are never replaced: raise the version."}, nil

@@ -24,6 +24,7 @@ import (
 	"dred/internal/config"
 	"dred/internal/github"
 	"dred/internal/ratelimit"
+	"dred/internal/signing"
 )
 
 //go:embed templates/*.html
@@ -54,6 +55,7 @@ type Server struct {
 	log       *slog.Logger
 	now       func() time.Time
 
+	signer     signing.Signer // signs release records (spec 3.5); nil on a DRED without one
 	gh         *github.Client // linked GitHub repositories (decision 13)
 	hookClient *http.Client   // release announcements
 	bg         sync.WaitGroup // announcements in flight
@@ -61,6 +63,10 @@ type Server struct {
 
 // Wait waits for background work (release announcements) to finish.
 func (s *Server) Wait() { s.bg.Wait() }
+
+// SetSigner makes every release published from now on carry a signed record.
+// Without one, releases are published unsigned. Call it before serving.
+func (s *Server) SetSigner(sg signing.Signer) { s.signer = sg }
 
 // New builds the server.
 func New(cfg config.Config, store catalog.Store, blobs *blob.Store, providers []auth.Provider, log *slog.Logger) (*Server, error) {
@@ -168,6 +174,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /hooks/github/{id}", s.limited(s.githubHook))
 	mux.HandleFunc("GET /staff/audit", s.staff(s.auditLog))
 
+	mux.HandleFunc("GET /api/v1/key", s.limited(s.apiKey))
 	mux.HandleFunc("GET /api/v1/projects", s.limited(s.apiProjects))
 	mux.HandleFunc("GET /api/v1/projects/{id}", s.limited(s.apiProject))
 	mux.HandleFunc("GET /api/v1/projects/{id}/releases", s.limited(s.apiReleases))

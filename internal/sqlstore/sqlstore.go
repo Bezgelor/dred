@@ -7,6 +7,7 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -747,10 +748,10 @@ func (s *Store) CreateRelease(ctx context.Context, r catalog.Release) (catalog.R
 	}
 	defer tx.Rollback()
 	err = tx.QueryRowContext(ctx, `INSERT INTO releases (project_id, major, minor, patch, channel, api_versions, bezgelor, changelog,
-		file_sha256, file_size, file_name, state, withdrawn_reason, hold_reason, uploaded_by, upload_addr, source_url, created_at, published_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+		file_sha256, file_size, file_name, state, withdrawn_reason, hold_reason, key_id, signature, uploaded_by, upload_addr, source_url, created_at, published_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
 		r.ProjectID, r.Version.Major, r.Version.Minor, r.Version.Patch, string(r.Channel), joinInts(r.APIVersions), r.Bezgelor, r.Changelog,
-		r.FileSHA256, r.FileSize, r.FileName, string(r.State), r.WithdrawnReason, r.HoldReason, r.UploadedBy, r.UploadAddr, r.SourceURL, unix(r.CreatedAt), unix(r.PublishedAt)).Scan(&r.ID)
+		r.FileSHA256, r.FileSize, r.FileName, string(r.State), r.WithdrawnReason, r.HoldReason, r.KeyID, hex.EncodeToString(r.Signature), r.UploadedBy, r.UploadAddr, r.SourceURL, unix(r.CreatedAt), unix(r.PublishedAt)).Scan(&r.ID)
 	if s.d.IsUnique(err) {
 		return catalog.Release{}, catalog.ErrConflict
 	}
@@ -776,16 +777,17 @@ func (s *Store) CreateRelease(ctx context.Context, r catalog.Release) (catalog.R
 }
 
 const releaseCols = `r.id, r.project_id, r.major, r.minor, r.patch, r.channel, r.api_versions, r.bezgelor, r.changelog, r.file_sha256, r.file_size, r.file_name,
-	r.state, r.withdrawn_reason, r.hold_reason, r.uploaded_by, r.upload_addr, r.source_url, r.created_at, r.published_at,
+	r.state, r.withdrawn_reason, r.hold_reason, r.key_id, r.signature, r.uploaded_by, r.upload_addr, r.source_url, r.created_at, r.published_at,
 	(SELECT CAST(COALESCE(SUM(d.count), 0) AS BIGINT) FROM download_counts d WHERE d.release_id = r.id)`
 
 func scanRelease(sc interface{ Scan(...any) error }) (catalog.Release, error) {
 	var r catalog.Release
-	var ch, api, st string
+	var ch, api, st, sig string
 	var c, p int64
 	err := sc.Scan(&r.ID, &r.ProjectID, &r.Version.Major, &r.Version.Minor, &r.Version.Patch, &ch, &api, &r.Bezgelor, &r.Changelog,
-		&r.FileSHA256, &r.FileSize, &r.FileName, &st, &r.WithdrawnReason, &r.HoldReason, &r.UploadedBy, &r.UploadAddr, &r.SourceURL, &c, &p, &r.Downloads)
+		&r.FileSHA256, &r.FileSize, &r.FileName, &st, &r.WithdrawnReason, &r.HoldReason, &r.KeyID, &sig, &r.UploadedBy, &r.UploadAddr, &r.SourceURL, &c, &p, &r.Downloads)
 	r.Channel, r.APIVersions, r.State, r.CreatedAt, r.PublishedAt = catalog.Channel(ch), splitInts(api), catalog.ReleaseState(st), fromUnix(c), fromUnix(p)
+	r.Signature, _ = hex.DecodeString(sig)
 	return r, err
 }
 
@@ -876,6 +878,25 @@ func (s *Store) ReleasesInState(ctx context.Context, state catalog.ReleaseState,
 	return out, total, s.fillDeps(ctx, out)
 }
 
+func (s *Store) ApproveRelease(ctx context.Context, id int64, at time.Time, keyID string, sig []byte) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var project string
+	if err := tx.QueryRowContext(ctx, `SELECT project_id FROM releases WHERE id = ? AND state = 'held'`, id).Scan(&project); err != nil {
+		return notFound(err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE releases SET state = 'published', published_at = ?, key_id = ?, signature = ? WHERE id = ?`, unix(at), keyID, hex.EncodeToString(sig), id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE projects SET updated_at = CASE WHEN updated_at > ? THEN updated_at ELSE ? END WHERE id = ?`, unix(at), unix(at), project); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (s *Store) SetReleaseState(ctx context.Context, id int64, from, to catalog.ReleaseState, reason string, at time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -888,12 +909,7 @@ func (s *Store) SetReleaseState(ctx context.Context, id int64, from, to catalog.
 	}
 	switch to {
 	case catalog.ReleasePublished:
-		if _, err := tx.ExecContext(ctx, `UPDATE releases SET state = ?, published_at = ? WHERE id = ?`, string(to), unix(at), id); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE projects SET updated_at = CASE WHEN updated_at > ? THEN updated_at ELSE ? END WHERE id = ?`, unix(at), unix(at), project); err != nil {
-			return err
-		}
+		return errors.New("a release is published with ApproveRelease, which signs it")
 	case catalog.ReleaseWithdrawn:
 		if _, err := tx.ExecContext(ctx, `UPDATE releases SET state = ?, withdrawn_reason = ? WHERE id = ?`, string(to), reason, id); err != nil {
 			return err

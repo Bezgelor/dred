@@ -314,7 +314,7 @@ approves or rejects, a rejection needing a reason the author sees; a release rej
 never public. Moderators can withdraw a published release with a public reason. Authors accept the upload terms
 (`/terms`) once before their first release. Project-scoped upload tokens (shown once, kept as a hash, revocable, ten
 working per project) publish through `POST /api/v1/projects/:id/releases` with the same checks and hold rule, as the account that made
-them. Still to come: the scanner and the review flags, reports and takedowns, signed records, and mail to authors.
+them. Still to come: the scanner and the review flags, reports and takedowns, and mail to authors.
 
 ### 3.5 Signing
 
@@ -324,6 +324,14 @@ protects against a tampered mirror, CDN or network path. It does not protect aga
 server itself (an attacker there can sign); for that, the signing key is kept out of the web application's reach
 (a small signing service on the host, or a hardware token), and the release history is published so a forged
 release is visible.
+
+**Built (2026-12-17).** `dred signer serve` is the small signing service: it holds the key (mode 600 file, refused if
+others can read it), answers on a unix socket only, signs well-formed records only, refuses to sign a different
+file for a project version it has already signed, and logs every signature. DRED asks it when a release is
+published (a held release when a moderator approves it, so the signed time is the publish time) and stores the
+signature; if the service is down publishing pauses rather than going out unsigned. The key is at
+`/api/v1/key`, and a release's signature in its `signed` field. What the service cannot do is tell a real release
+from one a compromised web process asks it to sign: the log is what an operator compares with the catalogue.
 
 ### 3.6 Catalogue features
 
