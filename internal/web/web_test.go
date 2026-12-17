@@ -1756,10 +1756,10 @@ func TestUploadTokensAndAPI(t *testing.T) {
 	}
 	other.signIn("other", a.other, "o-2")
 	other.enrol("o-2")
-	if resp, _ := other.get("/p/bezgelor-field-kit/tokens"); resp.StatusCode != http.StatusForbidden {
+	if resp, _ := other.get("/p/bezgelor-field-kit/tokens"); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("tokens page of another's project: %d", resp.StatusCode)
 	}
-	if resp, _ := other.post("/p/bezgelor-field-kit/tokens", url.Values{"action": {"create"}, "name": {"x"}}); resp.StatusCode != http.StatusForbidden {
+	if resp, _ := other.post("/p/bezgelor-field-kit/tokens", url.Values{"action": {"create"}, "name": {"x"}}); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("making a token on another's project: %d", resp.StatusCode)
 	}
 
@@ -1858,7 +1858,7 @@ func TestUploadTokensAndAPI(t *testing.T) {
 
 	// Revoking stops it.
 	list, _ := a.store.ProjectTokens(ctx, "bezgelor-field-kit")
-	if resp, _ := other.post("/p/bezgelor-field-kit/tokens", url.Values{"action": {"revoke"}, "id": {strconv.FormatInt(list[0].ID, 10)}}); resp.StatusCode != http.StatusForbidden {
+	if resp, _ := other.post("/p/bezgelor-field-kit/tokens", url.Values{"action": {"revoke"}, "id": {strconv.FormatInt(list[0].ID, 10)}}); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("revoking another's token: %d", resp.StatusCode)
 	}
 	if resp, _ := player.post("/p/bezgelor-field-kit/tokens", url.Values{"action": {"revoke"}, "id": {strconv.FormatInt(list[0].ID, 10)}}); resp.StatusCode != http.StatusSeeOther {
