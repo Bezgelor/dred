@@ -1,0 +1,59 @@
+#!/bin/sh
+# Capture the rendered pages from the real binaries, signed in as the
+# configured admin, and print them as one base64 tar between markers, so a
+# run on a remote box can bring them back for a visual check.
+# Usage: make build && scripts/pages.sh > pages.b64
+set -eu
+
+BIN=${BIN:-bin}
+WORK=$(mktemp -d)
+OUT=$WORK/pages
+mkdir -p "$OUT"
+JAR=$WORK/cookies
+DRED=http://127.0.0.1:18081
+STUB=http://127.0.0.1:19001
+PIDS=""
+cleanup() { for p in $PIDS; do kill "$p" 2>/dev/null || true; done; }
+trap cleanup EXIT
+
+cat > "$WORK/dred.json" <<EOT
+{"listen": "127.0.0.1:18081", "base_url": "$DRED", "data_dir": "$WORK/data", "local_passwords": true,
+ "admins": ["stub:1001"], "bezgelor": {"enabled": true},
+ "providers": [{"name": "stub", "label": "Stub", "type": "oidc", "issuer": "$STUB", "client_id": "dred", "client_secret": "dev-secret"}]}
+EOT
+
+"$BIN/oidcstub" -addr 127.0.0.1:19001 >"$WORK/stub.log" 2>&1 &
+PIDS="$PIDS $!"
+"$BIN/dred" migrate -config "$WORK/dred.json" >&2
+"$BIN/dred" seed-fieldkit -config "$WORK/dred.json" >&2
+"$BIN/dred" serve -config "$WORK/dred.json" >"$WORK/dred.log" 2>&1 &
+PIDS="$PIDS $!"
+for i in $(seq 50); do curl -fs "$DRED/healthz" >/dev/null 2>&1 && break; sleep 0.1; done
+
+c() { curl -s -b "$JAR" -c "$JAR" "$@"; }
+get() { c "$DRED$2" > "$OUT/$1.html"; }
+
+# Anonymous views.
+get home /
+get browse "/projects"
+get browse-search "/projects?q=field&channel=release&api=16"
+get browse-empty "/projects?q=no-such-addon"
+get project /p/bezgelor-field-kit
+get release /p/bezgelor-field-kit/v/1.1.14
+get signin /signin
+get notfound /p/no-such-project
+c "$DRED/static/dred.css" > "$OUT/dred.css"
+
+# Signed in as the admin.
+AUTH=$(c -o /dev/null -w '%{redirect_url}' "$DRED/auth/stub/login")
+CB=$(curl -s -o /dev/null -w '%{redirect_url}' -X POST "$AUTH&subject=1001")
+c -o /dev/null "$CB"
+get account /account
+get staff-new /staff/projects/new
+get upload /p/bezgelor-field-kit/upload
+get audit /staff/audit
+get home-staff /
+
+echo "-----BEGIN PAGES-----"
+tar -C "$OUT" -czf - . | base64
+echo "-----END PAGES-----"
