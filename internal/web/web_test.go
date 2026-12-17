@@ -1394,7 +1394,7 @@ func TestDiscoveryListing(t *testing.T) {
 
 	anon := a.browser()
 	_, body := anon.get("/p/sharper-shadows")
-	if !strings.Contains(body, `id="discovery"`) || !strings.Contains(body, `href="https://example.org/shadows" rel="nofollow noopener noreferrer">Author&#39;s page</a>`) || strings.Contains(body, "/download") {
+	if !strings.Contains(body, `id="discovery"`) || !strings.Contains(body, `href="https://example.org/shadows" rel="nofollow noopener noreferrer">Author's page</a>`) || strings.Contains(body, "/download") {
 		t.Fatalf("project page: %s", body)
 	}
 	for _, path := range []string{"/p/sharper-shadows/upload", "/p/sharper-shadows/import"} {
