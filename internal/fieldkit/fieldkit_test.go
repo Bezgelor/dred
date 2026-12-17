@@ -56,7 +56,7 @@ func TestSeedIsIdempotent(t *testing.T) {
 		}
 	}
 	p, err := st.Project(ctx, ProjectID)
-	if err != nil || p.State != catalog.StateListed || p.License != "AGPL-3.0-only" || p.Kind != catalog.KindAddon {
+	if err != nil || p.State != catalog.StateListed || p.Author != "Bezgelor" || p.License != "AGPL-3.0-only" || p.Kind != catalog.KindAddon {
 		t.Fatalf("project %+v, %v", p, err)
 	}
 	rs, _ := st.Releases(ctx, ProjectID, true)

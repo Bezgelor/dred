@@ -497,7 +497,8 @@ func createFieldKit(t *testing.T, b *browser, state string) {
 	t.Helper()
 	resp, body := b.post("/staff/projects", url.Values{"id": {"bezgelor-field-kit"}, "name": {"Bezgelor Field Kit"}, "kind": {"addon"},
 		"summary": {"Testing and bug reporting for Bezgelor servers."}, "description": {"First paragraph.\n\nSecond <b>paragraph</b>."},
-		"license": {"AGPL-3.0-only"}, "categories": {"tools, testing"}, "state": {state}, "source_url": {"https://example.org/src"}})
+		"license": {"AGPL-3.0-only"}, "categories": {"tools, testing"}, "state": {state}, "source_url": {"https://example.org/src"},
+		"author": {"Bezgelor"}})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("create project: %d\n%s", resp.StatusCode, body)
 	}
@@ -529,6 +530,7 @@ func TestCreateProjectValidation(t *testing.T) {
 		{"javascript link", with("source_url", "javascript:alert(1)"), 422, "Links"},
 		{"bad category", with("categories", "Good, bad one"), 422, "Category"},
 		{"bad state", with("state", "gone"), 422, "State"},
+		{"author too long", with("author", strings.Repeat("a", 81)), 422, "Author"},
 	}
 	for i, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -596,11 +598,11 @@ func TestUploadDownloadAndAPI(t *testing.T) {
 		path string
 		want []string
 	}{
-		{"/", []string{"Bezgelor Field Kit", "Recently updated"}},
+		{"/", []string{"Bezgelor Field Kit", "Recently updated", "by Bezgelor"}},
 		{"/projects?q=field", []string{"1 found", "Bezgelor Field Kit"}},
 		{"/projects?q=nothing-like-this", []string{"No project matches"}},
 		{"/projects?channel=beta&api=16", []string{"1 found"}},
-		{"/p/bezgelor-field-kit", []string{"Download 1.1.14", "1.2.0", "beta", "First paragraph.", "Second &lt;b&gt;paragraph&lt;/b&gt;.", "gemini-lib", "&gt;= 1.2.0"}},
+		{"/p/bezgelor-field-kit", []string{"by Bezgelor", "Owners", "Kaihanga", "Download 1.1.14", "1.2.0", "beta", "First paragraph.", "Second &lt;b&gt;paragraph&lt;/b&gt;.", "gemini-lib", "&gt;= 1.2.0"}},
 		{"/p/bezgelor-field-kit/v/1.1.14", []string{"Fixed the tracker.", wantSum, "BezgelorFieldKit-1.1.14.zip"}},
 		{"/u/1", []string{"Kaihanga", "Bezgelor Field Kit"}},
 		{"/signin", []string{"Sign in with Stub", "Sign in with Other", "DRED password"}},
@@ -653,7 +655,7 @@ func TestUploadDownloadAndAPI(t *testing.T) {
 	}
 	var proj apiProject
 	apiGet(t, anon, "/api/v1/projects/bezgelor-field-kit", http.StatusOK, &proj)
-	if proj.Latest["release"] != "1.1.14" || proj.Latest["beta"] != "1.2.0" || proj.License != "AGPL-3.0-only" || len(proj.Categories) != 2 || proj.Description == "" {
+	if proj.Author != "Bezgelor" || proj.Latest["release"] != "1.1.14" || proj.Latest["beta"] != "1.2.0" || proj.License != "AGPL-3.0-only" || len(proj.Categories) != 2 || proj.Description == "" {
 		t.Fatalf("api project: %+v", proj)
 	}
 	var rels struct {

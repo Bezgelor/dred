@@ -203,7 +203,7 @@ func seedCatalogue(t *testing.T, s *Store) (owner catalog.User) {
 		t.Fatal(err)
 	}
 	projects := []catalog.Project{
-		{ID: "bezgelor-field-kit", Kind: catalog.KindAddon, Name: "Bezgelor Field Kit", Summary: "Testing and bug reporting", License: "AGPL-3.0-only", Categories: []string{"tools"}, State: catalog.StateListed, CreatedAt: now, UpdatedAt: now.Add(3 * time.Hour)},
+		{ID: "bezgelor-field-kit", Kind: catalog.KindAddon, Name: "Bezgelor Field Kit", Author: "Bezgelor", Summary: "Testing and bug reporting", License: "AGPL-3.0-only", Categories: []string{"tools"}, State: catalog.StateListed, CreatedAt: now, UpdatedAt: now.Add(3 * time.Hour)},
 		{ID: "gemini-lib", Kind: catalog.KindAddon, Name: "Gemini Lib", Summary: "A library for 100% of addons", License: "MIT", Categories: []string{"libraries"}, State: catalog.StateListed, CreatedAt: now, UpdatedAt: now.Add(time.Hour)},
 		{ID: "secret-draft", Kind: catalog.KindAddon, Name: "Draft Thing", Summary: "not yet", License: "MIT", State: catalog.StateDraft, CreatedAt: now, UpdatedAt: now.Add(5 * time.Hour)},
 		{ID: "old-archive", Kind: catalog.KindAddon, Name: "Old Archive", Summary: "from 2014", License: "MIT", Categories: []string{"archive"}, State: catalog.StateArchived, CreatedAt: now, UpdatedAt: now},
@@ -235,7 +235,7 @@ func TestProjectsAndReleases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Name != "Bezgelor Field Kit" || len(p.Owners) != 1 || p.Owners[0].ID != owner.ID || len(p.Categories) != 1 {
+	if p.Name != "Bezgelor Field Kit" || p.Author != "Bezgelor" || len(p.Owners) != 1 || p.Owners[0].ID != owner.ID || len(p.Categories) != 1 {
 		t.Fatalf("project: %+v", p)
 	}
 	if err := s.CreateProject(ctx, catalog.Project{ID: "gemini-lib", Kind: catalog.KindAddon, Name: "x", License: "MIT", State: catalog.StateListed}, nil); !errors.Is(err, catalog.ErrConflict) {
@@ -304,6 +304,7 @@ func TestSearchProjects(t *testing.T) {
 		{"text in name", catalog.SearchQuery{Text: "field"}, []string{"bezgelor-field-kit"}, 1},
 		{"text in summary", catalog.SearchQuery{Text: "library"}, []string{"gemini-lib"}, 1},
 		{"text in author", catalog.SearchQuery{Text: "kaihanga", Sort: catalog.SortName}, []string{"bezgelor-field-kit", "gemini-lib", "old-archive"}, 3},
+		{"text in credited author", catalog.SearchQuery{Text: "bezgelor"}, []string{"bezgelor-field-kit"}, 1},
 		{"text in category", catalog.SearchQuery{Text: "archive"}, []string{"old-archive"}, 1},
 		{"like wildcards are literal", catalog.SearchQuery{Text: "100%"}, []string{"gemini-lib"}, 1},
 		{"underscore is literal", catalog.SearchQuery{Text: "_"}, nil, 0},
