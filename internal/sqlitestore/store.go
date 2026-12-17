@@ -347,7 +347,11 @@ func (s *Store) CreateProject(ctx context.Context, p catalog.Project, ownerIDs [
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		p.ID, string(p.Kind), p.Name, catalog.NameKey(p.Name), p.Author, p.Summary, p.Description, p.License, p.SourceURL, p.IssuesURL, p.DiscordURL, string(p.State), unix(p.CreatedAt), unix(p.UpdatedAt))
 	if isConstraint(err) {
-		if strings.Contains(err.Error(), "name_key") {
+		// SQLite names one failed constraint and need not pick the id's: a taken
+		// id wins, so "this project exists already" stays ErrConflict.
+		var n int
+		if qerr := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM projects WHERE id = ?`, p.ID).Scan(&n); qerr == nil && n == 0 &&
+			strings.Contains(err.Error(), "name_key") {
 			return catalog.ErrNameTaken
 		}
 		return catalog.ErrConflict

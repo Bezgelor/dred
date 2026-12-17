@@ -380,6 +380,7 @@ func TestProjectNamesAreUnique(t *testing.T) {
 		{"same name other case and spacing", mk("other-kit", "  bezgelor   FIELD kit"), catalog.ErrNameTaken},
 		{"hidden project's name counts too", mk("other-draft", "draft thing"), catalog.ErrNameTaken},
 		{"id taken", mk("gemini-lib", "Fresh Name"), catalog.ErrConflict},
+		{"id and name both taken", mk("gemini-lib", "Bezgelor Field Kit"), catalog.ErrConflict},
 		{"new id and name", mk("fresh", "Fresh Name"), nil},
 	}
 	for _, tt := range tests {
