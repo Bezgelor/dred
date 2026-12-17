@@ -2285,6 +2285,7 @@ func TestEditProject(t *testing.T) {
 	}
 	// Staff can set any state.
 	edit.Set("state", "hidden")
+	edit.Del("csrf") // post fills in the poster's own
 	if resp, _ := staff.post("/p/mine/edit", edit); resp.StatusCode != http.StatusSeeOther {
 		t.Errorf("staff edit: %d", resp.StatusCode)
 	}
