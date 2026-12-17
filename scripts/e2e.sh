@@ -26,8 +26,8 @@ EOF
 
 "$BIN/oidcstub" -addr 127.0.0.1:19000 >"$WORK/stub.log" 2>&1 &
 PIDS="$PIDS $!"
-"$BIN/dred" migrate -config "$WORK/dred.json" | grep -q "schema at version 2" || fail "migrate"
-ok "migrate: schema at version 2"
+"$BIN/dred" migrate -config "$WORK/dred.json" | grep -q "schema at version 3" || fail "migrate"
+ok "migrate: schema at version 3"
 "$BIN/dred" seed-fieldkit -config "$WORK/dred.json" | grep -q "listed bezgelor-field-kit" || fail "seed"
 "$BIN/dred" seed-fieldkit -config "$WORK/dred.json" | grep -q "nothing to do" || fail "seed is not idempotent"
 ok "seed-fieldkit: listed, and a second run changes nothing"
