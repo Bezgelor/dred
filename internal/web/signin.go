@@ -78,7 +78,7 @@ func (s *Server) authCallback(w http.ResponseWriter, r *http.Request) {
 		s.errorPage(w, r, http.StatusUnauthorized, "Sign-in cancelled", p.Label()+" did not sign you in ("+e+").")
 		return
 	}
-	c, err := r.Cookie(loginCookie)
+	c, err := s.readCookie(r, loginCookie)
 	state := q.Get("state")
 	if err != nil || state == "" || subtle.ConstantTimeCompare([]byte(c.Value), []byte(state)) != 1 {
 		s.errorPage(w, r, http.StatusBadRequest, "Sign-in failed", "This sign-in was not started in this browser, or it took too long. Start again.")
@@ -197,7 +197,7 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u catalog.
 		s.serverError(w, r, err)
 		return
 	}
-	if c, err := r.Cookie(sessionCookie); err == nil {
+	if c, err := s.readCookie(r, sessionCookie); err == nil {
 		s.store.DeleteSession(r.Context(), auth.HashToken(c.Value)) // no session fixation: always a fresh token
 	}
 	s.setCookie(w, sessionCookie, raw, "/", int(ttl.Seconds()), http.SameSiteLaxMode)

@@ -378,6 +378,12 @@ a separate host it can never read or ride DRED's sign-in cookies or post to DRED
 port 22 on that name. A self-hosted DRED follows the same pattern: the forge at `git.<DRED's host>`, with no cookie
 set for the parent domain.
 
+A separate host cannot read DRED's cookies, but as a subdomain it could still set cookies for DRED's host (cookie
+tossing: a planted session, or a planted CSRF token). So every DRED cookie (session, CSRF, sign-in state) carries the
+`__Host-` prefix over https: Secure, `Path=/`, no `Domain`, which browsers refuse to let any other host set or
+overwrite, and DRED reads only the prefixed names. A local trial over plain http (an http `base_url`) keeps the bare
+names, which browsers would not store with the prefix.
+
 What the WildStar client's Lua sandbox allows was read only in part (no file, process or socket access is known
 from Carbine's API and the community's documentation); **to confirm against the client before phase 1 opens to
 third-party authors.**

@@ -199,7 +199,7 @@ func viewerFrom(r *http.Request) *viewer {
 
 func (s *Server) withViewer(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if c, err := r.Cookie(sessionCookie); err == nil && c.Value != "" {
+		if c, err := s.readCookie(r, sessionCookie); err == nil && c.Value != "" {
 			if v := s.loadViewer(r.Context(), auth.HashToken(c.Value)); v != nil {
 				key := viewerKey
 				if v.Pending {
@@ -308,15 +308,38 @@ func (s *Server) clientAddr(r *http.Request) string {
 
 // --- Cookies and CSRF ------------------------------------------------------------
 
-func (s *Server) setCookie(w http.ResponseWriter, name, value, path string, maxAge int, site http.SameSite) {
-	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: path, MaxAge: maxAge, HttpOnly: true,
+// cookieName is the name a cookie is set and read under. Over https every
+// DRED cookie takes the __Host- prefix: browsers then insist on Secure,
+// Path=/ and no Domain, and refuse to let another host (the forge at
+// git.<DRED host> included) set or overwrite it, so a subdomain cannot plant a
+// session or a CSRF token (cookie tossing, spec 5). Plain http, a local trial
+// with an http base_url, keeps the bare names, which browsers would not store
+// with the prefix.
+func (s *Server) cookieName(base string) string {
+	if s.cfg.SecureCookies() {
+		return "__Host-" + base
+	}
+	return base
+}
+
+// readCookie reads a cookie set by setCookie; a bare-named one tossed in by a
+// subdomain is not read over https.
+func (s *Server) readCookie(r *http.Request, base string) (*http.Cookie, error) {
+	return r.Cookie(s.cookieName(base))
+}
+
+func (s *Server) setCookie(w http.ResponseWriter, base, value, path string, maxAge int, site http.SameSite) {
+	if s.cfg.SecureCookies() {
+		path = "/" // the __Host- prefix requires it
+	}
+	http.SetCookie(w, &http.Cookie{Name: s.cookieName(base), Value: value, Path: path, MaxAge: maxAge, HttpOnly: true,
 		Secure: s.cfg.SecureCookies(), SameSite: site})
 }
 
 // csrfToken returns the double-submit token for forms, setting the cookie if
 // the browser has none yet.
 func (s *Server) csrfToken(w http.ResponseWriter, r *http.Request) string {
-	if c, err := r.Cookie(csrfCookie); err == nil && len(c.Value) >= 32 {
+	if c, err := s.readCookie(r, csrfCookie); err == nil && len(c.Value) >= 32 {
 		return c.Value
 	}
 	t := auth.RandomToken(32)
@@ -330,7 +353,7 @@ func (s *Server) checkPost(r *http.Request) bool {
 	if o := r.Header.Get("Origin"); o != "" && o != s.cfg.BaseURL {
 		return false
 	}
-	c, err := r.Cookie(csrfCookie)
+	c, err := s.readCookie(r, csrfCookie)
 	if err != nil || len(c.Value) < 32 {
 		return false
 	}

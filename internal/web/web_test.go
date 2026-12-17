@@ -1435,3 +1435,82 @@ func TestDiscoveryListing(t *testing.T) {
 		t.Fatalf("API with discovery=1: %+v", list)
 	}
 }
+
+// Over https every cookie is __Host- prefixed (Secure, Path=/, no Domain), so
+// a subdomain such as the forge cannot toss in a session or CSRF token; a bare
+// name planted by one is ignored. Plain http (a local trial) keeps bare names.
+func TestHostPrefixedCookies(t *testing.T) {
+	const base = "https://dred.example.org"
+	a := newApp(t, func(c *config.Config) { c.BaseURL = base })
+	h := a.srvr.Handler()
+	do := func(method, path string, form url.Values, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+		var body io.Reader
+		if form != nil {
+			body = strings.NewReader(form.Encode())
+		}
+		req := httptest.NewRequest(method, base+path, body)
+		if form != nil {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.Header.Set("Origin", base)
+		}
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w
+	}
+	set := func(w *httptest.ResponseRecorder, name string) *http.Cookie {
+		t.Helper()
+		for _, c := range w.Result().Cookies() {
+			if c.Name == name {
+				return c
+			}
+		}
+		t.Fatalf("no Set-Cookie %s in %v", name, w.Result().Header["Set-Cookie"])
+		return nil
+	}
+	check := func(c *http.Cookie, site http.SameSite) {
+		t.Helper()
+		if !c.Secure || !c.HttpOnly || c.Path != "/" || c.Domain != "" || c.SameSite != site {
+			t.Fatalf("%s: Secure %v HttpOnly %v Path %q Domain %q SameSite %v", c.Name, c.Secure, c.HttpOnly, c.Path, c.Domain, c.SameSite)
+		}
+	}
+
+	csrf := set(do("GET", "/signin", nil), "__Host-dred_csrf")
+	check(csrf, http.SameSiteStrictMode)
+	check(set(do("GET", "/auth/stub/login", nil), "__Host-dred_login"), http.SameSiteLaxMode)
+
+	hash, _ := auth.HashPassword("a long enough password")
+	if err := a.store.SetLocalPassword(context.Background(), "kai", hash); err != nil {
+		t.Fatal(err)
+	}
+	signin := url.Values{"name": {"kai"}, "password": {"a long enough password"}, "csrf": {csrf.Value}}
+	w := do("POST", "/signin/local", signin, csrf)
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("sign-in: %d", w.Code)
+	}
+	session := set(w, "__Host-dred_session")
+	check(session, http.SameSiteLaxMode)
+
+	if w := do("GET", "/account", nil, session); w.Code != http.StatusOK {
+		t.Fatalf("account with the prefixed session: %d", w.Code)
+	}
+	tossed := &http.Cookie{Name: "dred_session", Value: session.Value}
+	if w := do("GET", "/account", nil, tossed); w.Code != http.StatusSeeOther {
+		t.Fatalf("a bare-named session cookie was honoured: %d", w.Code)
+	}
+	planted := &http.Cookie{Name: "dred_csrf", Value: strings.Repeat("p", 43)}
+	signin.Set("csrf", planted.Value)
+	if w := do("POST", "/signin/local", signin, planted); w.Code != http.StatusForbidden {
+		t.Fatalf("a bare-named CSRF cookie was honoured: %d", w.Code)
+	}
+
+	// Plain http keeps the bare names, without Secure.
+	plain := newApp(t, nil)
+	w = httptest.NewRecorder()
+	plain.srvr.Handler().ServeHTTP(w, httptest.NewRequest("GET", plain.srv.URL+"/signin", nil))
+	if c := set(w, "dred_csrf"); c.Secure {
+		t.Fatal("Secure over plain http: the browser would drop it")
+	}
+}
