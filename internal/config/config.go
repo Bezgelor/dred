@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -48,6 +49,16 @@ type Announce struct {
 	DiscordWebhook string `json:"discord_webhook,omitempty"` // a Discord channel webhook URL (DRED_DISCORD_WEBHOOK)
 }
 
+// Mail is the SMTP server DRED sends its notices through (spec 3.1). Empty
+// SMTP: no mail is sent.
+type Mail struct {
+	SMTP     string `json:"smtp,omitempty"` // host:port
+	From     string `json:"from,omitempty"` // noreply@example.org
+	Username string `json:"username,omitempty"`
+	Password string `json:"password,omitempty"`
+	TLS      string `json:"tls,omitempty"` // starttls (default), implicit or none
+}
+
 // Config is the whole configuration.
 type Config struct {
 	Listen         string     `json:"listen"`
@@ -66,7 +77,8 @@ type Config struct {
 	MaxUploadMB    int        `json:"max_upload_mb"`
 	GitHub         GitHub     `json:"github"`
 	Announce       Announce   `json:"announce"`
-	ScanCommand    []string   `json:"scan_command,omitempty"`  // the antivirus command, the file on standard input (spec 3.4); empty: no scan
+	ScanCommand    []string   `json:"scan_command,omitempty"` // the antivirus command, the file on standard input (spec 3.4); empty: no scan
+	Mail           Mail       `json:"mail"`
 	SignerSocket   string     `json:"signer_socket,omitempty"` // unix socket of the signing service (spec 3.5); empty: releases are not signed
 }
 
@@ -119,6 +131,11 @@ func (c *Config) applyEnv(getenv func(string) string) error {
 		"DRED_GITHUB_TOKEN":    &c.GitHub.Token,
 		"DRED_DISCORD_WEBHOOK": &c.Announce.DiscordWebhook,
 		"DRED_SIGNER_SOCKET":   &c.SignerSocket,
+		"DRED_SMTP":            &c.Mail.SMTP,
+		"DRED_MAIL_FROM":       &c.Mail.From,
+		"DRED_SMTP_USER":       &c.Mail.Username,
+		"DRED_SMTP_PASSWORD":   &c.Mail.Password,
+		"DRED_SMTP_TLS":        &c.Mail.TLS,
 	}
 	for k, p := range str {
 		if v := getenv(k); v != "" {
@@ -242,6 +259,19 @@ func (c *Config) validate() error {
 		prov, sub, ok := strings.Cut(a, ":")
 		if !ok || prov == "" || sub == "" {
 			return fmt.Errorf("admins: %q, want provider:subject", a)
+		}
+	}
+	if c.Mail.SMTP != "" {
+		if _, _, err := net.SplitHostPort(c.Mail.SMTP); err != nil {
+			return errors.New("mail.smtp: want host:port")
+		}
+		if !strings.Contains(c.Mail.From, "@") {
+			return errors.New("mail.from: the sender's address is needed")
+		}
+		switch c.Mail.TLS {
+		case "", "starttls", "implicit", "none":
+		default:
+			return errors.New("mail.tls: starttls, implicit or none")
 		}
 	}
 	if len(c.ScanCommand) > 0 && strings.TrimSpace(c.ScanCommand[0]) == "" {

@@ -23,6 +23,7 @@ import (
 	"dred/internal/catalog"
 	"dred/internal/config"
 	"dred/internal/github"
+	"dred/internal/mail"
 	"dred/internal/ratelimit"
 	"dred/internal/scan"
 	"dred/internal/signing"
@@ -57,6 +58,7 @@ type Server struct {
 	log         *slog.Logger
 	now         func() time.Time
 
+	mailer     mail.Sender    // notices to authors (spec 3.1); nil when no SMTP server is configured
 	scanner    *scan.Scanner  // antivirus (spec 3.4); nil when none is configured
 	signer     signing.Signer // signs release records (spec 3.5); nil on a DRED without one
 	gh         *github.Client // linked GitHub repositories (decision 13)
@@ -87,6 +89,9 @@ func New(cfg config.Config, store catalog.Store, blobs *blob.Store, providers []
 	}
 	for _, p := range providers {
 		s.byName[p.Name()] = p
+	}
+	if cfg.Mail.SMTP != "" {
+		s.mailer = mail.SMTP{Addr: cfg.Mail.SMTP, From: cfg.Mail.From, Username: cfg.Mail.Username, Password: cfg.Mail.Password, TLS: cfg.Mail.TLS}
 	}
 	if len(cfg.ScanCommand) > 0 {
 		s.scanner = scan.New(cfg.ScanCommand, time.Minute, 2)

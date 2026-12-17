@@ -323,8 +323,10 @@ unconfirmed against the client (section 5) and a flagged release is held for a p
 configured command (clamscan reading the file on standard input is the intent), two at a time, inside the upload
 request; a file it flags is refused, and one it cannot check (the command missing, timing out, or failing) is held
 for a person. Spec 3.4 has the upload sit in `checking` with its place in a queue; that, with scanning in a
-background worker, is not built, and approving a held release does not scan it again. Still to come: a designated
-agent's details on the claim page, and mail to authors.
+background worker, is not built, and approving a held release does not scan it again. Mail to authors is built (SMTP from
+the standard library, STARTTLS required unless told otherwise, a verified address only): a release held, approved,
+rejected or withdrawn, and a report filed on a project. Not yet: a dependency withdrawn. Still to come: a
+designated agent's details on the claim page.
 
 ### 3.5 Signing
 

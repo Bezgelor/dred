@@ -76,6 +76,7 @@ secrets in the environment.
 | `bezgelor.enabled` | `DRED_BEZGELOR` | `false` | Bezgelor-only features: server modules and the `bezgelor` version field |
 | `trust_proxy` | `DRED_TRUST_PROXY` | `false` | Read the client address from `X-Forwarded-For`, as set by the front proxy |
 | `rate_per_minute` | `DRED_RATE_PER_MINUTE` | `120` | Per-address limit for the API and downloads |
+| `mail.smtp`, `mail.from` | `DRED_SMTP`, `DRED_MAIL_FROM` | empty | An SMTP server (`host:port`) and the sender address; set, authors are mailed when a release is held, approved, rejected or withdrawn and when a report is filed on their project. Also `mail.username`, `mail.password`, `mail.tls` (`starttls` by default, `implicit`, or `none` for a local trial); env `DRED_SMTP_USER`, `DRED_SMTP_PASSWORD`, `DRED_SMTP_TLS`. Only an address a sign-in provider vouched for is mailed |
 | `scan_command` | `DRED_SCAN_COMMAND` | empty | The antivirus command, the file on its standard input (`clamscan --no-summary -`); exit 0 clean, 1 infected. Two run at a time. A file it flags is refused, and one it cannot check waits for a moderator |
 | `signer_socket` | `DRED_SIGNER_SOCKET` | empty | Unix socket of the signing service; set, every release is published with a signed record and publishing stops if the service is down |
 | `max_upload_mb` | `DRED_MAX_UPLOAD_MB` | `20` | Largest upload |

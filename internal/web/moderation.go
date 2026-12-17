@@ -230,6 +230,7 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 			s.audit(r, actor, "release.approve", target, "held for: "+rel.HoldReason)
 			rel.State, rel.PublishedAt, rel.KeyID, rel.Signature = catalog.ReleasePublished, at, keyID, sig
 			s.announceRelease(p, *rel)
+			s.mailDecision(p, *rel, "approved and published", "")
 		}
 	case "reject":
 		reason, msg := reasonFrom(r)
@@ -246,6 +247,7 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 		err = s.store.SetReleaseState(r.Context(), rel.ID, catalog.ReleaseHeld, catalog.ReleaseWithdrawn, reason, s.now())
 		if err == nil {
 			s.audit(r, actor, "release.reject", target, reason)
+			s.mailDecision(p, *rel, "rejected", reason)
 		}
 	default:
 		s.errorPage(w, r, http.StatusBadRequest, "Bad request", "Choose approve or reject.")
@@ -291,5 +293,6 @@ func (s *Server) withdrawRelease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, viewerFrom(r).User.ID, "release.withdraw", "project:"+p.ID+"@"+rel.Version.String(), reason)
+	s.mailDecision(p, rel, "withdrawn", reason)
 	http.Redirect(w, r, "/p/"+p.ID+"/v/"+rel.Version.String(), http.StatusSeeOther)
 }

@@ -134,6 +134,7 @@ func (s *Server) reportSubmit(claim bool) http.HandlerFunc {
 			actor = rep.ReporterID
 		}
 		s.audit(r, actor, "report."+string(rep.Kind), "project:"+p.ID, "report "+itoa(saved.ID))
+		s.mailReport(p, rep.Kind)
 		s.renderReport(w, r, http.StatusCreated, reportData{P: p, Claim: claim, Done: true})
 	}
 }

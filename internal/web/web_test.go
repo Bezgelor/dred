@@ -2306,3 +2306,84 @@ func TestEditProject(t *testing.T) {
 		t.Errorf("owner's project page lacks the Edit link")
 	}
 }
+
+// --- Mail to authors (spec 3.1) -----------------------------------------------------
+
+type sentMail struct{ to, subject, body string }
+
+type fakeMailer struct {
+	mu   sync.Mutex
+	sent []sentMail
+}
+
+func (f *fakeMailer) Send(_ context.Context, to, subject, body string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sent = append(f.sent, sentMail{to, subject, body})
+	return nil
+}
+
+func (f *fakeMailer) take() []sentMail {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := f.sent
+	f.sent = nil
+	return out
+}
+
+func TestNoticesToAuthors(t *testing.T) {
+	a := newApp(t, func(c *config.Config) { c.OpenUploads = true })
+	a.srvr.reportLimit = ratelimit.New(6000, 1000)
+	mailer := &fakeMailer{}
+	a.srvr.mailer = mailer
+	staff, player, other, anon := a.browser(), a.browser(), a.browser(), a.browser()
+	staff.signInStaff()
+	player.signIn("stub", a.stub, "player-7")
+	player.enrol("player-7")
+	other.signIn("other", a.other, "o-2") // its email is not verified
+	other.enrol("o-2")
+	createFieldKit(t, player, "listed")
+	if resp, _ := other.post("/projects", url.Values{"id": {"second"}, "name": {"Second"}, "kind": {"addon"}, "license": {"MIT"}, "state": {"listed"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("second project: %d", resp.StatusCode)
+	}
+
+	wait := func() []sentMail { a.srvr.Wait(); return mailer.take() }
+	if resp, body := player.upload("bezgelor-field-kit", fieldKitZip(t, "1.1.14", "release"), map[string]string{"terms": "on"}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("upload: %d %s", resp.StatusCode, body)
+	}
+	got := wait()
+	if len(got) != 1 || got[0].to != "p7@example.org" || !strings.Contains(got[0].subject, "waiting for a moderator") || !strings.Contains(got[0].body, "first release") || !strings.Contains(got[0].body, a.cfg.BaseURL+"/p/bezgelor-field-kit/v/1.1.14") {
+		t.Fatalf("held notice: %+v", got)
+	}
+	v114, _ := catalog.ParseVersion("1.1.14")
+	rel, _ := a.store.Release(context.Background(), "bezgelor-field-kit", v114)
+	staff.post("/staff/queue/"+strconv.FormatInt(rel.ID, 10), url.Values{"action": {"approve"}})
+	if got := wait(); len(got) != 1 || got[0].to != "p7@example.org" || !strings.Contains(got[0].subject, "approved and published") {
+		t.Fatalf("approval notice: %+v", got)
+	}
+	player.upload("bezgelor-field-kit", fieldKitZip(t, "1.2.0", "beta"), nil)
+	wait()
+	v120, _ := catalog.ParseVersion("1.2.0")
+	rel2, _ := a.store.Release(context.Background(), "bezgelor-field-kit", v120)
+	staff.post("/staff/queue/"+strconv.FormatInt(rel2.ID, 10), url.Values{"action": {"reject"}, "reason": {"ships a binary"}})
+	if got := wait(); len(got) != 1 || !strings.Contains(got[0].subject, "rejected") || !strings.Contains(got[0].body, "Reason: ships a binary") {
+		t.Fatalf("rejection notice: %+v", got)
+	}
+	staff.post("/p/bezgelor-field-kit/v/1.1.14/withdraw", url.Values{"reason": {"crashes on load"}})
+	if got := wait(); len(got) != 1 || !strings.Contains(got[0].subject, "withdrawn") || !strings.Contains(got[0].body, "crashes on load") {
+		t.Fatalf("withdrawal notice: %+v", got)
+	}
+
+	// The owner hears that a report was filed, not who filed it or what a claim says.
+	anon.post("/p/bezgelor-field-kit/claim", url.Values{"name": {"A. Writer"}, "contact": {"writer@example.org"}, "detail": {"The icon is my artwork, see example.org."}, "signature": {"A. Writer"}, "good_faith": {"on"}, "accurate": {"on"}})
+	got = wait()
+	if len(got) != 1 || got[0].to != "p7@example.org" || !strings.Contains(got[0].subject, "a report was filed") || !strings.Contains(got[0].body, "copyright claim") ||
+		strings.Contains(got[0].body, "writer@example.org") || strings.Contains(got[0].body, "artwork") {
+		t.Fatalf("report notice: %+v", got)
+	}
+	// An address no provider vouched for gets nothing.
+	anon.post("/p/second/report", url.Values{"kind": {"broken"}, "detail": {"does not load for me"}})
+	if got := wait(); len(got) != 0 {
+		t.Errorf("mail to an unverified address: %+v", got)
+	}
+}

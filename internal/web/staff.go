@@ -418,6 +418,8 @@ func (s *Server) publish(ctx context.Context, p catalog.Project, actor int64, ad
 	}
 	if rel.State == catalog.ReleasePublished {
 		s.announceRelease(p, rel)
+	} else {
+		s.mailHeld(p, rel)
 	}
 	return rel, nil, nil
 }
