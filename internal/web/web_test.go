@@ -668,12 +668,12 @@ func TestUploadDownloadAndAPI(t *testing.T) {
 		path string
 		want []string
 	}{
-		{"/", []string{"Bezgelor Field Kit", "Recently updated", "by Bezgelor"}},
+		{"/", []string{"Bezgelor Field Kit", "Recently updated", "by Bezgelor", "Addons for WildStar</h1>", "1 project."}},
 		{"/projects?q=field", []string{"1 found", "Bezgelor Field Kit"}},
 		{"/projects?q=nothing-like-this", []string{"No project matches"}},
 		{"/projects?channel=beta&api=16", []string{"1 found"}},
-		{"/p/bezgelor-field-kit", []string{"by Bezgelor", "Owners", "Kaihanga", "Download 1.1.14", "1.2.0", "beta", "First paragraph.", "Second &lt;b&gt;paragraph&lt;/b&gt;.", "gemini-lib", "&gt;= 1.2.0"}},
-		{"/p/bezgelor-field-kit/v/1.1.14", []string{"Fixed the tracker.", wantSum, "BezgelorFieldKit-1.1.14.zip"}},
+		{"/p/bezgelor-field-kit", []string{`id="versions"`, "by Bezgelor", "Owners", "Kaihanga", "Download 1.1.14", "1.2.0", "beta", "First paragraph.", "Second &lt;b&gt;paragraph&lt;/b&gt;.", "gemini-lib", "&gt;= 1.2.0"}},
+		{"/p/bezgelor-field-kit/v/1.1.14", []string{`<a href="/p/bezgelor-field-kit#versions">versions</a>`, "Fixed the tracker.", wantSum, "BezgelorFieldKit-1.1.14.zip"}},
 		{"/u/1", []string{"Kaihanga", "Bezgelor Field Kit"}},
 		{"/signin", []string{"Sign in with Stub", "Sign in with Other", "DRED password"}},
 	}
@@ -688,6 +688,12 @@ func TestUploadDownloadAndAPI(t *testing.T) {
 				t.Errorf("%s: missing %q", p.path, w)
 			}
 		}
+	}
+	if _, body := staff.get("/staff/audit"); !strings.Contains(body, `<a href="/u/1">Kaihanga</a>`) {
+		t.Errorf("audit log does not name the actor")
+	}
+	if _, body := staff.get("/staff/projects/new"); !strings.Contains(body, `<aside class="help"`) || !strings.Contains(body, "What happens next") {
+		t.Errorf("new project page has no help panel")
 	}
 	for _, p := range []string{"/p/nope", "/p/bezgelor-field-kit/v/9.9.9", "/p/bezgelor-field-kit/v/latest", "/u/999", "/nowhere"} {
 		if resp, _ := anon.get(p); resp.StatusCode != http.StatusNotFound {

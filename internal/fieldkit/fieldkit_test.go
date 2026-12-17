@@ -60,6 +60,10 @@ func TestSeedIsIdempotent(t *testing.T) {
 		t.Fatalf("project %+v, %v", p, err)
 	}
 	rs, _ := st.Releases(ctx, ProjectID, true)
+	// Published when the zip was built, not when it was seeded.
+	if built := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC); len(rs) == 1 && !rs[0].PublishedAt.Equal(built) {
+		t.Errorf("published %v, want %v", rs[0].PublishedAt, built)
+	}
 	if len(rs) != 1 || rs[0].Version.String() != "1.1.14" || rs[0].Bezgelor != ">= 1.2.0" || rs[0].FileName != "BezgelorFieldKit-1.1.14.zip" {
 		t.Fatalf("releases %+v", rs)
 	}
