@@ -49,6 +49,7 @@ func TestFileAndEnvironment(t *testing.T) {
 		"DRED_PROVIDER_GITHUB_CLIENT_SECRET":   "gh-secret",
 		"DRED_ADMINS":                          "bezgelor:42, local:kaihanga",
 		"DRED_MAX_UPLOAD_MB":                   "5",
+		"DRED_POSTGRES":                        "postgres://dred:pw@127.0.0.1:5432/dred",
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -67,6 +68,7 @@ func TestFileAndEnvironment(t *testing.T) {
 		{"secure cookies", c.SecureCookies(), true},
 		{"bezgelor", c.Bezgelor.Enabled, true},
 		{"local", c.LocalPasswords, true},
+		{"postgres from env", c.Postgres, "postgres://dred:pw@127.0.0.1:5432/dred"},
 	}
 	for _, tt := range tests {
 		if tt.got != tt.want {
@@ -93,6 +95,8 @@ func TestValidation(t *testing.T) {
 		{"no client id", `{"providers": [{"name": "a", "type": "oidc", "issuer": "https://i"}]}`, nil, "client_id"},
 		{"bad admin", `{"admins": ["kaihanga"]}`, nil, "admins"},
 		{"database path with query", `{"database": "x.db?_pragma=x"}`, nil, "database"},
+		{"postgres not a url", `{"postgres": "host=x dbname=dred"}`, nil, "postgres"},
+		{"postgres and sqlite", `{"postgres": "postgres://h/dred", "database": "x.db"}`, nil, "not both"},
 		{"bad env number", `{}`, map[string]string{"DRED_MAX_UPLOAD_MB": "lots"}, "DRED_MAX_UPLOAD_MB"},
 	}
 	for _, tt := range tests {
