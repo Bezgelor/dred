@@ -373,7 +373,7 @@ func (s *Store) CreateProject(ctx context.Context, p catalog.Project, ownerIDs [
 }
 
 const projectCols = `p.id, p.kind, p.name, p.author, p.summary, p.description, p.license, p.source_url, p.issues_url, p.discord_url, p.state, p.created_at, p.updated_at,
-	(SELECT COALESCE(SUM(d.count), 0) FROM download_counts d JOIN releases r ON r.id = d.release_id WHERE r.project_id = p.id)`
+	(SELECT COALESCE(SUM(d.count), 0) FROM download_counts d JOIN releases r ON r.id = d.release_id WHERE r.project_id = p.id) AS downloads`
 
 func scanProject(sc interface{ Scan(...any) error }) (catalog.Project, error) {
 	var p catalog.Project
@@ -506,7 +506,7 @@ func (s *Store) SearchProjects(ctx context.Context, q catalog.SearchQuery) ([]ca
 	case catalog.SortName:
 		order = `LOWER(p.name), p.id`
 	case catalog.SortDownloads:
-		order = `13 DESC, p.id` // the downloads column
+		order = `downloads DESC, p.id`
 	}
 	limit := q.Limit
 	if limit <= 0 || limit > 200 {
