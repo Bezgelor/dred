@@ -59,7 +59,7 @@ form.inline{display:inline}
 .prose p{margin:0 0 10px;color:#d4d2ca;white-space:pre-wrap}
 .banner{background:#25201a;border:1px solid #6b4a2a;border-left:4px solid var(--orange);border-radius:3px;padding:9px 12px;color:#f0c9a0;margin:0 0 14px}
 .banner.ok{background:#1b2416;border-color:#3f5a2c;border-left-color:var(--ok);color:#cfe6b8}
-.codes{columns:2;list-style:none;padding:12px 16px;background:#111314;border:1px solid var(--line);border-radius:3px;font-size:15px;line-height:1.9}
+.codes{columns:2;margin:0 0 16px;list-style:none;padding:12px 16px;background:#111314;border:1px solid var(--line);border-radius:3px;font-size:15px;line-height:1.9}
 .secret{font-size:18px;letter-spacing:1px;background:#111314;border:1px solid var(--line);border-radius:3px;padding:10px 12px;word-break:break-all}
 .banner.bad{background:#2a1a17;border-color:#6b2a1f;border-left-color:var(--bad);color:#f1b8aa}
 table{width:100%;border-collapse:collapse;font-size:13px}
@@ -71,7 +71,7 @@ tr.withdrawn td{color:var(--dim)}
 .filters label{margin:0 0 4px}
 .filters>div{flex:1 1 150px}
 .filters>div:first-child{flex:2 1 240px}
-.filters>div:last-child{flex:0 0 auto}
+.filters>div:last-child{flex:0 0 auto;display:flex}
 .bar{display:flex;gap:14px;align-items:center;color:var(--dim);font-size:13px;margin:8px 0 12px}
 .pager{display:flex;gap:12px;align-items:center;margin-top:16px;color:var(--dim)}
 .feat{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:14px 0}
@@ -96,7 +96,7 @@ tr.withdrawn td{color:var(--dim)}
 .chk.busy:before{display:inline-block;border:2px solid var(--dim);border-top-color:transparent;animation:chk-spin .8s linear infinite}
 @keyframes chk-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.chk.busy:before{animation:none;border-style:dotted}}
-.filters input,.filters select{height:38px}
+.filters input,.filters select,.filters .btn{height:38px}
 td{vertical-align:baseline}
 .head .summary{margin:6px 0 0;font-size:15px;color:var(--text)}
 .formcols{display:grid;grid-template-columns:minmax(0,560px) minmax(0,1fr);gap:22px;align-items:start;margin-top:14px}

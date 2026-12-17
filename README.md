@@ -46,6 +46,9 @@ Open http://localhost:8080, choose **Sign in**, then **Local stub** and **Kaihan
 `stub:1001` as an administrator, so that account can create projects (**New project**), upload releases (on a
 project's page) and read the **Audit** log. **Test Player (1002)** signs in without any role.
 
+Staff pages first ask you to turn on 2-step verification. Add the key to any authenticator app, or let the stub
+stand in for one: `bin/oidcstub -totp KEY` prints the current code.
+
 To add a password account and make it staff:
 
 ```sh
@@ -109,7 +112,12 @@ signed in. The roles are:
 - `dred.moderate`: in phase 1a, this role or `dred.admin` is required to create projects and upload
 - `dred.admin`
 
-Sign-ins, refused sign-ins, account creation, role changes, project creation and releases are all written to the
+Staff need 2-step verification (TOTP, `/account/2fa`) for every staff page: creating projects, uploading and the
+audit log. Any account can turn it on. After that, each sign-in stops after the provider and asks for a code from
+the authenticator app, or for one of the ten recovery codes shown when it was turned on. Each recovery code works
+once, and a code is never accepted twice.
+
+Sign-ins, 2-step codes, refused sign-ins, account creation, role changes, project creation and releases are all written to the
 audit log (`/staff/audit`).
 
 ## Read API
@@ -132,13 +140,14 @@ record of who downloaded what.
 
 ```text
 cmd/dred            the server and admin commands
-cmd/oidcstub        the stub OIDC provider for local tests
+cmd/oidcstub        the stub OIDC provider for local tests (and -totp, a stand-in authenticator)
 internal/catalog    domain types and the Store interface
 internal/sqlstore   the SQL behind the Store, shared by both databases
 internal/sqlitestore  SQLite: opening, driver details, migrations
 internal/pgstore    PostgreSQL: opening, driver details, migrations
 internal/storetest  the behaviour table every Store must pass
 internal/auth       OIDC, GitHub, passwords, PKCE
+internal/totp       2-step codes (RFC 6238) and recovery codes
 internal/web        pages, sign-in, staff forms, API (templates and CSS embedded)
 internal/addonzip   reads toc.xml and dred.json from an addon zip
 internal/blob       content-addressed file store
