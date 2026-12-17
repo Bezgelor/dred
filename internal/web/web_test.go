@@ -1,0 +1,780 @@
+package web
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"mime/multipart"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"dred/internal/auth"
+	"dred/internal/blob"
+	"dred/internal/catalog"
+	"dred/internal/config"
+	"dred/internal/oidcstub"
+	"dred/internal/ratelimit"
+	"dred/internal/sqlitestore"
+)
+
+type app struct {
+	t     *testing.T
+	srv   *httptest.Server
+	store *sqlitestore.Store
+	blobs *blob.Store
+	stub  *oidcstub.Provider // provider "stub"
+	other *oidcstub.Provider // provider "other"
+	cfg   config.Config
+}
+
+func newStubServer(t *testing.T, users ...oidcstub.User) (*oidcstub.Provider, *httptest.Server) {
+	p := &oidcstub.Provider{ClientID: "dred", ClientSecret: "s3cret", Users: users}
+	srv := httptest.NewServer(p)
+	t.Cleanup(srv.Close)
+	p.Issuer = srv.URL
+	return p, srv
+}
+
+func newApp(t *testing.T, tweak func(*config.Config)) *app {
+	t.Helper()
+	ctx := context.Background()
+	dir := t.TempDir()
+	st, err := sqlitestore.Open(ctx, filepath.Join(dir, "dred.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	bs, err := blob.New(filepath.Join(dir, "files"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	users := []oidcstub.User{
+		{Subject: "staff-1", Name: "Kaihanga", Email: "same@example.org", EmailVerified: true},
+		{Subject: "player-7", Name: "Player Seven", Email: "p7@example.org", EmailVerified: true},
+	}
+	stub, stubSrv := newStubServer(t, users...)
+	other, otherSrv := newStubServer(t, oidcstub.User{Subject: "o-1", Name: "Kaihanga elsewhere", Email: "same@example.org", EmailVerified: true},
+		oidcstub.User{Subject: "o-2", Name: "Someone", Email: "s@example.org"})
+
+	var h http.Handler
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
+	t.Cleanup(srv.Close)
+	cfg, err := config.Load("", func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.BaseURL = srv.URL
+	cfg.SiteName = "DRED"
+	cfg.LocalPasswords = true
+	cfg.Admins = []string{"stub:staff-1"}
+	cfg.MaxUploadMB = 1
+	cfg.Providers = []config.Provider{
+		{Name: "stub", Label: "Stub", Type: "oidc", Issuer: stubSrv.URL, ClientID: "dred", ClientSecret: "s3cret"},
+		{Name: "other", Label: "Other", Type: "oidc", Issuer: otherSrv.URL, ClientID: "dred", ClientSecret: "s3cret"},
+	}
+	if tweak != nil {
+		tweak(&cfg)
+	}
+	providers := []auth.Provider{auth.NewOIDC(cfg.Providers[0], stubSrv.Client()), auth.NewOIDC(cfg.Providers[1], otherSrv.Client())}
+	s, err := New(cfg, st, bs, providers, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.authLimit = ratelimit.New(6000, 1000) // tests sign in many times from one address
+	h = s.Handler()
+	return &app{t: t, srv: srv, store: st, blobs: bs, stub: stub, other: other, cfg: cfg}
+}
+
+// browser is a client with cookies that does not follow redirects, so each
+// hop can be checked.
+type browser struct {
+	t   *testing.T
+	a   *app
+	c   *http.Client
+	jar *cookiejar.Jar
+}
+
+func (a *app) browser() *browser {
+	jar, _ := cookiejar.New(nil)
+	return &browser{t: a.t, a: a, jar: jar, c: &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+}
+
+func (b *browser) do(req *http.Request) (*http.Response, string) {
+	b.t.Helper()
+	resp, err := b.c.Do(req)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp, string(body)
+}
+
+func (b *browser) get(path string) (*http.Response, string) {
+	b.t.Helper()
+	u := path
+	if strings.HasPrefix(path, "/") {
+		u = b.a.srv.URL + path
+	}
+	req, _ := http.NewRequest(http.MethodGet, u, nil)
+	return b.do(req)
+}
+
+// follow GETs path and follows redirects, returning the final response.
+func (b *browser) follow(path string) (*http.Response, string) {
+	b.t.Helper()
+	resp, body := b.get(path)
+	for i := 0; i < 10 && resp.StatusCode >= 300 && resp.StatusCode < 400; i++ {
+		loc, err := resp.Location()
+		if err != nil {
+			b.t.Fatal(err)
+		}
+		resp, body = b.get(loc.String())
+	}
+	return resp, body
+}
+
+func (b *browser) csrf() string {
+	b.t.Helper()
+	u, _ := url.Parse(b.a.srv.URL)
+	for _, c := range b.jar.Cookies(u) {
+		if c.Name == csrfCookie {
+			return c.Value
+		}
+	}
+	b.get("/signin") // sets the cookie
+	for _, c := range b.jar.Cookies(u) {
+		if c.Name == csrfCookie {
+			return c.Value
+		}
+	}
+	b.t.Fatal("no csrf cookie")
+	return ""
+}
+
+func (b *browser) post(path string, vals url.Values) (*http.Response, string) {
+	b.t.Helper()
+	if vals.Get("csrf") == "" {
+		vals.Set("csrf", b.csrf())
+	}
+	req, _ := http.NewRequest(http.MethodPost, b.a.srv.URL+path, strings.NewReader(vals.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	return b.do(req)
+}
+
+// signIn runs the whole OIDC sign-in as subject at the named stub.
+func (b *browser) signIn(provider string, stub *oidcstub.Provider, subject string) (*http.Response, string) {
+	b.t.Helper()
+	stub.AutoLogin = subject
+	return b.follow("/auth/" + provider + "/login")
+}
+
+func (b *browser) viewer() *viewer {
+	b.t.Helper()
+	u, _ := url.Parse(b.a.srv.URL)
+	for _, c := range b.jar.Cookies(u) {
+		if c.Name == sessionCookie {
+			s := &Server{store: b.a.store, now: time.Now}
+			return s.loadViewer(context.Background(), auth.HashToken(c.Value))
+		}
+	}
+	return nil
+}
+
+func TestOIDCSignIn(t *testing.T) {
+	a := newApp(t, nil)
+	b := a.browser()
+	resp, body := b.signIn("stub", a.stub, "staff-1")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Kaihanga") {
+		t.Fatalf("after sign-in: %d", resp.StatusCode)
+	}
+	v := b.viewer()
+	if v == nil || v.User.DisplayName != "Kaihanga" || !v.Admin || !v.Staff {
+		t.Fatalf("viewer %+v: want Kaihanga with dred.admin from config", v)
+	}
+	// Signing in again finds the same account.
+	b2 := a.browser()
+	b2.signIn("stub", a.stub, "staff-1")
+	if v2 := b2.viewer(); v2 == nil || v2.User.ID != v.User.ID {
+		t.Fatalf("second sign-in made another account: %+v", v2)
+	}
+	// Same email at another provider: a separate account, never merged.
+	b3 := a.browser()
+	b3.signIn("other", a.other, "o-1")
+	if v3 := b3.viewer(); v3 == nil || v3.User.ID == v.User.ID || v3.Staff {
+		t.Fatalf("other provider with the same email: %+v", v3)
+	}
+	// A plain player is no staff.
+	b4 := a.browser()
+	b4.signIn("stub", a.stub, "player-7")
+	if v4 := b4.viewer(); v4 == nil || v4.Staff || len(v4.Roles) != 0 {
+		t.Fatalf("player: %+v", v4)
+	}
+	es, _ := a.store.AuditLog(context.Background(), 50, 0)
+	actions := map[string]int{}
+	for _, e := range es {
+		actions[e.Action]++
+	}
+	if actions["signin"] != 4 || actions["account.create"] != 3 || actions["role.grant"] != 1 {
+		t.Fatalf("audit actions %v", actions)
+	}
+}
+
+func TestSignInRefusals(t *testing.T) {
+	a := newApp(t, nil)
+	tests := []struct {
+		name string
+		run  func(b *browser) (*http.Response, string)
+		code int
+	}{
+		{"unknown provider", func(b *browser) (*http.Response, string) { return b.get("/auth/nope/login") }, http.StatusNotFound},
+		{"callback without a started sign-in", func(b *browser) (*http.Response, string) {
+			return b.get("/auth/stub/callback?code=x&state=y")
+		}, http.StatusBadRequest},
+		{"provider error", func(b *browser) (*http.Response, string) {
+			return b.get("/auth/stub/callback?error=access_denied")
+		}, http.StatusUnauthorized},
+		{"state from another browser", func(b *browser) (*http.Response, string) {
+			// An attacker starts a sign-in and sends the victim the callback URL.
+			attacker := b.a.browser()
+			a.stub.AutoLogin = "player-7"
+			resp, _ := attacker.get("/auth/stub/login")
+			r2, _ := attacker.get(resp.Header.Get("Location"))
+			return b.get(r2.Header.Get("Location"))
+		}, http.StatusBadRequest},
+		{"replayed callback", func(b *browser) (*http.Response, string) {
+			first := b.a.browser()
+			a.stub.AutoLogin = "player-7"
+			resp, _ := first.get("/auth/stub/login")
+			r2, _ := first.get(resp.Header.Get("Location"))
+			cb := r2.Header.Get("Location")
+			u, _ := url.Parse(cb)
+			first.get(cb) // used once, by its own browser
+			// Even with the login cookie in hand, the state is spent.
+			base, _ := url.Parse(b.a.srv.URL + "/auth/")
+			b.jar.SetCookies(base, []*http.Cookie{{Name: loginCookie, Value: u.Query().Get("state"), Path: "/auth/"}})
+			return b.get(cb)
+		}, http.StatusBadRequest},
+		{"bad id token", func(b *browser) (*http.Response, string) {
+			a.stub.Mutate = func(c *oidcstub.Claims) { c.Audience = []string{"someone-else"} }
+			defer func() { a.stub.Mutate = nil }()
+			return b.signIn("stub", a.stub, "player-7")
+		}, http.StatusUnauthorized},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b := a.browser()
+			resp, _ := tt.run(b)
+			if resp.StatusCode != tt.code {
+				t.Fatalf("status %d, want %d", resp.StatusCode, tt.code)
+			}
+			if b.viewer() != nil {
+				t.Fatal("signed in anyway")
+			}
+		})
+	}
+}
+
+func TestOpenRedirectRefused(t *testing.T) {
+	for _, ret := range []string{"//evil.example/x", "https://evil.example", "/\\evil.example", "javascript:alert(1)"} {
+		if got := safeReturn(ret); got != "/" {
+			t.Errorf("safeReturn(%q) = %q, want /", ret, got)
+		}
+	}
+	if got := safeReturn("/p/x?y=1"); got != "/p/x?y=1" {
+		t.Errorf("local path changed: %q", got)
+	}
+	a := newApp(t, nil)
+	b := a.browser()
+	a.stub.AutoLogin = "player-7"
+	resp, _ := b.get("/auth/stub/login?return=" + url.QueryEscape("//evil.example"))
+	r2, _ := b.get(resp.Header.Get("Location"))
+	r3, _ := b.get(r2.Header.Get("Location"))
+	if loc := r3.Header.Get("Location"); loc != "/" {
+		t.Fatalf("redirect after sign-in to %q", loc)
+	}
+}
+
+func TestLinkIdentity(t *testing.T) {
+	a := newApp(t, nil)
+	b := a.browser()
+	b.signIn("stub", a.stub, "player-7")
+	me := b.viewer()
+	a.other.AutoLogin = "o-2"
+	resp, _ := b.follow("/auth/other/login?link=1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("link: %d", resp.StatusCode)
+	}
+	ids, _ := a.store.Identities(context.Background(), me.User.ID)
+	if len(ids) != 2 {
+		t.Fatalf("identities after link: %+v", ids)
+	}
+	// Signing in with the linked identity reaches the same account.
+	b2 := a.browser()
+	b2.signIn("other", a.other, "o-2")
+	if v := b2.viewer(); v == nil || v.User.ID != me.User.ID {
+		t.Fatalf("linked identity signs in as %+v", v)
+	}
+	// An identity that already has an account cannot be linked to another.
+	b3 := a.browser()
+	b3.signIn("other", a.other, "o-1")
+	b4 := a.browser()
+	b4.signIn("stub", a.stub, "staff-1")
+	a.other.AutoLogin = "o-1"
+	resp, _ = b4.follow("/auth/other/login?link=1")
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("link of a taken identity: %d", resp.StatusCode)
+	}
+	// Linking needs a signed-in account.
+	resp, _ = a.browser().get("/auth/other/login?link=1")
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/signin" {
+		t.Fatalf("anonymous link: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+}
+
+func addLocal(t *testing.T, a *app, name, pw string) catalog.User {
+	t.Helper()
+	ctx := context.Background()
+	h, err := auth.HashPassword(pw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := a.store.CreateUserWithIdentity(ctx, catalog.User{DisplayName: name, CreatedAt: time.Now()}, catalog.Identity{Provider: "local", Subject: name, CreatedAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.store.SetLocalPassword(ctx, name, h); err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
+func TestLocalPasswordSignIn(t *testing.T) {
+	a := newApp(t, nil)
+	u := addLocal(t, a, "kaihanga", "a long enough password")
+	tests := []struct {
+		name     string
+		vals     url.Values
+		code     int
+		signedIn bool
+	}{
+		{"wrong password", url.Values{"name": {"kaihanga"}, "password": {"wrong password here"}}, http.StatusUnauthorized, false},
+		{"unknown name", url.Values{"name": {"nobody"}, "password": {"a long enough password"}}, http.StatusUnauthorized, false},
+		{"no csrf", url.Values{"name": {"kaihanga"}, "password": {"a long enough password"}, "csrf": {strings.Repeat("x", 43)}}, http.StatusForbidden, false},
+		{"right", url.Values{"name": {"kaihanga"}, "password": {"a long enough password"}}, http.StatusSeeOther, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b := a.browser()
+			resp, _ := b.post("/signin/local", tt.vals)
+			if resp.StatusCode != tt.code {
+				t.Fatalf("status %d, want %d", resp.StatusCode, tt.code)
+			}
+			v := b.viewer()
+			if (v != nil) != tt.signedIn || (v != nil && v.User.ID != u.ID) {
+				t.Fatalf("viewer %+v, want signed in %v", v, tt.signedIn)
+			}
+		})
+	}
+	// Local passwords off: the form is gone.
+	off := newApp(t, func(c *config.Config) { c.LocalPasswords = false })
+	resp, _ := off.browser().post("/signin/local", url.Values{"name": {"x"}, "password": {"y"}})
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("local sign-in when off: %d", resp.StatusCode)
+	}
+}
+
+func TestSignOut(t *testing.T) {
+	a := newApp(t, nil)
+	b := a.browser()
+	b.signIn("stub", a.stub, "player-7")
+	if resp, _ := b.post("/signout", url.Values{"csrf": {"forged-forged-forged-forged-forged-forged"}}); resp.StatusCode != http.StatusForbidden || b.viewer() == nil {
+		t.Fatalf("sign-out with a forged token: %d", resp.StatusCode)
+	}
+	if resp, _ := b.post("/signout", url.Values{}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("sign-out: %d", resp.StatusCode)
+	}
+	if b.viewer() != nil {
+		t.Fatal("still signed in")
+	}
+}
+
+func TestStaffOnly(t *testing.T) {
+	a := newApp(t, nil)
+	staff, player, anon := a.browser(), a.browser(), a.browser()
+	staff.signIn("stub", a.stub, "staff-1")
+	player.signIn("stub", a.stub, "player-7")
+	tests := []struct {
+		name string
+		b    *browser
+		path string
+		code int
+	}{
+		{"anonymous new project", anon, "/staff/projects/new", http.StatusSeeOther},
+		{"player new project", player, "/staff/projects/new", http.StatusForbidden},
+		{"staff new project", staff, "/staff/projects/new", http.StatusOK},
+		{"player audit", player, "/staff/audit", http.StatusForbidden},
+		{"staff audit", staff, "/staff/audit", http.StatusOK},
+	}
+	for _, tt := range tests {
+		resp, _ := tt.b.get(tt.path)
+		if resp.StatusCode != tt.code {
+			t.Errorf("%s: status %d, want %d", tt.name, resp.StatusCode, tt.code)
+		}
+	}
+	resp, _ := player.post("/staff/projects", url.Values{"id": {"x"}, "name": {"X"}, "kind": {"addon"}, "license": {"MIT"}, "state": {"listed"}})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("player create: %d", resp.StatusCode)
+	}
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	a := newApp(t, nil)
+	resp, _ := a.browser().get("/")
+	for _, h := range []string{"Content-Security-Policy", "X-Content-Type-Options", "Referrer-Policy", "X-Frame-Options"} {
+		if resp.Header.Get(h) == "" {
+			t.Errorf("missing %s", h)
+		}
+	}
+}
+
+// --- Catalogue: projects, uploads, downloads, API ------------------------------
+
+type zipEntry struct{ name, body string }
+
+func addonZip(t *testing.T, entries ...zipEntry) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, e := range entries {
+		w, _ := zw.Create(e.name)
+		w.Write([]byte(e.body))
+	}
+	zw.Close()
+	return buf.Bytes()
+}
+
+func fieldKitZip(t *testing.T, version, channel string) []byte {
+	return addonZip(t,
+		zipEntry{"BezgelorFieldKit/toc.xml", `<Addon Name="BezgelorFieldKit" Version="` + version + `" APIVersion="16" Author="Bezgelor"/>`},
+		zipEntry{"BezgelorFieldKit/dred.json", `{"id":"bezgelor-field-kit","version":"` + version + `","channel":"` + channel + `","license":"AGPL-3.0-only",
+			"dependencies":[{"id":"gemini-lib","version":"2.3.0","type":"optional"}],"bezgelor":">= 1.2.0"}`},
+		zipEntry{"BezgelorFieldKit/FieldKit.lua", "-- test"})
+}
+
+func (b *browser) upload(project string, data []byte, fields map[string]string) (*http.Response, string) {
+	b.t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	if _, ok := fields["csrf"]; !ok {
+		mw.WriteField("csrf", b.csrf())
+	}
+	for k, v := range fields {
+		mw.WriteField(k, v)
+	}
+	if data != nil {
+		fw, _ := mw.CreateFormFile("file", "addon.zip")
+		fw.Write(data)
+	}
+	mw.Close()
+	req, _ := http.NewRequest(http.MethodPost, b.a.srv.URL+"/p/"+project+"/releases", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	return b.do(req)
+}
+
+func createFieldKit(t *testing.T, b *browser, state string) {
+	t.Helper()
+	resp, body := b.post("/staff/projects", url.Values{"id": {"bezgelor-field-kit"}, "name": {"Bezgelor Field Kit"}, "kind": {"addon"},
+		"summary": {"Testing and bug reporting for Bezgelor servers."}, "description": {"First paragraph.\n\nSecond <b>paragraph</b>."},
+		"license": {"AGPL-3.0-only"}, "categories": {"tools, testing"}, "state": {state}, "source_url": {"https://example.org/src"}})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("create project: %d\n%s", resp.StatusCode, body)
+	}
+}
+
+func TestCreateProjectValidation(t *testing.T) {
+	a := newApp(t, nil)
+	b := a.browser()
+	b.signIn("stub", a.stub, "staff-1")
+	good := url.Values{"id": {"ok-id"}, "name": {"OK"}, "kind": {"addon"}, "license": {"MIT"}, "state": {"listed"}}
+	with := func(k, v string) url.Values {
+		vals := url.Values{}
+		for kk, vv := range good {
+			vals[kk] = vv
+		}
+		vals.Set(k, v)
+		return vals
+	}
+	tests := []struct {
+		name string
+		vals url.Values
+		code int
+		want string
+	}{
+		{"bad id", with("id", "Bad Id"), 422, "Id:"},
+		{"module without bezgelor", with("kind", "module"), 422, "Bezgelor feature"},
+		{"no licence", with("license", ""), 422, "Licence"},
+		{"licence expression", with("license", "MIT OR Apache-2.0"), 303, ""},
+		{"javascript link", with("source_url", "javascript:alert(1)"), 422, "Links"},
+		{"bad category", with("categories", "Good, bad one"), 422, "Category"},
+		{"bad state", with("state", "gone"), 422, "State"},
+	}
+	for i, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.code == 303 {
+				tt.vals.Set("id", "ok-"+string(rune('a'+i)))
+			}
+			resp, body := b.post("/staff/projects", tt.vals)
+			if resp.StatusCode != tt.code || !strings.Contains(body, tt.want) {
+				t.Fatalf("status %d, want %d with %q", resp.StatusCode, tt.code, tt.want)
+			}
+		})
+	}
+	b.post("/staff/projects", good)
+	if resp, body := b.post("/staff/projects", good); resp.StatusCode != 422 || !strings.Contains(body, "already exists") {
+		t.Fatalf("duplicate id: %d", resp.StatusCode)
+	}
+}
+
+func TestUploadDownloadAndAPI(t *testing.T) {
+	a := newApp(t, func(c *config.Config) { c.Bezgelor.Enabled = true })
+	staff := a.browser()
+	staff.signIn("stub", a.stub, "staff-1")
+	createFieldKit(t, staff, "listed")
+
+	data := fieldKitZip(t, "1.1.14", "release")
+	resp, body := staff.upload("bezgelor-field-kit", data, map[string]string{"changelog": "Fixed the tracker.", "version": "1.1.14"})
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/p/bezgelor-field-kit/v/1.1.14" {
+		t.Fatalf("upload: %d %s\n%s", resp.StatusCode, resp.Header.Get("Location"), body)
+	}
+	if resp, _ := staff.upload("bezgelor-field-kit", fieldKitZip(t, "1.2.0", "beta"), nil); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("beta upload: %d", resp.StatusCode)
+	}
+	sum := sha256.Sum256(data)
+	wantSum := hex.EncodeToString(sum[:])
+
+	refusals := []struct {
+		name   string
+		data   []byte
+		fields map[string]string
+		code   int
+		want   string
+	}{
+		{"same version again", data, nil, http.StatusConflict, "already exists"},
+		{"not a zip", []byte("plain text"), nil, http.StatusUnprocessableEntity, "not a zip"},
+		{"other project's dred.json", addonZip(t, zipEntry{"Other/toc.xml", `<Addon Name="Other" Version="1.0.0" APIVersion="16"/>`},
+			zipEntry{"Other/dred.json", `{"id":"other","version":"1.0.0"}`}), nil, http.StatusUnprocessableEntity, "dred.json says"},
+		{"channel disagrees", fieldKitZip(t, "1.3.0", "beta"), map[string]string{"channel": "alpha"}, http.StatusUnprocessableEntity, "channel"},
+		{"expected version differs", fieldKitZip(t, "1.4.0", "release"), map[string]string{"version": "1.4.1"}, http.StatusUnprocessableEntity, "toc.xml says"},
+		{"no file", nil, nil, http.StatusUnprocessableEntity, "Choose a zip"},
+		{"too large", bytes.Repeat([]byte("x"), 3<<19), nil, http.StatusRequestEntityTooLarge, "larger than 1 MB"},
+		{"forged csrf", fieldKitZip(t, "1.5.0", "release"), map[string]string{"csrf": strings.Repeat("f", 43)}, http.StatusForbidden, "Form expired"},
+	}
+	for _, tt := range refusals {
+		t.Run("refuse "+tt.name, func(t *testing.T) {
+			resp, body := staff.upload("bezgelor-field-kit", tt.data, tt.fields)
+			if resp.StatusCode != tt.code || !strings.Contains(body, tt.want) {
+				t.Fatalf("status %d, want %d with %q", resp.StatusCode, tt.code, tt.want)
+			}
+		})
+	}
+
+	anon := a.browser()
+	// Pages.
+	pages := []struct {
+		path string
+		want []string
+	}{
+		{"/", []string{"Bezgelor Field Kit", "Recently updated"}},
+		{"/projects?q=field", []string{"1 found", "Bezgelor Field Kit"}},
+		{"/projects?q=nothing-like-this", []string{"No project matches"}},
+		{"/projects?channel=beta&api=16", []string{"1 found"}},
+		{"/p/bezgelor-field-kit", []string{"Download 1.1.14", "1.2.0", "beta", "First paragraph.", "Second &lt;b&gt;paragraph&lt;/b&gt;.", "gemini-lib", "&gt;= 1.2.0"}},
+		{"/p/bezgelor-field-kit/v/1.1.14", []string{"Fixed the tracker.", wantSum, "BezgelorFieldKit-1.1.14.zip"}},
+		{"/u/1", []string{"Kaihanga", "Bezgelor Field Kit"}},
+		{"/signin", []string{"Sign in with Stub", "Sign in with Other", "DRED password"}},
+	}
+	for _, p := range pages {
+		resp, body := anon.get(p.path)
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("%s: status %d", p.path, resp.StatusCode)
+			continue
+		}
+		for _, w := range p.want {
+			if !strings.Contains(body, w) {
+				t.Errorf("%s: missing %q", p.path, w)
+			}
+		}
+	}
+	for _, p := range []string{"/p/nope", "/p/bezgelor-field-kit/v/9.9.9", "/p/bezgelor-field-kit/v/latest", "/u/999", "/nowhere"} {
+		if resp, _ := anon.get(p); resp.StatusCode != http.StatusNotFound {
+			t.Errorf("%s: status %d, want 404", p, resp.StatusCode)
+		}
+	}
+
+	// Download: the right bytes, the checksum header, counted once per GET.
+	for i := 0; i < 2; i++ {
+		resp, body := anon.get("/p/bezgelor-field-kit/v/1.1.14/download")
+		if resp.StatusCode != http.StatusOK || body != string(data) || resp.Header.Get("X-Checksum-Sha256") != wantSum ||
+			!strings.Contains(resp.Header.Get("Content-Disposition"), "BezgelorFieldKit-1.1.14.zip") {
+			t.Fatalf("download: %d %s", resp.StatusCode, resp.Header.Get("X-Checksum-Sha256"))
+		}
+	}
+	req, _ := http.NewRequest(http.MethodGet, a.srv.URL+"/p/bezgelor-field-kit/v/1.1.14/download", nil)
+	req.Header.Set("Range", "bytes=0-9")
+	if resp, body := anon.do(req); resp.StatusCode != http.StatusPartialContent || len(body) != 10 {
+		t.Fatalf("range download: %d, %d bytes", resp.StatusCode, len(body))
+	}
+
+	// API.
+	var list struct {
+		Projects []apiProject `json:"projects"`
+		Total    int          `json:"total"`
+	}
+	apiGet(t, anon, "/api/v1/projects?q=field", http.StatusOK, &list)
+	if list.Total != 1 || list.Projects[0].ID != "bezgelor-field-kit" || list.Projects[0].Downloads != 2 || list.Projects[0].Description != "" {
+		t.Fatalf("api list: %+v", list)
+	}
+	var proj apiProject
+	apiGet(t, anon, "/api/v1/projects/bezgelor-field-kit", http.StatusOK, &proj)
+	if proj.Latest["release"] != "1.1.14" || proj.Latest["beta"] != "1.2.0" || proj.License != "AGPL-3.0-only" || len(proj.Categories) != 2 || proj.Description == "" {
+		t.Fatalf("api project: %+v", proj)
+	}
+	var rels struct {
+		Releases []apiRelease `json:"releases"`
+	}
+	apiGet(t, anon, "/api/v1/projects/bezgelor-field-kit/releases", http.StatusOK, &rels)
+	if len(rels.Releases) != 2 || rels.Releases[0].Version != "1.2.0" {
+		t.Fatalf("api releases: %+v", rels)
+	}
+	var rel apiRelease
+	apiGet(t, anon, "/api/v1/projects/bezgelor-field-kit/releases/1.1.14", http.StatusOK, &rel)
+	if rel.File == nil || rel.File.SHA256 != wantSum || rel.File.Size != int64(len(data)) || rel.Downloads != 2 || rel.Bezgelor != ">= 1.2.0" ||
+		len(rel.Dependencies) != 1 || rel.Dependencies[0].Type != catalog.DepOptional || len(rel.APIVersions) != 1 || rel.APIVersions[0] != 16 {
+		t.Fatalf("api release: %+v", rel)
+	}
+	for _, p := range []string{"/api/v1/projects/nope", "/api/v1/projects/bezgelor-field-kit/releases/0.0.1", "/api/v1/nothing"} {
+		var e map[string]string
+		apiGet(t, anon, p, http.StatusNotFound, &e)
+		if e["error"] == "" {
+			t.Errorf("%s: no error field", p)
+		}
+	}
+
+	// The audit log holds the upload.
+	es, _ := a.store.AuditLog(context.Background(), 50, 0)
+	found := false
+	for _, e := range es {
+		if e.Action == "release.publish" && e.Target == "project:bezgelor-field-kit@1.1.14" && strings.Contains(e.Detail, wantSum) {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("no audit entry for the upload")
+	}
+}
+
+func apiGet(t *testing.T, b *browser, path string, code int, v any) {
+	t.Helper()
+	resp, body := b.get(path)
+	if resp.StatusCode != code {
+		t.Fatalf("%s: status %d, want %d", path, resp.StatusCode, code)
+	}
+	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
+		t.Fatalf("%s: content type %s", path, resp.Header.Get("Content-Type"))
+	}
+	if err := json.Unmarshal([]byte(body), v); err != nil {
+		t.Fatalf("%s: %v\n%s", path, err, body)
+	}
+}
+
+func TestHiddenAndWithdrawn(t *testing.T) {
+	a := newApp(t, nil)
+	staff := a.browser()
+	staff.signIn("stub", a.stub, "staff-1")
+	createFieldKit(t, staff, "draft")
+	if resp, _ := staff.upload("bezgelor-field-kit", fieldKitZip(t, "1.1.14", "release"), nil); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("upload: %d", resp.StatusCode)
+	}
+	// A withdrawn release, as moderation will make them in phase 1b.
+	ctx := context.Background()
+	v, _ := catalog.ParseVersion("1.1.13")
+	a.store.CreateRelease(ctx, catalog.Release{ProjectID: "bezgelor-field-kit", Version: v, Channel: catalog.ChannelRelease, APIVersions: []int{16},
+		FileSHA256: strings.Repeat("0", 64), FileSize: 1, FileName: "x.zip", State: catalog.ReleaseWithdrawn, WithdrawnReason: "broke the tracker",
+		UploadedBy: 1, CreatedAt: time.Now(), PublishedAt: time.Now()})
+
+	anon := a.browser()
+	tests := []struct {
+		b    *browser
+		path string
+		code int
+	}{
+		{anon, "/p/bezgelor-field-kit", http.StatusNotFound},
+		{anon, "/api/v1/projects/bezgelor-field-kit", http.StatusNotFound},
+		{anon, "/p/bezgelor-field-kit/v/1.1.14/download", http.StatusNotFound},
+		{staff, "/p/bezgelor-field-kit", http.StatusOK},
+		{staff, "/p/bezgelor-field-kit/v/1.1.13", http.StatusOK},
+		{staff, "/p/bezgelor-field-kit/v/1.1.13/download", http.StatusGone},
+	}
+	for _, tt := range tests {
+		if resp, _ := tt.b.get(tt.path); resp.StatusCode != tt.code {
+			t.Errorf("%s: status %d, want %d", tt.path, resp.StatusCode, tt.code)
+		}
+	}
+	if _, body := anon.get("/projects?q=field"); !strings.Contains(body, "0 found") {
+		t.Error("a draft shows in public search")
+	}
+	if _, body := staff.get("/p/bezgelor-field-kit/v/1.1.13"); !strings.Contains(body, "broke the tracker") {
+		t.Error("withdrawn reason not shown")
+	}
+}
+
+func TestAPIRateLimit(t *testing.T) {
+	a := newApp(t, func(c *config.Config) { c.RatePerMinute = 1 }) // burst floor of 10
+	b := a.browser()
+	codes := map[int]int{}
+	for i := 0; i < 12; i++ {
+		resp, _ := b.get("/api/v1/projects")
+		codes[resp.StatusCode]++
+	}
+	if codes[http.StatusOK] != 10 || codes[http.StatusTooManyRequests] != 2 {
+		t.Fatalf("status counts %v", codes)
+	}
+	// Pages are not limited.
+	if resp, _ := b.get("/"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("home after API limit: %d", resp.StatusCode)
+	}
+}
+
+func TestClientAddr(t *testing.T) {
+	tests := []struct {
+		trust bool
+		xff   string
+		want  string
+	}{
+		{false, "203.0.113.9", "192.0.2.1"},
+		{true, "203.0.113.9", "203.0.113.9"},
+		{true, "198.51.100.1, 203.0.113.9", "203.0.113.9"}, // the hop the proxy added
+		{true, "not-an-ip", "192.0.2.1"},
+	}
+	for _, tt := range tests {
+		s := &Server{cfg: config.Config{TrustProxy: tt.trust}}
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.RemoteAddr = "192.0.2.1:5555"
+		r.Header.Set("X-Forwarded-For", tt.xff)
+		if got := s.clientAddr(r); got != tt.want {
+			t.Errorf("trust=%v xff=%q: %s, want %s", tt.trust, tt.xff, got, tt.want)
+		}
+	}
+}
