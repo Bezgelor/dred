@@ -1,6 +1,9 @@
 package catalog
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParseVersion(t *testing.T) {
 	tests := []struct {
@@ -74,7 +77,8 @@ func TestValidProjectID(t *testing.T) {
 		{"dot.ted", false},
 		{"sp ace", false},
 		{"double--dash", true},
-		{"x123456789012345678901234567890123456789012345678901234567890123", false}, // 65 chars
+		{strings.Repeat("a", 64), true},
+		{strings.Repeat("a", 65), false},
 	}
 	for _, tt := range tests {
 		if got := ValidProjectID(tt.id); got != tt.want {
