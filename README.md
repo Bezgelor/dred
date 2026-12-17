@@ -76,6 +76,9 @@ secrets in the environment.
 | `trust_proxy` | `DRED_TRUST_PROXY` | `false` | Read the client address from `X-Forwarded-For`, as set by the front proxy |
 | `rate_per_minute` | `DRED_RATE_PER_MINUTE` | `120` | Per-address limit for the API and downloads |
 | `max_upload_mb` | `DRED_MAX_UPLOAD_MB` | `20` | Largest upload |
+| `github.api` | `DRED_GITHUB_API` | `https://api.github.com` | Where linked GitHub repositories are read |
+| `github.token` | `DRED_GITHUB_TOKEN` | none | Optional read-only token, for GitHub's higher rate limit |
+| `announce.discord_webhook` | `DRED_DISCORD_WEBHOOK` | none | A Discord channel webhook; each release of a public project is announced there |
 
 A provider looks like this:
 
@@ -120,6 +123,25 @@ once, and a code is never accepted twice.
 Sign-ins, 2-step codes, refused sign-ins, account creation, role changes, project creation and releases are all written to the
 audit log (`/staff/audit`).
 
+### Linked GitHub projects
+
+A project can be linked to a public GitHub repository (spec 7.1, the linked mode): source, issues and CI stay on
+GitHub. Staff link it and import releases from the project's **Import from GitHub** page. Each import picks a
+release's zip, which goes through the same checks as an upload. The tag must match the version in `toc.xml`
+(`v1.2.3` is 1.2.3), the release notes become the changelog, and a pre-release goes on the beta channel. The
+project page links the repository and its issues.
+
+For automatic imports, set up a webhook on the same page and add it to the repository: the payload URL, the
+secret, content type `application/json`, the Releases event. A release published on GitHub with one zip is then
+imported at once, as the staff member who set the webhook up (who must still be staff with 2-step verification
+on). GitHub shows DRED's answer under the webhook's recent deliveries.
+
+### Native client mods
+
+A native client mod is listed for discovery only, until DRED builds them (spec 1.4.1). The listing links to the
+author's page and carries a "Not built or checked by DRED" warning. Nothing is hosted, and browse and the API
+leave it out unless asked for (`discovery=1`, or the native kind).
+
 ## Read API
 
 The read API is JSON, needs no key, is limited per address and is cached for 60 seconds. It shows only listed and
@@ -148,6 +170,7 @@ internal/pgstore    PostgreSQL: opening, driver details, migrations
 internal/storetest  the behaviour table every Store must pass
 internal/auth       OIDC, GitHub, passwords, PKCE
 internal/totp       2-step codes (RFC 6238) and recovery codes
+internal/github     reads a linked repository's releases
 internal/web        pages, sign-in, staff forms, API (templates and CSS embedded)
 internal/addonzip   reads toc.xml and dred.json from an addon zip
 internal/blob       content-addressed file store
