@@ -668,7 +668,7 @@ func TestUploadDownloadAndAPI(t *testing.T) {
 		path string
 		want []string
 	}{
-		{"/", []string{"Bezgelor Field Kit", "Recently updated", "by Bezgelor", "Addons for WildStar</h1>", "1 project."}},
+		{"/", []string{"Bezgelor Field Kit", "Recently updated", "by Bezgelor", "Wildstar Addons &amp; Mods</h1>", "1 project."}},
 		{"/projects?q=field", []string{"1 found", "Bezgelor Field Kit"}},
 		{"/projects?q=nothing-like-this", []string{"No project matches"}},
 		{"/projects?channel=beta&api=16", []string{"1 found"}},
