@@ -1,6 +1,10 @@
 {{define "content"}}
 <h1>{{.D.U.DisplayName}}</h1>
 <p class="by">Member since {{date .D.U.CreatedAt}}</p>
+{{if .D.U.Banned}}<p class="banner bad" id="banned">Banned. Only admins can see this page.</p>{{end}}
+{{if and .Viewer .Viewer.Admin}}<form method="post" action="/staff/users/{{.D.U.ID}}/ban" class="card" id="ban-form"><input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label for="reason">Reason <small>kept in the audit log</small></label><input id="reason" name="reason" maxlength="500" required>
+  <p style="margin-top:8px">{{if .D.U.Banned}}<button class="btn ghost" name="action" value="unban" type="submit">Lift the ban</button>{{else}}<button class="btn ghost" name="action" value="ban" type="submit">Ban</button>{{end}}</p></form>{{end}}
 <h2>Projects</h2>
 {{if .D.Projects}}<div class="rows">{{range .D.Projects}}{{template "row" .}}{{end}}</div>{{else}}<p class="empty">No public projects.</p>{{end}}
 {{end}}

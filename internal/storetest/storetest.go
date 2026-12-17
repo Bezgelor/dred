@@ -37,6 +37,7 @@ func Run(t *testing.T, open func(t *testing.T) catalog.Store) {
 		{"ProjectTokens", testProjectTokens},
 		{"Reports", testReports},
 		{"UpdateProject", testUpdateProject},
+		{"BansAndOwners", testBansAndOwners},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, open(t)) })
@@ -748,5 +749,53 @@ func testUpdateProject(t *testing.T, s catalog.Store) {
 	}
 	if got, _ := s.Project(ctx, "gemini-lib"); len(got.Categories) != 0 {
 		t.Errorf("categories not cleared: %v", got.Categories)
+	}
+}
+
+func testBansAndOwners(t *testing.T, s catalog.Store) {
+	owner := seedCatalogue(t, s)
+	now := time.Unix(1_800_400_000, 0)
+	other, err := s.CreateUserWithIdentity(ctx, catalog.User{DisplayName: "Other", CreatedAt: now}, catalog.Identity{Provider: "local", Subject: "other", CreatedAt: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetBanned(ctx, other.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if u, _ := s.User(ctx, other.ID); !u.Banned {
+		t.Error("not banned")
+	}
+	if err := s.SetBanned(ctx, other.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if u, _ := s.User(ctx, other.ID); u.Banned {
+		t.Error("still banned")
+	}
+	if err := s.SetBanned(ctx, 9999, true); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("banning no one: %v", err)
+	}
+	if err := s.AddProjectOwner(ctx, "gemini-lib", other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddProjectOwner(ctx, "gemini-lib", other.ID); err != nil {
+		t.Errorf("adding an owner twice: %v", err)
+	}
+	if p, _ := s.Project(ctx, "gemini-lib"); len(p.Owners) != 2 {
+		t.Fatalf("owners: %+v", p.Owners)
+	}
+	if err := s.AddProjectOwner(ctx, "nope", other.ID); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("owner of a missing project: %v", err)
+	}
+	if err := s.AddProjectOwner(ctx, "gemini-lib", 9999); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("a missing owner: %v", err)
+	}
+	if err := s.RemoveProjectOwner(ctx, "gemini-lib", owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RemoveProjectOwner(ctx, "gemini-lib", other.ID); !errors.Is(err, catalog.ErrConflict) {
+		t.Errorf("removing the last owner: %v", err)
+	}
+	if err := s.RemoveProjectOwner(ctx, "bezgelor-field-kit", other.ID); !errors.Is(err, catalog.ErrConflict) {
+		t.Errorf("removing from a project with one owner: %v", err)
 	}
 }

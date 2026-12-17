@@ -2387,3 +2387,112 @@ func TestNoticesToAuthors(t *testing.T) {
 		t.Errorf("mail to an unverified address: %+v", got)
 	}
 }
+
+// --- What only an admin may do ------------------------------------------------------
+
+func TestAdminBansAndOwners(t *testing.T) {
+	ctx := context.Background()
+	a := newApp(t, func(c *config.Config) { c.OpenUploads = true })
+	admin, mod, player, other, anon := a.browser(), a.browser(), a.browser(), a.browser(), a.browser()
+	admin.signInStaff()
+	adminUser := admin.viewer().User
+	player.signIn("stub", a.stub, "player-7")
+	player.enrol("player-7")
+	playerUser := player.viewer().User
+	other.signIn("other", a.other, "o-2")
+	other.enrol("o-2")
+	otherUser := other.viewer().User
+	// A moderator who is not an admin.
+	mod.signIn("other", a.other, "o-1")
+	mod.enrol("o-1")
+	modUser := mod.viewer().User
+	if err := a.store.GrantRole(ctx, modUser.ID, catalog.RoleModerate, adminUser.ID); err != nil {
+		t.Fatal(err)
+	}
+	createFieldKit(t, player, "listed")
+	id := func(u catalog.User) string { return strconv.FormatInt(u.ID, 10) }
+
+	ban := func(b *browser, user catalog.User, action, reason string) *http.Response {
+		resp, _ := b.post("/staff/users/"+id(user)+"/ban", url.Values{"action": {action}, "reason": {reason}})
+		return resp
+	}
+	if resp := ban(mod, otherUser, "ban", "spam"); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("a moderator banning: %d", resp.StatusCode)
+	}
+	if resp := ban(player, otherUser, "ban", "spam"); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("a player banning: %d", resp.StatusCode)
+	}
+	if resp := ban(admin, otherUser, "ban", ""); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("banning without a reason: %d", resp.StatusCode)
+	}
+	if resp := ban(admin, adminUser, "ban", "oops"); resp.StatusCode != http.StatusConflict {
+		t.Errorf("an admin banning themselves: %d", resp.StatusCode)
+	}
+	if resp := ban(admin, modUser, "ban", "x"); resp.StatusCode != http.StatusSeeOther {
+		t.Errorf("banning a moderator: %d", resp.StatusCode) // a moderator is not an admin
+	}
+	if err := a.store.SetBanned(ctx, modUser.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if resp := ban(admin, otherUser, "ban", "spam"); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("ban: %d", resp.StatusCode)
+	}
+	if resp, _ := other.get("/projects/new"); resp.StatusCode != http.StatusSeeOther {
+		t.Errorf("a banned account is still signed in: %d", resp.StatusCode)
+	}
+	if resp, _ := anon.get("/u/" + id(otherUser)); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("a banned author's page is public: %d", resp.StatusCode)
+	}
+	if resp, body := admin.get("/u/" + id(otherUser)); resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="banned"`) {
+		t.Errorf("the admin cannot see the banned account: %d", resp.StatusCode)
+	}
+	if resp := ban(admin, otherUser, "unban", "mistake"); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("unban: %d", resp.StatusCode)
+	}
+	if u, _ := a.store.User(ctx, otherUser.ID); u.Banned {
+		t.Error("still banned")
+	}
+
+	// Owners.
+	owners := func(b *browser, action string, user catalog.User) *http.Response {
+		resp, _ := b.post("/p/bezgelor-field-kit/owners", url.Values{"action": {action}, "user": {id(user)}, "reason": {"handover"}})
+		return resp
+	}
+	if resp := owners(player, "add", otherUser); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("an owner adding an owner: %d", resp.StatusCode)
+	}
+	if resp := owners(mod, "add", otherUser); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("a moderator adding an owner: %d", resp.StatusCode)
+	}
+	if resp, _ := other.get("/p/bezgelor-field-kit/edit"); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("a stranger editing: %d", resp.StatusCode)
+	}
+	if resp := owners(admin, "add", otherUser); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("add owner: %d", resp.StatusCode)
+	}
+	if resp, _ := other.get("/p/bezgelor-field-kit/edit"); resp.StatusCode != http.StatusOK {
+		t.Errorf("the new owner cannot edit: %d", resp.StatusCode)
+	}
+	if resp := owners(admin, "remove", playerUser); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("remove owner: %d", resp.StatusCode)
+	}
+	if resp, _ := player.get("/p/bezgelor-field-kit/edit"); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("a removed owner can still edit: %d", resp.StatusCode)
+	}
+	if resp := owners(admin, "remove", otherUser); resp.StatusCode != http.StatusConflict {
+		t.Errorf("removing the last owner: %d", resp.StatusCode)
+	}
+	if resp, _ := admin.post("/p/bezgelor-field-kit/owners", url.Values{"action": {"add"}, "user": {"99999"}, "reason": {"x"}}); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("adding no one: %d", resp.StatusCode)
+	}
+	log, _ := a.store.AuditLog(ctx, 100, 0)
+	seen := map[string]bool{}
+	for _, e := range log {
+		seen[e.Action] = true
+	}
+	for _, want := range []string{"user.ban", "user.unban", "project.owner.add", "project.owner.remove"} {
+		if !seen[want] {
+			t.Errorf("audit log lacks %s", want)
+		}
+	}
+}

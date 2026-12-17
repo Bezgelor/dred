@@ -298,7 +298,7 @@ func (s *Server) author(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, err := s.store.User(r.Context(), uid)
-	if errors.Is(err, catalog.ErrNotFound) || (err == nil && u.Banned) {
+	if v := viewerFrom(r); errors.Is(err, catalog.ErrNotFound) || (err == nil && u.Banned && (v == nil || !v.Admin)) {
 		s.notFound(w, r)
 		return
 	}

@@ -442,6 +442,9 @@ type Store interface {
 	SetLocalPassword(ctx context.Context, subject, hash string) error
 	LocalPassword(ctx context.Context, subject string) (string, error)
 
+	// SetBanned bans an account or lifts the ban. ErrNotFound: no such account.
+	SetBanned(ctx context.Context, userID int64, banned bool) error
+
 	// Roles.
 	GrantRole(ctx context.Context, userID int64, r Role, by int64) error
 	RevokeRole(ctx context.Context, userID int64, r Role) error
@@ -523,6 +526,11 @@ type Store interface {
 	ResolveReport(ctx context.Context, id, by int64, resolution string, at time.Time) error
 	// SetProjectState changes a project's visibility. ErrNotFound: no such project.
 	SetProjectState(ctx context.Context, id string, state ProjectState) error
+
+	// AddProjectOwner makes an account an owner (a no-op if it is). ErrNotFound: no such project or account.
+	AddProjectOwner(ctx context.Context, projectID string, userID int64) error
+	// RemoveProjectOwner removes an owner and refuses to remove the last: ErrConflict.
+	RemoveProjectOwner(ctx context.Context, projectID string, userID int64) error
 
 	// Upload tokens.
 	CreateProjectToken(ctx context.Context, t ProjectToken, hash string) (ProjectToken, error)

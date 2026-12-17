@@ -565,6 +565,41 @@ func (s *Store) UpdateProject(ctx context.Context, p catalog.Project) error {
 	return tx.Commit()
 }
 
+func (s *Store) SetBanned(ctx context.Context, userID int64, banned bool) error {
+	return oneRow(s.db.ExecContext(ctx, `UPDATE users SET banned = ? WHERE id = ?`, b2i(banned), userID))
+}
+
+func (s *Store) AddProjectOwner(ctx context.Context, projectID string, userID int64) error {
+	var n int
+	if err := s.db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM projects WHERE id = ?) + (SELECT COUNT(*) FROM users WHERE id = ?)`, projectID, userID).Scan(&n); err != nil {
+		return err
+	}
+	if n != 2 {
+		return catalog.ErrNotFound
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO project_owners (project_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING`, projectID, userID)
+	return err
+}
+
+func (s *Store) RemoveProjectOwner(ctx context.Context, projectID string, userID int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM project_owners WHERE project_id = ?`, projectID).Scan(&n); err != nil {
+		return err
+	}
+	if n <= 1 {
+		return catalog.ErrConflict
+	}
+	if err := oneRow(tx.ExecContext(ctx, `DELETE FROM project_owners WHERE project_id = ? AND user_id = ?`, projectID, userID)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (s *Store) ProjectAvailable(ctx context.Context, id, name string) (idFree, nameFree bool, err error) {
 	var n int
 	idFree, nameFree = true, true

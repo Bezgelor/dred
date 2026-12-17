@@ -48,6 +48,11 @@
   <form method="post" action="/p/{{$p.ID}}/state" class="card" id="project-state"><input type="hidden" name="csrf" value="{{.CSRF}}">
     <label for="reason">Reason <small>kept in the audit log</small></label><input id="reason" name="reason" maxlength="500" required>
     <p style="margin-top:8px">{{if eq $p.State "hidden"}}<button class="btn ghost" name="state" value="listed" type="submit">List again</button>{{else}}<button class="btn ghost" name="state" value="hidden" type="submit">Hide</button>{{end}}</p></form>{{end}}
+  {{if and .Viewer .Viewer.Admin}}<h3>Owners</h3>
+  <form method="post" action="/p/{{$p.ID}}/owners" class="card" id="owners-form"><input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label for="owner-user">Account number</label><input id="owner-user" name="user" inputmode="numeric" pattern="[0-9]+" required>
+    <label for="owner-reason">Reason <small>kept in the audit log</small></label><input id="owner-reason" name="reason" maxlength="500" required>
+    <p style="margin-top:8px"><button class="btn ghost" name="action" value="add" type="submit">Add owner</button> <button class="btn ghost" name="action" value="remove" type="submit">Remove owner</button></p></form>{{end}}
   <p class="by"><a href="/p/{{$p.ID}}/report">Report a problem</a> · <a href="/p/{{$p.ID}}/claim">Copyright claim</a></p>
   <h3>API</h3><div class="card"><a class="mono" href="/api/v1/projects/{{$p.ID}}">/api/v1/projects/{{$p.ID}}</a></div>
 </aside>

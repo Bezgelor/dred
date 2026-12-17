@@ -149,6 +149,14 @@ the id and kind never change. An account that is not staff may create ten projec
 them, but only a moderator hides one or lists it again. A new project is public before anyone has looked at it,
 so the cap and the report form are what stand between a spammer and the catalogue.
 
+### Admin actions
+
+An admin (`dred.admin`) can ban an account from its author page (`/u/<number>`), with a reason for the audit log.
+A banned account is signed out everywhere, cannot sign in, and its tokens and webhooks stop publishing; its page
+is visible to admins only, who can lift the ban. An admin cannot ban themselves or another admin. From a project's
+page an admin adds or removes owners by account number (a project keeps at least one). Deleting a release for
+law or malware is not built; withdrawing one is.
+
 ### Reports, claims and hiding
 
 Every project and release page has **Report a problem** (harmful, stolen work, broken, abuse, other), and the

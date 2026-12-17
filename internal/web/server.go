@@ -181,6 +181,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /p/{id}/tokens", s.publisher(s.tokensPage))
 	mux.HandleFunc("POST /p/{id}/tokens", s.publisher(s.tokensPost))
 	mux.HandleFunc("POST /p/{id}/v/{version}/withdraw", s.staff(s.withdrawRelease))
+	mux.HandleFunc("POST /staff/users/{id}/ban", s.admin(s.banUser))
+	mux.HandleFunc("POST /p/{id}/owners", s.admin(s.changeOwners))
 	mux.HandleFunc("GET /staff/queue", s.staff(s.queue))
 	mux.HandleFunc("POST /staff/queue/{id}", s.staff(s.decide))
 	mux.HandleFunc("GET /terms", s.termsPage)
