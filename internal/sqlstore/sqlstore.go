@@ -928,6 +928,53 @@ func (s *Store) TermsAccepted(ctx context.Context, userID int64) (string, error)
 	return v, notFound(err)
 }
 
+func (s *Store) CreateProjectToken(ctx context.Context, t catalog.ProjectToken, hash string) (catalog.ProjectToken, error) {
+	err := s.db.QueryRowContext(ctx, `INSERT INTO project_tokens (project_id, name, token_hash, created_by, created_at) VALUES (?, ?, ?, ?, ?) RETURNING id`,
+		t.ProjectID, t.Name, hash, t.CreatedBy, unix(t.CreatedAt)).Scan(&t.ID)
+	return t, err
+}
+
+func (s *Store) ProjectTokens(ctx context.Context, projectID string) ([]catalog.ProjectToken, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, project_id, name, created_by, created_at, last_used_at, revoked_at FROM project_tokens WHERE project_id = ? ORDER BY id DESC`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.ProjectToken
+	for rows.Next() {
+		t, err := scanToken(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func scanToken(sc interface{ Scan(...any) error }) (catalog.ProjectToken, error) {
+	var t catalog.ProjectToken
+	var c, l, r int64
+	err := sc.Scan(&t.ID, &t.ProjectID, &t.Name, &t.CreatedBy, &c, &l, &r)
+	t.CreatedAt, t.LastUsedAt, t.RevokedAt = fromUnix(c), fromUnix(l), fromUnix(r)
+	return t, err
+}
+
+func (s *Store) RevokeProjectToken(ctx context.Context, projectID string, id int64, at time.Time) error {
+	return oneRow(s.db.ExecContext(ctx, `UPDATE project_tokens SET revoked_at = ? WHERE id = ? AND project_id = ? AND revoked_at = 0`, unix(at), id, projectID))
+}
+
+func (s *Store) ProjectTokenByHash(ctx context.Context, hash string, at time.Time) (catalog.ProjectToken, error) {
+	t, err := scanToken(s.db.QueryRowContext(ctx, `SELECT id, project_id, name, created_by, created_at, last_used_at, revoked_at FROM project_tokens WHERE token_hash = ? AND revoked_at = 0`, hash))
+	if err != nil {
+		return catalog.ProjectToken{}, notFound(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE project_tokens SET last_used_at = ? WHERE id = ?`, unix(at), t.ID); err != nil {
+		return catalog.ProjectToken{}, err
+	}
+	t.LastUsedAt = at
+	return t, nil
+}
+
 func (s *Store) Dependents(ctx context.Context, projectID string) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT r.project_id FROM release_dependencies d JOIN releases r ON r.id = d.release_id
 		JOIN projects p ON p.id = r.project_id

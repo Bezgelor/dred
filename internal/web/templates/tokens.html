@@ -1,0 +1,24 @@
+{{define "content"}}<div class="narrow">
+<p class="by"><a href="/p/{{.D.P.ID}}">{{.D.P.Name}}</a></p>
+<h1>Upload tokens</h1>
+<p class="by" style="margin-top:4px">A token lets a script or CI job upload releases of this project and nothing else. It publishes as you, through the same checks and review as an upload by hand. DRED keeps only a hash: a token is shown once, when it is made.</p>
+{{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
+{{with .D.New}}<div class="banner ok" style="margin-top:14px" id="new-token"><p>Copy this token now; it is not shown again.</p><p class="mono" id="token-value" style="word-break:break-all">{{.}}</p></div>{{end}}
+<h2>Make a token</h2>
+<form method="post" action="/p/{{.D.P.ID}}/tokens" class="rivet card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="create">
+  <label for="name">Name <small>so you can tell them apart</small></label>
+  <div class="withchk"><input id="name" name="name" maxlength="40" placeholder="CI" required><button class="btn" type="submit">Make token</button></div>
+</form>
+<h2>Tokens</h2>
+{{if .D.Tokens}}<table id="tokens"><tr><th>Name</th><th>Made</th><th>Last used</th><th></th></tr>
+{{range .D.Tokens}}<tr><td>{{.Name}}</td><td>{{date .CreatedAt}}</td><td>{{if .LastUsedAt.IsZero}}never{{else}}{{date .LastUsedAt}}{{end}}</td>
+<td>{{if .Active}}<form method="post" action="/p/{{$.D.P.ID}}/tokens" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="revoke"><input type="hidden" name="id" value="{{.ID}}"><button class="btn ghost" type="submit">Revoke</button></form>{{else}}<span class="chip t-bad">revoked</span>{{end}}</td></tr>{{end}}</table>
+{{else}}<p class="empty">No tokens yet.</p>{{end}}
+<h2>Uploading</h2>
+<p>Send the zip with the token as a bearer token. The version is read from <span class="mono">toc.xml</span>; <span class="mono">version</span>, <span class="mono">channel</span> and <span class="mono">changelog</span> are optional.</p>
+<pre class="mono card" style="overflow:auto">curl -H "Authorization: Bearer $DRED_TOKEN" \
+     -F file=@MyAddon-1.2.0.zip -F channel=release -F changelog="Fixed the tracker." \
+     {{.D.URL}}</pre>
+<p class="by">The reply is JSON: <span class="mono">state</span> says published, or held for a moderator with the reason. Your first upload needs the <a href="/terms">upload terms</a> accepted on the upload page.</p>
+</div>{{end}}

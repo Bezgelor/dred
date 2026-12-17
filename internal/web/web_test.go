@@ -1719,3 +1719,148 @@ func TestUploadsClosedByDefault(t *testing.T) {
 		t.Errorf("closed uploads: nav and footer should say so")
 	}
 }
+
+// --- Upload tokens and the upload API (spec 3.3) --------------------------------
+
+func TestUploadTokensAndAPI(t *testing.T) {
+	ctx := context.Background()
+	a := newApp(t, func(c *config.Config) { c.OpenUploads = true })
+	player, other := a.browser(), a.browser()
+	player.signIn("stub", a.stub, "player-7")
+	player.enrol("player-7")
+	createFieldKit(t, player, "listed")
+	if resp, _ := player.post("/projects", url.Values{"id": {"second"}, "name": {"Second"}, "kind": {"addon"}, "license": {"MIT"}, "state": {"listed"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("second project: %d", resp.StatusCode)
+	}
+	other.signIn("other", a.other, "o-2")
+	other.enrol("o-2")
+	if resp, _ := other.get("/p/bezgelor-field-kit/tokens"); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("tokens page of another's project: %d", resp.StatusCode)
+	}
+	if resp, _ := other.post("/p/bezgelor-field-kit/tokens", url.Values{"action": {"create"}, "name": {"x"}}); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("making a token on another's project: %d", resp.StatusCode)
+	}
+
+	makeToken := func(project, name string) string {
+		t.Helper()
+		resp, body := player.post("/p/"+project+"/tokens", url.Values{"action": {"create"}, "name": {name}})
+		m := regexp.MustCompile(`id="token-value"[^>]*>(dred_[A-Za-z0-9_-]{43})<`).FindStringSubmatch(body)
+		if resp.StatusCode != http.StatusCreated || m == nil {
+			t.Fatalf("make token: %d\n%s", resp.StatusCode, body)
+		}
+		return m[1]
+	}
+	if resp, _ := player.post("/p/bezgelor-field-kit/tokens", url.Values{"action": {"create"}, "name": {""}}); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("token without a name: %d", resp.StatusCode)
+	}
+	tok := makeToken("bezgelor-field-kit", "CI")
+	tok2 := makeToken("second", "elsewhere")
+	if _, body := player.get("/p/bezgelor-field-kit/tokens"); strings.Contains(body, tok) || !strings.Contains(body, "CI") || !strings.Contains(body, "never") {
+		t.Errorf("tokens page shows the token again, or lacks the row:\n%s", body)
+	}
+
+	call := func(token, project, contentType string, body []byte, query string) (*http.Response, map[string]any) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodPost, a.srv.URL+"/api/v1/projects/"+project+"/releases"+query, bytes.NewReader(body))
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		json.NewDecoder(resp.Body).Decode(&out)
+		return resp, out
+	}
+	multipartZip := func(data []byte, fields map[string]string) ([]byte, string) {
+		var buf bytes.Buffer
+		mw := multipart.NewWriter(&buf)
+		for k, v := range fields {
+			mw.WriteField(k, v)
+		}
+		fw, _ := mw.CreateFormFile("file", "addon.zip")
+		fw.Write(data)
+		mw.Close()
+		return buf.Bytes(), mw.FormDataContentType()
+	}
+	body, ct := multipartZip(fieldKitZip(t, "1.1.14", "release"), map[string]string{"changelog": "From CI."})
+
+	if resp, _ := call("", "bezgelor-field-kit", ct, body, ""); resp.StatusCode != http.StatusUnauthorized || resp.Header.Get("WWW-Authenticate") == "" {
+		t.Errorf("no token: %d", resp.StatusCode)
+	}
+	if resp, _ := call("dred_nonsense", "bezgelor-field-kit", ct, body, ""); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("bad token: %d", resp.StatusCode)
+	}
+	if resp, out := call(tok2, "bezgelor-field-kit", ct, body, ""); resp.StatusCode != http.StatusForbidden || !strings.Contains(out["error"].(string), "another project") {
+		t.Errorf("token of another project: %d %v", resp.StatusCode, out)
+	}
+	// The terms must have been accepted, on the web, before a token publishes for a non-staff author.
+	if resp, out := call(tok, "bezgelor-field-kit", ct, body, ""); resp.StatusCode != http.StatusForbidden || !strings.Contains(out["error"].(string), "upload terms") {
+		t.Errorf("before the terms: %d %v", resp.StatusCode, out)
+	}
+	if resp, _ := player.post("/account/terms", url.Values{"terms": {"on"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("terms: %d", resp.StatusCode)
+	}
+	resp, out := call(tok, "bezgelor-field-kit", ct, body, "")
+	if resp.StatusCode != http.StatusCreated || out["version"] != "1.1.14" || out["state"] != "held" || !strings.Contains(out["hold_reason"].(string), "first release") ||
+		out["url"] != a.cfg.BaseURL+"/p/bezgelor-field-kit/v/1.1.14" {
+		t.Fatalf("multipart upload: %d %v", resp.StatusCode, out)
+	}
+	v114, _ := catalog.ParseVersion("1.1.14")
+	rel, err := a.store.Release(ctx, "bezgelor-field-kit", v114)
+	if err != nil || rel.Changelog != "From CI." || !strings.HasPrefix(rel.UploadAddr, "token CI ") {
+		t.Fatalf("stored release: %+v %v", rel, err)
+	}
+	if resp, out := call(tok, "bezgelor-field-kit", ct, body, ""); resp.StatusCode != http.StatusConflict {
+		t.Errorf("same version again: %d %v", resp.StatusCode, out)
+	}
+	// A raw zip body, with the rest in the query.
+	resp, out = call(tok, "bezgelor-field-kit", "application/zip", fieldKitZip(t, "1.2.0", "beta"), "?channel=beta&version=1.2.0")
+	if resp.StatusCode != http.StatusCreated || out["version"] != "1.2.0" {
+		t.Fatalf("raw upload: %d %v", resp.StatusCode, out)
+	}
+	if resp, out := call(tok, "bezgelor-field-kit", "application/zip", fieldKitZip(t, "1.3.0", "release"), "?version=9.9.9"); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(out["error"].(string), "toc.xml says") {
+		t.Errorf("wrong expected version: %d %v", resp.StatusCode, out)
+	}
+	if resp, out := call(tok, "bezgelor-field-kit", "application/zip", []byte("not a zip"), ""); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("not a zip: %d %v", resp.StatusCode, out)
+	}
+	if list, _ := a.store.ProjectTokens(ctx, "bezgelor-field-kit"); len(list) != 1 || list[0].LastUsedAt.IsZero() {
+		t.Errorf("last use not stamped: %+v", list)
+	}
+
+	// Revoking stops it.
+	list, _ := a.store.ProjectTokens(ctx, "bezgelor-field-kit")
+	if resp, _ := other.post("/p/bezgelor-field-kit/tokens", url.Values{"action": {"revoke"}, "id": {strconv.FormatInt(list[0].ID, 10)}}); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("revoking another's token: %d", resp.StatusCode)
+	}
+	if resp, _ := player.post("/p/bezgelor-field-kit/tokens", url.Values{"action": {"revoke"}, "id": {strconv.FormatInt(list[0].ID, 10)}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("revoke: %d", resp.StatusCode)
+	}
+	if resp, _ := call(tok, "bezgelor-field-kit", "application/zip", fieldKitZip(t, "1.4.0", "release"), ""); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("revoked token: %d", resp.StatusCode)
+	}
+	if _, page := player.get("/p/bezgelor-field-kit/tokens"); !strings.Contains(page, "revoked") {
+		t.Errorf("revoked token not shown as revoked")
+	}
+	// A limit of working tokens per project.
+	for i := 0; i < maxTokens; i++ {
+		if resp, _ := player.post("/p/second/tokens", url.Values{"action": {"create"}, "name": {"t" + strconv.Itoa(i)}}); i < maxTokens-1 && resp.StatusCode != http.StatusCreated {
+			t.Fatalf("token %d: %d", i, resp.StatusCode)
+		}
+	}
+	if resp, _ := player.post("/p/second/tokens", url.Values{"action": {"create"}, "name": {"one too many"}}); resp.StatusCode != http.StatusConflict {
+		t.Errorf("over the limit: %d", resp.StatusCode)
+	}
+	log, _ := a.store.AuditLog(ctx, 100, 0)
+	for _, e := range log {
+		if strings.Contains(e.Detail, "dred_") || strings.Contains(e.Target, "dred_") {
+			t.Errorf("a token reached the audit log: %+v", e)
+		}
+	}
+}

@@ -312,8 +312,9 @@ to its own; staff publish at once. A release is held for the queue when it is a 
 fewer than three approved releases, or (for an established author) from a new address. The queue (`/staff/queue`)
 approves or rejects, a rejection needing a reason the author sees; a release rejected before it was published is
 never public. Moderators can withdraw a published release with a public reason. Authors accept the upload terms
-(`/terms`) once before their first release. Still to come: the scanner and the review flags, tokens and the upload
-API, reports and takedowns, signed records, and mail to authors.
+(`/terms`) once before their first release. Project-scoped upload tokens (shown once, kept as a hash, revocable, ten
+working per project) publish through `POST /api/v1/projects/:id/releases` with the same checks and hold rule, as the account that made
+them. Still to come: the scanner and the review flags, reports and takedowns, signed records, and mail to authors.
 
 ### 3.5 Signing
 

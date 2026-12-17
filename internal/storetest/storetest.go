@@ -32,6 +32,7 @@ func Run(t *testing.T, open func(t *testing.T) catalog.Store) {
 		{"LinkedRepos", testLinkedRepos},
 		{"DiscoveryListings", testDiscoveryListings},
 		{"Moderation", testModeration},
+		{"ProjectTokens", testProjectTokens},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, open(t)) })
@@ -628,5 +629,44 @@ func testModeration(t *testing.T, s catalog.Store) {
 	}
 	if err := s.AcceptTerms(ctx, 9999, "x", now); !errors.Is(err, catalog.ErrNotFound) {
 		t.Errorf("terms for no one: %v", err)
+	}
+}
+
+func testProjectTokens(t *testing.T, s catalog.Store) {
+	owner := seedCatalogue(t, s)
+	now := time.Unix(1_800_200_000, 0)
+	a, err := s.CreateProjectToken(ctx, catalog.ProjectToken{ProjectID: "gemini-lib", Name: "CI", CreatedBy: owner.ID, CreatedAt: now}, "hash-a")
+	if err != nil || a.ID == 0 {
+		t.Fatalf("create: %+v %v", a, err)
+	}
+	b, _ := s.CreateProjectToken(ctx, catalog.ProjectToken{ProjectID: "gemini-lib", Name: "laptop", CreatedBy: owner.ID, CreatedAt: now.Add(time.Hour)}, "hash-b")
+	if _, err := s.CreateProjectToken(ctx, catalog.ProjectToken{ProjectID: "gemini-lib", Name: "dup", CreatedBy: owner.ID, CreatedAt: now}, "hash-a"); err == nil {
+		t.Error("two tokens with one hash")
+	}
+	got, err := s.ProjectTokenByHash(ctx, "hash-a", now.Add(2*time.Hour))
+	if err != nil || got.ID != a.ID || got.ProjectID != "gemini-lib" || got.CreatedBy != owner.ID {
+		t.Fatalf("by hash: %+v %v", got, err)
+	}
+	if _, err := s.ProjectTokenByHash(ctx, "nope", now); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("unknown hash: %v", err)
+	}
+	list, err := s.ProjectTokens(ctx, "gemini-lib")
+	if err != nil || len(list) != 2 || list[0].ID != b.ID || !list[1].LastUsedAt.Equal(now.Add(2*time.Hour).UTC().Truncate(time.Second)) || !list[1].Active() {
+		t.Fatalf("list: %+v %v", list, err)
+	}
+	if err := s.RevokeProjectToken(ctx, "bezgelor-field-kit", a.ID, now); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("revoking on another project: %v", err)
+	}
+	if err := s.RevokeProjectToken(ctx, "gemini-lib", a.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RevokeProjectToken(ctx, "gemini-lib", a.ID, now); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("revoking twice: %v", err)
+	}
+	if _, err := s.ProjectTokenByHash(ctx, "hash-a", now); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("revoked token still works: %v", err)
+	}
+	if list, _ := s.ProjectTokens(ctx, "gemini-lib"); len(list) != 2 || list[1].Active() {
+		t.Errorf("revoked token not listed as revoked: %+v", list)
 	}
 }

@@ -339,6 +339,21 @@ type ProjectHook struct {
 	CreatedAt time.Time
 }
 
+// ProjectToken is an upload token for one project (spec 3.3). The token itself
+// is shown once, when it is made; only its hash is kept.
+type ProjectToken struct {
+	ID         int64
+	ProjectID  string
+	Name       string // what the author calls it ("CI", "my laptop")
+	CreatedBy  int64  // uploads with it are published as this account
+	CreatedAt  time.Time
+	LastUsedAt time.Time
+	RevokedAt  time.Time // zero while it works
+}
+
+// Active reports whether the token still works.
+func (t ProjectToken) Active() bool { return t.RevokedAt.IsZero() }
+
 // AuditEntry is one line of DRED's own audit log. ActorID 0 is the system.
 type AuditEntry struct {
 	ID      int64
@@ -450,6 +465,15 @@ type Store interface {
 	AcceptTerms(ctx context.Context, userID int64, version string, at time.Time) error
 	// TermsAccepted returns the version of the terms the account accepted, "" if none.
 	TermsAccepted(ctx context.Context, userID int64) (string, error)
+
+	// Upload tokens.
+	CreateProjectToken(ctx context.Context, t ProjectToken, hash string) (ProjectToken, error)
+	// ProjectTokens lists a project's tokens, newest first, revoked ones too.
+	ProjectTokens(ctx context.Context, projectID string) ([]ProjectToken, error)
+	// RevokeProjectToken stops a token working. ErrNotFound: no such active token on the project.
+	RevokeProjectToken(ctx context.Context, projectID string, id int64, at time.Time) error
+	// ProjectTokenByHash finds an active token and stamps its last use. ErrNotFound: unknown or revoked.
+	ProjectTokenByHash(ctx context.Context, hash string, at time.Time) (ProjectToken, error)
 
 	// Audit log.
 	Audit(ctx context.Context, e AuditEntry) error

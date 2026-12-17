@@ -158,6 +158,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /p/{id}/import", s.publisher(s.importRelease))
 	mux.HandleFunc("POST /p/{id}/repo", s.publisher(s.linkRepo))
 	mux.HandleFunc("POST /p/{id}/hook", s.publisher(s.hookSetup))
+	mux.HandleFunc("GET /p/{id}/tokens", s.publisher(s.tokensPage))
+	mux.HandleFunc("POST /p/{id}/tokens", s.publisher(s.tokensPost))
 	mux.HandleFunc("POST /p/{id}/v/{version}/withdraw", s.staff(s.withdrawRelease))
 	mux.HandleFunc("GET /staff/queue", s.staff(s.queue))
 	mux.HandleFunc("POST /staff/queue/{id}", s.staff(s.decide))
@@ -169,6 +171,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/projects", s.limited(s.apiProjects))
 	mux.HandleFunc("GET /api/v1/projects/{id}", s.limited(s.apiProject))
 	mux.HandleFunc("GET /api/v1/projects/{id}/releases", s.limited(s.apiReleases))
+	mux.HandleFunc("POST /api/v1/projects/{id}/releases", s.limited(s.apiUpload))
 	mux.HandleFunc("GET /api/v1/projects/{id}/releases/{version}", s.limited(s.apiRelease))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusNotFound, "not found")

@@ -13,10 +13,10 @@ This is **phase 1a** (spec section 8), which includes:
 - DRED's own roles and audit log
 - project, release and author pages, plus search
 - the open read API
-- staff-only upload by web form
+- upload by web form, project tokens and an upload API; staff only until `open_uploads` is turned on, then any account with 2-step verification, with a moderator review queue
 - the Bezgelor Field Kit as the first listing
 
-Open uploads, the check pipeline, signed records, the forge and the desktop app come in later phases.
+The scanner, signed records, reports, the forge and the desktop app come in later phases.
 
 ## Build and test
 
@@ -124,6 +124,23 @@ once, and a code is never accepted twice.
 Sign-ins, 2-step codes, refused sign-ins, account creation, role changes, project creation and releases are all written to the
 audit log (`/staff/audit`).
 
+### Open uploads, the review queue and the upload API
+
+With `open_uploads` on, any account with 2-step verification creates projects and uploads to its own. Staff publish
+at once. Everyone else is held for the moderators (`/staff/queue`) when the release is a project's first, when the
+author has fewer than three approved releases, or when an established author uploads from a new address. A
+moderator approves it or rejects it with a reason the author sees, and can later withdraw a published release with
+a public reason. Authors accept the upload terms (`/terms`) once.
+
+A project's **Upload tokens** page makes tokens for scripts and CI. A token is for one project, is shown once and
+revocable, and publishes as the account that made it, through the same checks and hold rule:
+
+    curl -H "Authorization: Bearer $DRED_TOKEN" -F file=@MyAddon-1.2.0.zip \
+         https://dred.example/api/v1/projects/my-addon/releases
+
+The reply is JSON with the release's `version` and `state` (`published`, or `held` with a `hold_reason`). A raw zip
+body works too, with `channel`, `version` and `changelog` in the query string.
+
 ### Linked GitHub projects
 
 A project can be linked to a public GitHub repository (spec 7.1, the linked mode): source, issues and CI stay on
@@ -134,8 +151,8 @@ project page links the repository and its issues.
 
 For automatic imports, set up a webhook on the same page and add it to the repository: the payload URL, the
 secret, content type `application/json`, the Releases event. A release published on GitHub with one zip is then
-imported at once, as the staff member who set the webhook up (who must still be staff with 2-step verification
-on). GitHub shows DRED's answer under the webhook's recent deliveries.
+imported at once, as the account that set the webhook up (which must still own the project, or be staff, with 2-step
+verification on). GitHub shows DRED's answer under the webhook's recent deliveries.
 
 ### Native client mods
 

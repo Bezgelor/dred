@@ -141,11 +141,7 @@ func (s *Server) githubHook(w http.ResponseWriter, r *http.Request) {
 	}
 	// The account that set the hook up must still be allowed to publish this project, as an import by hand would need.
 	actor := s.loadActor(r, h.CreatedBy)
-	on := false
-	if actor != nil {
-		on, _ = s.twoStepOn(ctx, actor.User.ID)
-	}
-	if actor == nil || !actor.Publisher || !on || !(actor.Staff || ownsProject(p, actor.User.ID)) {
+	if !s.canPublishAs(r, actor, p) {
 		writeHookReply(w, http.StatusForbidden, hookReply{Error: "the account that set up this webhook can no longer publish; set it up again"})
 		return
 	}
