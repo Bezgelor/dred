@@ -39,7 +39,7 @@
     <div class="nm"><a href="/p/{{.ID}}">{{.Name}}</a>{{if eq .State "archived"}} <span class="chip t-warn">archive</span>{{else if ne .State "listed"}} <span class="chip t-bad">{{.State}}</span>{{end}}</div>
     <div class="by">{{template "byline" .}}</div>
     <div class="desc">{{.Summary}}</div>
-    <div class="chips">{{range .Categories}}<span class="chip">{{.}}</span>{{end}}<span class="chip">{{.Kind}}</span><span>{{count .Downloads}} downloads</span><span>updated {{date .UpdatedAt}}</span><span class="chip">{{.License}}</span></div>
+    <div class="chips">{{range .Categories}}<span class="chip">{{.}}</span>{{end}}{{if .Discovery}}<span class="chip t-warn">not built or checked by DRED</span>{{end}}<span class="chip">{{.Kind}}</span>{{if not .Discovery}}<span>{{count .Downloads}} downloads</span>{{end}}<span>updated {{date .UpdatedAt}}</span><span class="chip">{{.License}}</span></div>
   </div>
   <div class="act"><a class="btn ghost" href="/p/{{.ID}}">View</a></div>
 </div>{{end}}

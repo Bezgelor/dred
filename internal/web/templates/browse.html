@@ -2,14 +2,15 @@
 <h1>Browse</h1>
 <form class="filters" method="get" action="/projects">
   <div><label for="q">Search</label><input id="q" type="search" name="q" value="{{.D.Q.Text}}"></div>
-  {{if .Bezgelor}}<div><label for="kind">Kind</label><select id="kind" name="kind"><option value="">any</option>
-    <option value="addon"{{if eq .D.Q.Kind "addon"}} selected{{end}}>addon</option><option value="module"{{if eq .D.Q.Kind "module"}} selected{{end}}>server module</option></select></div>{{end}}
+  <div><label for="kind">Kind</label><select id="kind" name="kind"><option value="">any</option>
+    <option value="addon"{{if eq .D.Q.Kind "addon"}} selected{{end}}>addon</option>{{if .Bezgelor}}<option value="module"{{if eq .D.Q.Kind "module"}} selected{{end}}>server module</option>{{end}}<option value="native"{{if eq .D.Q.Kind "native"}} selected{{end}}>native client mod</option></select></div>
   <div><label for="category">Category</label><input id="category" name="category" value="{{.D.Q.Category}}"></div>
   <div><label for="sort">Sort</label><select id="sort" name="sort">
     <option value="updated"{{if eq .D.Q.Sort "updated"}} selected{{end}}>recently updated</option>
     <option value="downloads"{{if eq .D.Q.Sort "downloads"}} selected{{end}}>most downloaded</option>
     <option value="name"{{if eq .D.Q.Sort "name"}} selected{{end}}>name</option></select></div>
   <div><button class="btn" type="submit">Filter</button></div>
+  <label class="check"><input type="checkbox" name="discovery" value="1"{{if .D.Q.IncludeDiscovery}} checked{{end}}> include native mods DRED has not built</label>
 </form>
 <div class="bar"><span>{{.D.Total}} found</span>{{with .Viewer}}{{if .Staff}}<a href="/projects?all=1">include drafts and hidden</a>{{end}}{{end}}</div>
 {{if .D.Projects}}<div class="rows">{{range .D.Projects}}{{template "row" .}}{{end}}</div>

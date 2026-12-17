@@ -24,8 +24,8 @@ var (
 )
 
 type projectForm struct {
-	ID, Kind, Name, Author, Summary, Description, License, SourceURL, IssuesURL, DiscordURL, Categories, State string
-	Error                                                                                                      string
+	ID, Kind, Name, Author, Summary, Description, License, SourceURL, IssuesURL, DiscordURL, ExternalURL, Categories, State string
+	Error                                                                                                                   string
 }
 
 func (s *Server) newProjectForm(w http.ResponseWriter, r *http.Request) {
@@ -51,7 +51,9 @@ func (f *projectForm) validate(bezgelor bool) (catalog.Project, error) {
 	case !catalog.ValidProjectID(p.ID):
 		return p, errors.New(idRuleMsg)
 	case !p.Kind.Valid():
-		return p, errors.New("Kind: addon or module.")
+		return p, errors.New("Kind: addon, server module or native client mod.")
+	case p.Kind == catalog.KindNative && (strings.TrimSpace(f.ExternalURL) == "" || !validURL(strings.TrimSpace(f.ExternalURL))):
+		return p, errors.New("Author's page: a native client mod is listed for discovery only, so it needs the full http(s) address of the page players get it from.")
 	case p.Kind == catalog.KindModule && !bezgelor:
 		return p, errors.New("Server modules are a Bezgelor feature, off on this DRED.")
 	case p.Name == "" || utf8.RuneCountInString(p.Name) > 80:
@@ -81,6 +83,10 @@ func (f *projectForm) validate(bezgelor bool) (catalog.Project, error) {
 	if len(p.Categories) > 5 {
 		return p, errors.New("At most five categories.")
 	}
+	if p.Kind == catalog.KindNative {
+		// DRED does not build native mods yet, so every one is a discovery listing (spec 1.4.1).
+		p.Discovery, p.ExternalURL = true, strings.TrimSpace(f.ExternalURL)
+	}
 	return p, nil
 }
 
@@ -95,7 +101,7 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 		r.PostForm.Set("id", catalog.Slugify(g("name")))
 	}
 	f := projectForm{ID: g("id"), Kind: g("kind"), Name: g("name"), Summary: g("summary"), Description: g("description"), License: g("license"),
-		Author: g("author"), SourceURL: g("source_url"), IssuesURL: g("issues_url"), DiscordURL: g("discord_url"), Categories: g("categories"), State: g("state")}
+		Author: g("author"), SourceURL: g("source_url"), IssuesURL: g("issues_url"), DiscordURL: g("discord_url"), ExternalURL: g("external_url"), Categories: g("categories"), State: g("state")}
 	p, err := f.validate(s.cfg.Bezgelor.Enabled)
 	if err == nil {
 		v := viewerFrom(r)
@@ -191,6 +197,10 @@ func (s *Server) uploadProject(w http.ResponseWriter, r *http.Request) (catalog.
 	}
 	if !ok {
 		s.notFound(w, r)
+		return p, false
+	}
+	if p.Kind == catalog.KindNative {
+		s.errorPage(w, r, http.StatusConflict, "Not built by DRED", "A native client mod is never uploaded: DRED builds it from source, and until it does, this is a discovery listing that links to the author's page.")
 		return p, false
 	}
 	if p.Kind != catalog.KindAddon {

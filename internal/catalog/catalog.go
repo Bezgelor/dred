@@ -112,9 +112,10 @@ type Kind string
 const (
 	KindAddon  Kind = "addon"
 	KindModule Kind = "module" // a Bezgelor feature (decision 11), off unless configured
+	KindNative Kind = "native" // a native client mod (spec 1.4); until DRED builds them, discovery listings only
 )
 
-func (k Kind) Valid() bool { return k == KindAddon || k == KindModule }
+func (k Kind) Valid() bool { return k == KindAddon || k == KindModule || k == KindNative }
 
 // ProjectState is a project's visibility.
 type ProjectState string
@@ -288,6 +289,8 @@ type Project struct {
 	IssuesURL   string
 	DiscordURL  string
 	Repo        string // linked GitHub repository (https://github.com/owner/name), decision 13; empty if none
+	Discovery   bool   // listed for discovery only (spec 1.4.1): not built, hosted or installed by DRED
+	ExternalURL string // a discovery listing's link to its author's page
 	Categories  []string
 	State       ProjectState
 	Owners      []User
@@ -363,7 +366,10 @@ type SearchQuery struct {
 	OwnerID       int64
 	Sort          string
 	Limit, Offset int
-	IncludeHidden bool // staff views: drafts and hidden projects too
+	IncludeHidden bool // staff views: drafts and hidden projects too, and discovery listings
+	// IncludeDiscovery shows discovery-only listings, which are left out unless
+	// asked for (spec 1.4.1). Asking for the native kind asks for them too.
+	IncludeDiscovery bool
 }
 
 // Store is DRED's persistence. Implementations must be safe for concurrent use.

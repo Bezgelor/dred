@@ -1374,3 +1374,64 @@ func TestGitHubWebhook(t *testing.T) {
 		t.Fatalf("after turning off: %d", code)
 	}
 }
+
+func TestDiscoveryListing(t *testing.T) {
+	a := newApp(t, nil)
+	staff := a.browser()
+	staff.signInStaff()
+	form := url.Values{"name": {"Sharper Shadows"}, "kind": {"native"}, "license": {"MIT"}, "state": {"listed"}, "summary": {"Better shadows."}}
+	if resp, body := staff.post("/staff/projects", form); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "Author&#39;s page") {
+		t.Fatalf("native without the author's page: %d", resp.StatusCode)
+	}
+	form.Set("external_url", "https://example.org/shadows")
+	if resp, body := staff.post("/staff/projects", form); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("create: %d %s", resp.StatusCode, body)
+	}
+	p, err := a.store.Project(context.Background(), "sharper-shadows")
+	if err != nil || !p.Discovery || p.ExternalURL != "https://example.org/shadows" {
+		t.Fatalf("stored: %+v, %v", p, err)
+	}
+
+	anon := a.browser()
+	_, body := anon.get("/p/sharper-shadows")
+	if !strings.Contains(body, `id="discovery"`) || !strings.Contains(body, `href="https://example.org/shadows" rel="nofollow noopener noreferrer">Author&#39;s page</a>`) || strings.Contains(body, "/download") {
+		t.Fatalf("project page: %s", body)
+	}
+	for _, path := range []string{"/p/sharper-shadows/upload", "/p/sharper-shadows/import"} {
+		if resp, body := staff.get(path); resp.StatusCode != http.StatusConflict || !strings.Contains(body, "Not built by DRED") {
+			t.Fatalf("%s: %d", path, resp.StatusCode)
+		}
+	}
+	for _, tt := range []struct {
+		path, want string
+	}{
+		{"/projects?q=shadows", "0 found"},
+		{"/projects?q=shadows&discovery=1", "1 found"},
+		{"/projects?kind=native", "1 found"},
+	} {
+		if _, body := anon.get(tt.path); !strings.Contains(body, tt.want) {
+			t.Fatalf("%s: want %q", tt.path, tt.want)
+		}
+	}
+	if _, body := anon.get("/projects?discovery=1"); !strings.Contains(body, "not built or checked by DRED") {
+		t.Fatal("browse row lacks the badge")
+	}
+	if _, body := anon.get("/"); strings.Contains(body, "Sharper Shadows") {
+		t.Fatal("the home page shows a discovery listing")
+	}
+	var list struct {
+		Total    int `json:"total"`
+		Projects []struct {
+			Discovery   bool   `json:"discovery"`
+			ExternalURL string `json:"external_url"`
+		} `json:"projects"`
+	}
+	apiGet(t, anon, "/api/v1/projects?q=shadows", http.StatusOK, &list)
+	if list.Total != 0 {
+		t.Fatalf("API lists a discovery listing by default: %d", list.Total)
+	}
+	apiGet(t, anon, "/api/v1/projects?q=shadows&discovery=1", http.StatusOK, &list)
+	if list.Total != 1 || !list.Projects[0].Discovery || list.Projects[0].ExternalURL != "https://example.org/shadows" {
+		t.Fatalf("API with discovery=1: %+v", list)
+	}
+}

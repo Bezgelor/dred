@@ -30,6 +30,7 @@ func Run(t *testing.T, open func(t *testing.T) catalog.Store) {
 		{"PendingSessions", testPendingSessions},
 		{"TwoStep", testTwoStep},
 		{"LinkedRepos", testLinkedRepos},
+		{"DiscoveryListings", testDiscoveryListings},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, open(t)) })
@@ -529,5 +530,33 @@ func testLinkedRepos(t *testing.T, s catalog.Store) {
 	}
 	if _, err := s.ProjectHook(ctx, "bezgelor-field-kit"); !errors.Is(err, catalog.ErrNotFound) {
 		t.Fatalf("hook after delete: %v", err)
+	}
+}
+
+func testDiscoveryListings(t *testing.T, s catalog.Store) {
+	seedCatalogue(t, s)
+	now := time.Unix(1_800_000_000, 0)
+	if err := s.CreateProject(ctx, catalog.Project{ID: "sharper-shadows", Kind: catalog.KindNative, Name: "Sharper Shadows", License: "MIT", State: catalog.StateListed,
+		Discovery: true, ExternalURL: "https://example.org/shadows", CreatedAt: now, UpdatedAt: now}, nil); err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.Project(ctx, "sharper-shadows")
+	if err != nil || !p.Discovery || p.ExternalURL != "https://example.org/shadows" || p.Kind != catalog.KindNative {
+		t.Fatalf("discovery listing: %+v, %v", p, err)
+	}
+	for _, tt := range []struct {
+		name string
+		q    catalog.SearchQuery
+		want bool
+	}{
+		{"left out by default", catalog.SearchQuery{Text: "shadows"}, false},
+		{"asked for", catalog.SearchQuery{Text: "shadows", IncludeDiscovery: true}, true},
+		{"the native kind asks for it", catalog.SearchQuery{Kind: catalog.KindNative}, true},
+		{"staff views", catalog.SearchQuery{Text: "shadows", IncludeHidden: true}, true},
+	} {
+		_, n, err := s.SearchProjects(ctx, tt.q)
+		if err != nil || (n == 1) != tt.want {
+			t.Errorf("%s: %d found, %v", tt.name, n, err)
+		}
 	}
 }

@@ -6,8 +6,7 @@
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <label for="name">Name <small>unique, ignoring case and spacing</small></label><div class="withchk"><input id="name" name="name" value="{{.D.Name}}" required maxlength="80" autocomplete="off"><span class="chk" id="name-chk" aria-live="polite"></span></div>
   <label for="id">Id <small>made from the name; edit it if you like; it never changes once created</small></label><div class="withchk"><input id="id" name="id" value="{{.D.ID}}" pattern="[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?" maxlength="64" autocomplete="off" placeholder="made from the name"><span class="chk" id="id-chk" aria-live="polite"></span></div>
-  {{if .Bezgelor}}<label for="kind">Kind</label><select id="kind" name="kind"><option value="addon"{{if eq .D.Kind "addon"}} selected{{end}}>addon</option><option value="module"{{if eq .D.Kind "module"}} selected{{end}}>server module</option></select>
-  {{else}}<input type="hidden" name="kind" value="addon">{{end}}
+  <label for="kind">Kind</label><select id="kind" name="kind"><option value="addon"{{if eq .D.Kind "addon"}} selected{{end}}>addon</option>{{if .Bezgelor}}<option value="module"{{if eq .D.Kind "module"}} selected{{end}}>server module</option>{{end}}<option value="native"{{if eq .D.Kind "native"}} selected{{end}}>native client mod (discovery listing)</option></select>
   <label for="author">Author <small>optional: the team or person credited; empty shows the owner accounts</small></label><input id="author" name="author" value="{{.D.Author}}" maxlength="80">
   <label for="summary">Summary <small>one line</small></label><input id="summary" name="summary" value="{{.D.Summary}}" maxlength="200">
   <label for="description">Description <small>plain text; blank lines make paragraphs</small></label><textarea id="description" name="description">{{.D.Description}}</textarea>
@@ -16,6 +15,7 @@
   <label for="source_url">Source</label><input id="source_url" name="source_url" type="url" value="{{.D.SourceURL}}">
   <label for="issues_url">Issues</label><input id="issues_url" name="issues_url" type="url" value="{{.D.IssuesURL}}">
   <label for="discord_url">Discord</label><input id="discord_url" name="discord_url" type="url" value="{{.D.DiscordURL}}">
+  <label for="external_url">Author's page <small>native client mods only: where players get it; DRED links there and hosts nothing</small></label><input id="external_url" name="external_url" type="url" value="{{.D.ExternalURL}}">
   <label for="state">State</label><select id="state" name="state">{{range $s := (list "listed" "draft" "hidden" "archived")}}<option value="{{$s}}"{{if eq $.D.State $s}} selected{{end}}>{{$s}}</option>{{end}}</select>
   <p style="margin-top:14px"><button class="btn" type="submit">Create</button></p>
 </form>
@@ -27,6 +27,8 @@
   <p>An SPDX identifier, such as <span class="mono">MIT</span>, <span class="mono">GPL-3.0-or-later</span> or <span class="mono">AGPL-3.0-only</span>, or an expression such as <span class="mono">MIT OR Apache-2.0</span>. DRED hosts only what its licence lets it share.</p>
   <h3>Author and categories</h3>
   <p>Author is the team or person credited as the maker. Leave it empty to show the owner accounts. Up to five categories, in lower case, such as <span class="mono">ui, tools</span>.</p>
+  <h3>Native client mods</h3>
+  <p>A mod that changes the client itself runs native code with the player's full rights. Until DRED builds and signs it from source, it is listed for discovery only: a "Not built or checked by DRED" badge, a link to the author's page, no download here, never installed by the app, and left out of browse unless asked for.</p>
   <h3>What happens next</h3>
   <p>You become the project's owner, and it opens on its own page. A draft or hidden project is seen only by staff and its owners. Then upload a release: an addon zip with its <span class="mono">toc.xml</span>.</p>
 </aside>

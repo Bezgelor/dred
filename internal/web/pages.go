@@ -48,6 +48,7 @@ func searchFromQuery(q url.Values) (catalog.SearchQuery, int) {
 	if sq.Sort != catalog.SortName && sq.Sort != catalog.SortDownloads {
 		sq.Sort = catalog.SortUpdated
 	}
+	sq.IncludeDiscovery = q.Get("discovery") == "1"
 	if n, err := strconv.Atoi(q.Get("api")); err == nil && n > 0 {
 		sq.APIVersion = n
 	}

@@ -42,6 +42,11 @@ type apiProject struct {
 	CreatedAt   time.Time         `json:"created_at"`
 	UpdatedAt   time.Time         `json:"updated_at"`
 	Latest      map[string]string `json:"latest,omitempty"` // channel -> version
+	// Discovery: listed for discovery only (spec 1.4.1), not built, hosted or
+	// installed by DRED; ExternalURL is its author's page. Left out of lists
+	// unless ?discovery=1.
+	Discovery   bool   `json:"discovery,omitempty"`
+	ExternalURL string `json:"external_url,omitempty"`
 }
 
 type apiFile struct {
@@ -70,7 +75,7 @@ type apiRelease struct {
 func (s *Server) toAPIProject(p catalog.Project, full bool) apiProject {
 	a := apiProject{ID: p.ID, Kind: p.Kind, Name: p.Name, Author: p.Author, Summary: p.Summary, License: p.License, Categories: p.Categories, State: string(p.State),
 		Links:     apiLinks{Page: s.cfg.BaseURL + "/p/" + p.ID, Source: p.SourceURL, Issues: p.IssuesURL, Discord: p.DiscordURL, Repo: p.Repo},
-		Downloads: p.Downloads, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, Owners: []apiOwner{}}
+		Downloads: p.Downloads, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, Owners: []apiOwner{}, Discovery: p.Discovery, ExternalURL: p.ExternalURL}
 	if a.Categories == nil {
 		a.Categories = []string{}
 	}
