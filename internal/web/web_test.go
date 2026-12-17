@@ -447,6 +447,18 @@ func TestSecurityHeaders(t *testing.T) {
 			t.Errorf("missing %s", h)
 		}
 	}
+	// Scripts only from DRED itself, never inline.
+	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self'") || strings.Contains(csp, "unsafe-inline") {
+		t.Errorf("CSP %q", csp)
+	}
+	b := a.browser()
+	b.signIn("stub", a.stub, "staff-1")
+	if _, body := b.get("/staff/projects/new"); !strings.Contains(body, `<script src="/static/newproject.js" defer></script>`) || strings.Contains(body, "<script>") {
+		t.Errorf("new project page does not load its script, or has inline script")
+	}
+	if resp, body := b.get("/static/newproject.js"); resp.StatusCode != http.StatusOK || !strings.Contains(body, "/staff/projects/check") {
+		t.Errorf("script: %d", resp.StatusCode)
+	}
 }
 
 // --- Catalogue: projects, uploads, downloads, API ------------------------------
@@ -536,6 +548,7 @@ func TestCreateProjectValidation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.code == 303 {
 				tt.vals.Set("id", "ok-"+string(rune('a'+i)))
+				tt.vals.Set("name", "OK "+string(rune('a'+i)))
 			}
 			resp, body := b.post("/staff/projects", tt.vals)
 			if resp.StatusCode != tt.code || !strings.Contains(body, tt.want) {
@@ -544,8 +557,64 @@ func TestCreateProjectValidation(t *testing.T) {
 		})
 	}
 	b.post("/staff/projects", good)
-	if resp, body := b.post("/staff/projects", good); resp.StatusCode != 422 || !strings.Contains(body, "already exists") {
+	if resp, body := b.post("/staff/projects", with("name", "Other")); resp.StatusCode != 422 || !strings.Contains(body, "already exists") {
 		t.Fatalf("duplicate id: %d", resp.StatusCode)
+	}
+	dupName := with("id", "other-id")
+	dupName.Set("name", " ok ")
+	if resp, body := b.post("/staff/projects", dupName); resp.StatusCode != 422 || !strings.Contains(body, "Name: another project") {
+		t.Fatalf("duplicate name: %d", resp.StatusCode)
+	}
+	// An empty id is made from the name.
+	gen := with("id", "")
+	gen.Set("name", "Made From Name")
+	if resp, _ := b.post("/staff/projects", gen); resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/p/made-from-name" {
+		t.Fatalf("generated id: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	gen.Set("name", "!!!")
+	if resp, body := b.post("/staff/projects", gen); resp.StatusCode != 422 || !strings.Contains(body, "Id:") {
+		t.Fatalf("name with no letters: %d", resp.StatusCode)
+	}
+}
+
+func TestProjectCheck(t *testing.T) {
+	a := newApp(t, nil)
+	b := a.browser()
+	if resp, _ := b.get("/staff/projects/check?name=x"); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("anonymous check: %d", resp.StatusCode)
+	}
+	b.signIn("stub", a.stub, "staff-1")
+	b.post("/staff/projects", url.Values{"id": {"taken-id"}, "name": {"Taken Name"}, "kind": {"addon"}, "license": {"MIT"}, "state": {"draft"}})
+	type field struct {
+		OK      bool   `json:"ok"`
+		Message string `json:"message"`
+	}
+	type check struct {
+		ID        field  `json:"id"`
+		Name      field  `json:"name"`
+		Suggested string `json:"suggested_id"`
+	}
+	tests := []struct {
+		query        string
+		idOK, nameOK bool
+		suggested    string
+		idMsg, nmMsg string
+	}{
+		{"name=Fresh+Kit&id=fresh-kit", true, true, "fresh-kit", "", ""},
+		{"name=taken++NAME&id=other", true, false, "taken-name", "", "another project"},
+		{"name=Fresh&id=taken-id", false, true, "fresh", "taken", ""},
+		{"name=Fresh&id=Bad+Id", false, true, "fresh", "lower case", ""},
+		{"name=&id=", false, false, "", "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.query, func(t *testing.T) {
+			var c check
+			apiGet(t, b, "/staff/projects/check?"+tt.query, http.StatusOK, &c)
+			if c.ID.OK != tt.idOK || c.Name.OK != tt.nameOK || c.Suggested != tt.suggested ||
+				!strings.Contains(c.ID.Message, tt.idMsg) || !strings.Contains(c.Name.Message, tt.nmMsg) {
+				t.Fatalf("got %+v", c)
+			}
+		})
 	}
 }
 

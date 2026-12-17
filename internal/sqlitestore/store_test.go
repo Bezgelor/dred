@@ -364,3 +364,45 @@ func TestLocalPasswords(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectNamesAreUnique(t *testing.T) {
+	s := open(t)
+	seedCatalogue(t, s)
+	now := time.Unix(1_800_000_000, 0)
+	mk := func(id, name string) catalog.Project {
+		return catalog.Project{ID: id, Kind: catalog.KindAddon, Name: name, License: "MIT", State: catalog.StateListed, CreatedAt: now, UpdatedAt: now}
+	}
+	tests := []struct {
+		name string
+		p    catalog.Project
+		want error
+	}{
+		{"same name other case and spacing", mk("other-kit", "  bezgelor   FIELD kit"), catalog.ErrNameTaken},
+		{"hidden project's name counts too", mk("other-draft", "draft thing"), catalog.ErrNameTaken},
+		{"id taken", mk("gemini-lib", "Fresh Name"), catalog.ErrConflict},
+		{"new id and name", mk("fresh", "Fresh Name"), nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := s.CreateProject(ctx, tt.p, nil); !errors.Is(err, tt.want) {
+				t.Fatalf("got %v, want %v", err, tt.want)
+			}
+		})
+	}
+
+	avail := []struct {
+		id, name         string
+		idFree, nameFree bool
+	}{
+		{"fresh", "Fresh Name", false, false},
+		{"brand-new", "Brand New", true, true},
+		{"secret-draft", "Gemini LIB", false, false},
+		{"", "", true, true},
+	}
+	for _, a := range avail {
+		idFree, nameFree, err := s.ProjectAvailable(ctx, a.id, a.name)
+		if err != nil || idFree != a.idFree || nameFree != a.nameFree {
+			t.Errorf("ProjectAvailable(%q, %q) = %v, %v, %v; want %v, %v", a.id, a.name, idFree, nameFree, err, a.idFree, a.nameFree)
+		}
+	}
+}

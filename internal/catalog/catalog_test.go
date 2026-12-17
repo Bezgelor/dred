@@ -130,3 +130,40 @@ func TestIsStaff(t *testing.T) {
 		}
 	}
 }
+
+func TestSlugify(t *testing.T) {
+	tests := []struct{ name, want string }{
+		{"Bezgelor Field Kit", "bezgelor-field-kit"},
+		{"  Gemini   Lib 2 ", "gemini-lib-2"},
+		{"Café — Déjà Vu!", "caf-d-j-vu"},
+		{"___", ""},
+		{"Trailing-", "trailing"},
+		{strings.Repeat("ab ", 40), strings.TrimSuffix(strings.Repeat("ab-", 22), "-")},
+	}
+	for _, tt := range tests {
+		got := Slugify(tt.name)
+		if got != tt.want {
+			t.Errorf("Slugify(%q) = %q, want %q", tt.name, got, tt.want)
+		}
+		if got != "" && !ValidProjectID(got) {
+			t.Errorf("Slugify(%q) = %q is not a valid id", tt.name, got)
+		}
+	}
+}
+
+func TestNameKey(t *testing.T) {
+	tests := []struct {
+		a, b string
+		same bool
+	}{
+		{"Field Kit", "field kit", true},
+		{"Field Kit", "  Field \t Kit ", true},
+		{"Field Kit", "FieldKit", false},
+		{"Field Kit", "Field Kit 2", false},
+	}
+	for _, tt := range tests {
+		if got := NameKey(tt.a) == NameKey(tt.b); got != tt.same {
+			t.Errorf("NameKey(%q) == NameKey(%q): %v, want %v", tt.a, tt.b, got, tt.same)
+		}
+	}
+}
