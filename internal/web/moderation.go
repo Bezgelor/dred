@@ -36,7 +36,7 @@ func (s *Server) isStaff(ctx context.Context, userID int64) (bool, error) {
 // is published (spec 3.4). Staff publish at once. Everyone else is held for
 // a project's first release, until three of their releases have been
 // approved, and when they upload from an address they have not used before.
-func (s *Server) holdReasons(ctx context.Context, p catalog.Project, actor int64, addr string, staff bool) ([]string, error) {
+func (s *Server) holdReasons(ctx context.Context, p catalog.Project, actor int64, addr string, staff bool, flags []string) ([]string, error) {
 	if staff {
 		return nil, nil
 	}
@@ -58,6 +58,9 @@ func (s *Server) holdReasons(ctx context.Context, p catalog.Project, actor int64
 		return nil, err
 	} else if !seen {
 		why = append(why, "uploaded from a new address")
+	}
+	if len(flags) > 0 {
+		why = append(why, "review flags: "+strings.Join(flags, ", "))
 	}
 	return why, nil
 }

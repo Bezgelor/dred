@@ -1666,13 +1666,13 @@ func TestOpenUploadsAndQueue(t *testing.T) {
 		}
 	}
 	p, _ := a.store.Project(ctx, "bezgelor-field-kit")
-	if why, err := a.srvr.holdReasons(ctx, p, rel.UploadedBy, "127.0.0.1", false); err != nil || len(why) != 0 {
+	if why, err := a.srvr.holdReasons(ctx, p, rel.UploadedBy, "127.0.0.1", false, nil); err != nil || len(why) != 0 {
 		t.Errorf("established author, known address: %v %v", why, err)
 	}
-	if why, _ := a.srvr.holdReasons(ctx, p, rel.UploadedBy, "203.0.113.5", false); len(why) != 1 || !strings.Contains(why[0], "new address") {
+	if why, _ := a.srvr.holdReasons(ctx, p, rel.UploadedBy, "203.0.113.5", false, nil); len(why) != 1 || !strings.Contains(why[0], "new address") {
 		t.Errorf("established author, new address: %v", why)
 	}
-	if why, _ := a.srvr.holdReasons(ctx, p, rel.UploadedBy, "203.0.113.5", true); len(why) != 0 {
+	if why, _ := a.srvr.holdReasons(ctx, p, rel.UploadedBy, "203.0.113.5", true, nil); len(why) != 0 {
 		t.Errorf("staff are never held: %v", why)
 	}
 	if resp, _ := player.upload("bezgelor-field-kit", fieldKitZip(t, "1.7.0", "release"), nil); resp.StatusCode != http.StatusSeeOther {
@@ -1681,6 +1681,22 @@ func TestOpenUploadsAndQueue(t *testing.T) {
 	v170, _ := catalog.ParseVersion("1.7.0")
 	if r, _ := a.store.Release(ctx, "bezgelor-field-kit", v170); r.State != catalog.ReleasePublished {
 		t.Errorf("established author's release: %+v", r)
+	}
+
+	// A release whose Lua calls something a moderator should see is held, however established its author.
+	flagged := addonZip(t, zipEntry{"BezgelorFieldKit/toc.xml", `<Addon Name="BezgelorFieldKit" Version="1.8.0" APIVersion="16"/>`},
+		zipEntry{"BezgelorFieldKit/FieldKit.lua", "local x = MarketplaceLib.GetItem()"})
+	if resp, body := player.upload("bezgelor-field-kit", flagged, nil); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("flagged upload: %d %s", resp.StatusCode, body)
+	}
+	v180, _ := catalog.ParseVersion("1.8.0")
+	if r, _ := a.store.Release(ctx, "bezgelor-field-kit", v180); r.State != catalog.ReleaseHeld || r.HoldReason != "review flags: marketplace" {
+		t.Errorf("flagged release: %+v", r)
+	}
+	// A file that is not on the allowlist is refused outright, for staff too.
+	exe := addonZip(t, zipEntry{"BezgelorFieldKit/toc.xml", `<Addon Name="BezgelorFieldKit" Version="1.9.0" APIVersion="16"/>`}, zipEntry{"BezgelorFieldKit/helper.exe", "x"})
+	if resp, body := player.upload("bezgelor-field-kit", exe, nil); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "not an allowed file type") {
+		t.Errorf("an executable: %d", resp.StatusCode)
 	}
 
 	// Withdrawing a published release: staff only, with a reason everyone sees.

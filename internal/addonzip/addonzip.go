@@ -1,7 +1,8 @@
 // Package addonzip reads a WildStar addon zip without extracting it: the one
-// top folder, its toc.xml (spec 1.1) and the optional dred.json sidecar. The
-// full check pipeline (extension allowlist, antivirus, review flags) is phase
-// 1b; this package refuses only what is malformed or unsafe to unpack.
+// top folder, its toc.xml (spec 1.1) and the optional dred.json sidecar. It
+// refuses what is malformed or unsafe to unpack, files outside the extension
+// allowlist and anything that begins like a program (spec 3.4), and lists the
+// review flags a moderator should look at. Antivirus is a separate step.
 package addonzip
 
 import (
@@ -47,6 +48,7 @@ type Manifest struct {
 	Description string
 	DRED        *DredJSON // nil when the zip has no dred.json
 	Files       int
+	Flags       []string // review flags found in its Lua (spec 3.4), sorted; a person looks at a release that has any
 }
 
 type tocAddon struct {
@@ -115,6 +117,9 @@ func Inspect(data []byte) (Manifest, error) {
 			return Manifest{}, errors.New("the zip expands to more than 200 MB")
 		}
 		if !f.FileInfo().IsDir() {
+			if !allowedFile(f.Name) {
+				return Manifest{}, fmt.Errorf("%q is not an allowed file type (allowed: %s)", f.Name, allowedList)
+			}
 			m.Files++
 			files[path.Clean(f.Name)] = f
 		}
@@ -166,6 +171,11 @@ func Inspect(data []byte) (Manifest, error) {
 		}
 	}
 	sort.Ints(m.APIVersions)
+
+	if err := checkContents(files); err != nil {
+		return Manifest{}, err
+	}
+	m.Flags = reviewFlags(files)
 
 	if f := files[m.Folder+"/dred.json"]; f != nil {
 		b, err := readSmall(f)
@@ -223,4 +233,112 @@ func readSmall(f *zip.File) ([]byte, error) {
 	}
 	defer rc.Close()
 	return io.ReadAll(io.LimitReader(rc, maxManifestSize+1))
+}
+
+// The extension allowlist (spec 3.4). A few plain names with no extension are
+// let through because open licences ask for them.
+var allowedExt = map[string]bool{".lua": true, ".xml": true, ".tga": true, ".png": true, ".dds": true, ".ttf": true, ".txt": true, ".md": true, ".json": true}
+
+var plainNames = map[string]bool{"LICENSE": true, "LICENCE": true, "COPYING": true, "README": true, "NOTICE": true, "CHANGELOG": true}
+
+const allowedList = ".lua .xml .tga .png .dds .ttf .txt .md .json, and LICENSE, README, COPYING, NOTICE, CHANGELOG"
+
+func allowedFile(name string) bool {
+	base := path.Base(name)
+	if ext := strings.ToLower(path.Ext(base)); ext != "" {
+		return allowedExt[ext]
+	}
+	return plainNames[strings.ToUpper(base)]
+}
+
+// programMagic are the first bytes of Linux and macOS programs and of shell
+// scripts (a Windows program is told by its "MZ" and a non-text byte after it): a file with an allowed name that begins like one is not
+// what its name says.
+var programMagic = [][]byte{[]byte("\x7fELF"), []byte("\xcf\xfa\xed\xfe"), []byte("\xfe\xed\xfa\xcf"), []byte("\xce\xfa\xed\xfe"),
+	[]byte("\xfe\xed\xfa\xce"), []byte("\xca\xfe\xba\xbe"), []byte("#!")}
+
+func checkContents(files map[string]*zip.File) error {
+	names := make([]string, 0, len(files))
+	for n := range files {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		rc, err := files[n].Open()
+		if err != nil {
+			return fmt.Errorf("%q: %w", n, err)
+		}
+		head := make([]byte, 4)
+		k, _ := io.ReadFull(rc, head)
+		rc.Close()
+		isProgram := k >= 4 && head[0] == 'M' && head[1] == 'Z' && (head[2] < 0x20 || head[3] < 0x20) && head[2] != '\t' && head[2] != '\n' && head[2] != '\r' // a Windows program, not text that starts with MZ
+		for _, magic := range programMagic {
+			if bytes.HasPrefix(head[:k], magic) {
+				isProgram = true
+			}
+		}
+		if isProgram {
+			return fmt.Errorf("%q begins like a program, not like a %s file", n, path.Ext(n))
+		}
+	}
+	return nil
+}
+
+// FlagRule is a call a moderator should look at: a Lua file that mentions Match
+// raises the flag Name. The names are the game API's, to be confirmed against
+// the client before uploads open to strangers (spec 5).
+type FlagRule struct{ Name, Match string }
+
+var ReviewRules = []FlagRule{
+	{"marketplace", "MarketplaceLib"},
+	{"mail", "MailSystemLib"},
+	{"trade", "TradeLib"},
+	{"sends chat", "ChatSystemLib.Command"},
+}
+
+const (
+	maxScanFile  = 4 << 20  // a Lua file larger than this is flagged, not read
+	maxScanTotal = 40 << 20 // all Lua read for flags
+)
+
+func reviewFlags(files map[string]*zip.File) []string {
+	found := map[string]bool{}
+	var read int64
+	names := make([]string, 0, len(files))
+	for n := range files {
+		if strings.EqualFold(path.Ext(n), ".lua") {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		f := files[n]
+		if f.UncompressedSize64 > maxScanFile || read+int64(f.UncompressedSize64) > maxScanTotal {
+			found["too large to scan"] = true
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			found["unreadable Lua"] = true
+			continue
+		}
+		b, err := io.ReadAll(io.LimitReader(rc, maxScanFile+1))
+		rc.Close()
+		if err != nil {
+			found["unreadable Lua"] = true
+			continue
+		}
+		read += int64(len(b))
+		for _, r := range ReviewRules {
+			if bytes.Contains(b, []byte(r.Match)) {
+				found[r.Name] = true
+			}
+		}
+	}
+	out := make([]string, 0, len(found))
+	for n := range found {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
 }

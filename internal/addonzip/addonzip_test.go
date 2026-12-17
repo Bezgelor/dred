@@ -124,3 +124,49 @@ func TestInspectRefusesTooManyEntries(t *testing.T) {
 		t.Fatalf("err = %v, want too many entries", err)
 	}
 }
+
+func TestAllowlistAndPrograms(t *testing.T) {
+	good := func(extra ...entry) []byte {
+		return makeZip(t, append([]entry{{name: "BezgelorFieldKit/toc.xml", body: toc}, {name: "BezgelorFieldKit/FieldKit.lua", body: "-- lua"}}, extra...)...)
+	}
+	for _, name := range []string{"Art/icon.tga", "Art/Icon.PNG", "Art/x.dds", "Fonts/f.ttf", "README.md", "notes.txt", "data.json", "Forms.xml", "LICENSE", "COPYING", "readme"} {
+		if _, err := Inspect(good(entry{name: "BezgelorFieldKit/" + name, body: "x"})); err != nil {
+			t.Errorf("%s refused: %v", name, err)
+		}
+	}
+	for _, name := range []string{"x.exe", "x.dll", "x.so", "x.dylib", "x.beam", "x.sh", "x.bat", "x.ps1", "x.jar", "x.wav", "x.zip", ".hidden", "Makefile", "x.lua.exe", "x.js"} {
+		if _, err := Inspect(good(entry{name: "BezgelorFieldKit/" + name, body: "x"})); err == nil || !strings.Contains(err.Error(), "not an allowed file type") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for name, body := range map[string]string{
+		"a.png": "\x7fELF\x02\x01", "b.tga": "MZ\x90\x00\x03", "c.lua": "#!/bin/sh\nrm -rf", "d.dds": "\xcf\xfa\xed\xfe\x07", "e.txt": "\xca\xfe\xba\xbe",
+	} {
+		if _, err := Inspect(good(entry{name: "BezgelorFieldKit/" + name, body: body})); err == nil || !strings.Contains(err.Error(), "begins like a program") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// Text that happens to start with MZ is text.
+	if _, err := Inspect(good(entry{name: "BezgelorFieldKit/README.md", body: "MZ-Healer: heals."})); err != nil {
+		t.Errorf("a README starting with MZ: %v", err)
+	}
+}
+
+func TestReviewFlags(t *testing.T) {
+	zipWith := func(lua string) []byte {
+		return makeZip(t, entry{name: "BezgelorFieldKit/toc.xml", body: toc}, entry{name: "BezgelorFieldKit/FieldKit.lua", body: lua})
+	}
+	m, err := Inspect(zipWith("-- harmless\nlocal x = 1"))
+	if err != nil || len(m.Flags) != 0 {
+		t.Fatalf("clean: %v %v", m.Flags, err)
+	}
+	m, err = Inspect(zipWith("local m = MarketplaceLib.GetItem()\nChatSystemLib.Command('/say hi')\nMarketplaceLib.Again()"))
+	if err != nil || strings.Join(m.Flags, ",") != "marketplace,sends chat" {
+		t.Fatalf("flags: %v %v", m.Flags, err)
+	}
+	// Only Lua is read: the same words in a README raise nothing.
+	m, err = Inspect(makeZip(t, entry{name: "BezgelorFieldKit/toc.xml", body: toc}, entry{name: "BezgelorFieldKit/README.md", body: "uses MarketplaceLib"}))
+	if err != nil || len(m.Flags) != 0 {
+		t.Fatalf("README: %v %v", m.Flags, err)
+	}
+}

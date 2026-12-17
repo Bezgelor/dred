@@ -315,8 +315,12 @@ never public. Moderators can withdraw a published release with a public reason. 
 (`/terms`) once before their first release. Project-scoped upload tokens (shown once, kept as a hash, revocable, ten
 working per project) publish through `POST /api/v1/projects/:id/releases` with the same checks and hold rule, as the account that made
 them. Reports and copyright claims (3.7) are built: a report or claim form on every project, reports in the
-moderators' queue closed with a kept note, and hide or list again from the project page. Still to come: the
-scanner and the review flags, a designated agent's details on the claim page, and mail to authors.
+moderators' queue closed with a kept note, and hide or list again from the project page. The extension allowlist is
+enforced for every upload (staff too), with a few extensionless names such as LICENSE let through, and a file that
+begins like a program (ELF, Mach-O, Windows, a shell script) is refused whatever its name. Four review flags
+(marketplace, mail, trade, sends chat) are found by looking for the game API's names in the Lua; the names are
+unconfirmed against the client (section 5) and a flagged release is held for a person. Still to come: the
+scanner (ClamAV), a designated agent's details on the claim page, and mail to authors.
 
 ### 3.5 Signing
 

@@ -348,7 +348,7 @@ func (s *Server) publish(ctx context.Context, p catalog.Project, actor int64, ad
 			return catalog.Release{}, &refusal{http.StatusForbidden, "Accept the upload terms first: tick the box on the upload or import page, or read them at /terms."}, nil
 		}
 	}
-	reasons, err := s.holdReasons(ctx, p, actor, addr, staff)
+	reasons, err := s.holdReasons(ctx, p, actor, addr, staff, m.Flags)
 	if err != nil {
 		return catalog.Release{}, nil, err
 	}
