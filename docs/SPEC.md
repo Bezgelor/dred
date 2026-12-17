@@ -54,8 +54,9 @@ Settled by Kaihanga (2026-12-17):
 
 * **Decision 9, Native client mods:** DRED carries native client mods in full (section 1.4), as a separate class with
   stricter rules: source required, built and signed by DRED from a tagged commit, a person reviews every release,
-  explicit consent to install, installed and updated by the app. No link-only stage: a native mod is listed when
-  DRED can build, sign and ship it.
+  explicit consent to install, installed and updated by the app. Amended by Kaihanga (2026-12-17): a native mod
+  whose author does not build on DRED may be listed for discovery only, a link to the author's own page that DRED
+  neither builds, hosts nor installs (section 1.4.1).
 * **Decision 10, The forge comes forward:** git.bezgelor.com is built with phase 1b, not deferred to a later phase,
   so an author can host, build, sign and publish end to end on Bezgelor (section 7). Old WildStar addons stay as
   decision 2 says (mirrored where their licence allows, linked otherwise): that limit is legal, not a choice.
@@ -164,6 +165,22 @@ Rules for the class:
    only on request.
 8. **Withdrawal is fast:** a withdrawn native release is pulled from the feed, and the app offers to remove or roll
    back an installed copy on its next check.
+
+#### 1.4.1 Discovery-only listings (decision 9, amended 2026-12-17)
+
+An author who ships a native mod through their own channels (Discord, a GitHub release) can still be found on
+DRED, but DRED vouches for nothing it did not build:
+
+* **Marked as such:** a "Not built or checked by DRED" badge on the listing and wherever it appears, and the page
+  says what that means (native code, the player's full rights, no review, no signature).
+* **No download from DRED:** no file is hosted and there is no download button; the listing links to the author's
+  page, which the player leaves DRED to reach.
+* **Never installed or updated by the app,** and absent from the app's feed.
+* **Out of the default results:** search and browse show discovery listings only when asked ("include unbuilt
+  native mods").
+* **Reports and takedowns apply** as for any listing (3.7), and a moderator approves each new listing.
+* **Upgrade path:** the page offers the author the build on DRED (linked or on the forge, section 7.1); the first
+  release DRED builds, reviews and signs replaces the badge, and the listing keeps its id.
 
 ---
 
