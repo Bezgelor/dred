@@ -1,0 +1,13 @@
+{{define "content"}}<div class="narrow">
+<h1>{{.Viewer.User.DisplayName}}</h1>
+<p class="by">Account {{.Viewer.User.ID}} · <a href="/u/{{.Viewer.User.ID}}">public page</a></p>
+<h2>Roles</h2>
+<div class="chips">{{range .Viewer.Roles}}<span class="chip t-acc">{{.}}</span>{{else}}<span>none</span>{{end}}</div>
+<h2>Signs in with</h2>
+<table><tr><th>Provider</th><th>Subject</th><th>Email</th><th>Since</th></tr>
+{{range .D.Identities}}<tr><td>{{.Provider}}</td><td class="mono">{{.Subject}}</td><td>{{.Email}}{{if and .Email (not .EmailVerified)}} <span class="chip t-warn">unverified</span>{{end}}</td><td>{{date .CreatedAt}}</td></tr>{{end}}
+</table>
+{{if .D.Linkable}}<h2>Link another</h2><div class="providers">{{range .D.Linkable}}<a class="btn ghost" href="/auth/{{.Name}}/login?link=1">Link {{.Label}}</a>{{end}}</div>{{end}}
+<h2>Session</h2>
+<form method="post" action="/signout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn ghost" type="submit">Sign out</button></form>
+</div>{{end}}

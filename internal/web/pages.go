@@ -1,0 +1,312 @@
+package web
+
+import (
+	"errors"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"dred/internal/catalog"
+)
+
+const pageSize = 20
+
+func (s *Server) home(w http.ResponseWriter, r *http.Request) {
+	recent, total, err := s.store.SearchProjects(r.Context(), catalog.SearchQuery{Sort: catalog.SortUpdated, Limit: 8})
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	popular, _, err := s.store.SearchProjects(r.Context(), catalog.SearchQuery{Sort: catalog.SortDownloads, Limit: 3})
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "home", "", map[string]any{"Recent": recent, "Popular": popular, "Total": total})
+}
+
+// searchFromQuery reads the browse filters shared by the page and the API.
+func searchFromQuery(q url.Values) (catalog.SearchQuery, int) {
+	sq := catalog.SearchQuery{
+		Text:     strings.TrimSpace(q.Get("q")),
+		Kind:     catalog.Kind(q.Get("kind")),
+		Category: q.Get("category"),
+		Channel:  catalog.Channel(q.Get("channel")),
+		Sort:     q.Get("sort"),
+	}
+	if len(sq.Text) > 100 {
+		sq.Text = sq.Text[:100]
+	}
+	if !sq.Kind.Valid() {
+		sq.Kind = ""
+	}
+	if !sq.Channel.Valid() {
+		sq.Channel = ""
+	}
+	if sq.Sort != catalog.SortName && sq.Sort != catalog.SortDownloads {
+		sq.Sort = catalog.SortUpdated
+	}
+	if n, err := strconv.Atoi(q.Get("api")); err == nil && n > 0 {
+		sq.APIVersion = n
+	}
+	page, _ := strconv.Atoi(q.Get("page"))
+	return sq, max(page, 1)
+}
+
+type browseData struct {
+	Q        catalog.SearchQuery
+	Projects []catalog.Project
+	Total    int
+	Page     int
+	Pages    int
+	PrevURL  string
+	NextURL  string
+}
+
+func (s *Server) browse(w http.ResponseWriter, r *http.Request) {
+	sq, pg := searchFromQuery(r.URL.Query())
+	sq.Limit, sq.Offset = pageSize, (pg-1)*pageSize
+	if v := viewerFrom(r); v != nil && v.Staff {
+		sq.IncludeHidden = r.URL.Query().Get("all") == "1"
+	}
+	ps, total, err := s.store.SearchProjects(r.Context(), sq)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	d := browseData{Q: sq, Projects: ps, Total: total, Page: pg, Pages: max((total+pageSize-1)/pageSize, 1)}
+	link := func(p int) string {
+		q := r.URL.Query()
+		q.Set("page", strconv.Itoa(p))
+		return "/projects?" + q.Encode()
+	}
+	if pg > 1 {
+		d.PrevURL = link(pg - 1)
+	}
+	if pg < d.Pages {
+		d.NextURL = link(pg + 1)
+	}
+	s.render(w, r, http.StatusOK, "browse", "Browse", d)
+}
+
+// visibleProject loads a project the viewer may see: listed and archived ones
+// for everyone, the rest for staff and its owners.
+func (s *Server) visibleProject(r *http.Request, id string) (catalog.Project, bool, error) {
+	if !catalog.ValidProjectID(id) {
+		return catalog.Project{}, false, nil
+	}
+	p, err := s.store.Project(r.Context(), id)
+	if errors.Is(err, catalog.ErrNotFound) {
+		return catalog.Project{}, false, nil
+	}
+	if err != nil {
+		return catalog.Project{}, false, err
+	}
+	if p.State.Public() || s.privileged(r, p) {
+		return p, true, nil
+	}
+	return catalog.Project{}, false, nil
+}
+
+// privileged reports whether the viewer is staff or an owner of p.
+func (s *Server) privileged(r *http.Request, p catalog.Project) bool {
+	v := viewerFrom(r)
+	if v == nil {
+		return false
+	}
+	if v.Staff {
+		return true
+	}
+	for _, o := range p.Owners {
+		if o.ID == v.User.ID {
+			return true
+		}
+	}
+	return false
+}
+
+// releaseVisible: published and withdrawn releases are public (withdrawn ones
+// stay listed with their reason, spec 3.2); checking and held only for staff
+// and owners.
+func releaseVisible(r catalog.Release, privileged bool) bool {
+	return privileged || r.State == catalog.ReleasePublished || r.State == catalog.ReleaseWithdrawn
+}
+
+type channelLatest struct {
+	Channel catalog.Channel
+	Release catalog.Release
+}
+
+type projectData struct {
+	P          catalog.Project
+	Releases   []catalog.Release
+	Latest     []channelLatest
+	Current    *catalog.Release
+	Dependents []string
+	CanUpload  bool
+}
+
+// latestByChannel picks the newest published release of each channel
+// (releases come newest first).
+func latestByChannel(rs []catalog.Release) []channelLatest {
+	var out []channelLatest
+	for _, ch := range catalog.Channels {
+		for _, r := range rs {
+			if r.Channel == ch && r.State == catalog.ReleasePublished {
+				out = append(out, channelLatest{ch, r})
+				break
+			}
+		}
+	}
+	return out
+}
+
+func (s *Server) project(w http.ResponseWriter, r *http.Request) {
+	p, ok, err := s.visibleProject(r, r.PathValue("id"))
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	priv := s.privileged(r, p)
+	all, err := s.store.Releases(r.Context(), p.ID, false)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	var rs []catalog.Release
+	for _, rel := range all {
+		if releaseVisible(rel, priv) {
+			rs = append(rs, rel)
+		}
+	}
+	deps, err := s.store.Dependents(r.Context(), p.ID)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	d := projectData{P: p, Releases: rs, Latest: latestByChannel(rs), Dependents: deps}
+	if len(d.Latest) > 0 {
+		d.Current = &d.Latest[0].Release
+	}
+	if v := viewerFrom(r); v != nil && v.Staff && p.Kind == catalog.KindAddon {
+		d.CanUpload = true
+	}
+	s.render(w, r, http.StatusOK, "project", p.Name, d)
+}
+
+// loadRelease resolves /p/{id}/v/{version} for the viewer.
+func (s *Server) loadRelease(r *http.Request) (catalog.Project, catalog.Release, bool, error) {
+	p, ok, err := s.visibleProject(r, r.PathValue("id"))
+	if err != nil || !ok {
+		return catalog.Project{}, catalog.Release{}, false, err
+	}
+	v, err := catalog.ParseVersion(r.PathValue("version"))
+	if err != nil {
+		return catalog.Project{}, catalog.Release{}, false, nil
+	}
+	rel, err := s.store.Release(r.Context(), p.ID, v)
+	if errors.Is(err, catalog.ErrNotFound) {
+		return catalog.Project{}, catalog.Release{}, false, nil
+	}
+	if err != nil {
+		return catalog.Project{}, catalog.Release{}, false, err
+	}
+	if !releaseVisible(rel, s.privileged(r, p)) {
+		return catalog.Project{}, catalog.Release{}, false, nil
+	}
+	return p, rel, true, nil
+}
+
+func (s *Server) release(w http.ResponseWriter, r *http.Request) {
+	p, rel, ok, err := s.loadRelease(r)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	s.render(w, r, http.StatusOK, "release", p.Name+" "+rel.Version.String(), map[string]any{"P": p, "R": rel})
+}
+
+// download serves a published release's file and counts it (a number per
+// release per day; nothing about who). The front web server may serve the
+// same files directly; this path keeps a lone DRED complete.
+func (s *Server) download(w http.ResponseWriter, r *http.Request) {
+	_, rel, ok, err := s.loadRelease(r)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	if rel.State != catalog.ReleasePublished {
+		http.Error(w, "this release is "+string(rel.State)+": "+rel.WithdrawnReason, http.StatusGone)
+		return
+	}
+	f, err := s.blobs.Open(rel.FileSHA256, ".zip")
+	if err != nil {
+		s.log.Error("release file missing", "project", rel.ProjectID, "version", rel.Version.String(), "sha256", rel.FileSHA256, "err", err)
+		http.Error(w, "file unavailable", http.StatusInternalServerError)
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		http.Error(w, "file unavailable", http.StatusInternalServerError)
+		return
+	}
+	if r.Header.Get("Range") == "" {
+		if err := s.store.CountDownload(r.Context(), rel.ID, s.now()); err != nil {
+			s.log.Error("count download", "err", err)
+		}
+	}
+	h := w.Header()
+	h.Set("Content-Type", "application/zip")
+	h.Set("Content-Disposition", `attachment; filename="`+rel.FileName+`"`)
+	h.Set("X-Checksum-Sha256", rel.FileSHA256)
+	h.Set("Cache-Control", "public, max-age=31536000, immutable")
+	http.ServeContent(w, r, "", st.ModTime(), f)
+}
+
+func (s *Server) author(w http.ResponseWriter, r *http.Request) {
+	uid, err := strconv.ParseInt(r.PathValue("uid"), 10, 64)
+	if err != nil {
+		s.notFound(w, r)
+		return
+	}
+	u, err := s.store.User(r.Context(), uid)
+	if errors.Is(err, catalog.ErrNotFound) || (err == nil && u.Banned) {
+		s.notFound(w, r)
+		return
+	}
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	ps, _, err := s.store.SearchProjects(r.Context(), catalog.SearchQuery{OwnerID: uid, Sort: catalog.SortName, Limit: 200})
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "author", u.DisplayName, map[string]any{"U": u, "Projects": ps})
+}
+
+func (s *Server) auditLog(w http.ResponseWriter, r *http.Request) {
+	pg, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	pg = max(pg, 1)
+	es, err := s.store.AuditLog(r.Context(), 100, (pg-1)*100)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "audit", "Audit log", map[string]any{"Entries": es, "Page": pg, "More": len(es) == 100})
+}

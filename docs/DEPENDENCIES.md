@@ -1,0 +1,37 @@
+# Dependencies
+
+DRED keeps to the Go standard library and as few well-known libraries as possible. Anything beyond a SQLite driver,
+an OIDC/JWT library and a migration tool needs Kaihanga's approval first.
+
+## Direct
+
+| Module | Version | Why | Instead of |
+|---|---|---|---|
+| `modernc.org/sqlite` | v1.60.1 | The SQLite driver (`database/sql`), the default database. Pure Go, so the binary builds with `CGO_ENABLED=0` and cross-compiles. | `mattn/go-sqlite3`, which needs cgo and a C compiler |
+| `github.com/go-jose/go-jose/v4` | v4.1.4 | Checks OIDC ID tokens: JWS signature verification (RS256, PS256, ES256, EdDSA), JWKS parsing, standard claim checks. Also signs tokens in the test stub provider. | Hand-written JWT checks, which are easy to get subtly wrong |
+
+## Indirect
+
+These come with `modernc.org/sqlite`: `modernc.org/libc`, `modernc.org/mathutil`, `modernc.org/memory`,
+`golang.org/x/sys`, `github.com/dustin/go-humanize`, `github.com/google/uuid`, `github.com/mattn/go-isatty`,
+`github.com/ncruces/go-strftime`, `github.com/remyoudompheng/bigfft`. `go.sum` pins them all.
+
+## Written here instead of taken as a dependency
+
+* **Migrations:** a small runner in `internal/sqlitestore` applies the embedded `migrations/NNNN_*.sql` files in
+  order, each in a transaction, recorded in `schema_migrations`. No migration tool was needed.
+* **The OIDC client flow** (discovery, authorisation URL, PKCE S256, token exchange): standard library HTTP, with
+  go-jose only for the token checks. `coreos/go-oidc` and `golang.org/x/oauth2` were not needed.
+* **GitHub sign-in:** standard library HTTP (GitHub is OAuth 2, not OIDC, for users).
+* **Passwords:** PBKDF2-HMAC-SHA256, 600,000 iterations, from the standard library's `crypto/pbkdf2` (Go 1.24+).
+* **Rate limiting, CSRF, sessions, templates, the content-addressed store:** standard library.
+
+## Not added yet: decisions for later phases
+
+* **Markdown with sanitising** (spec 3.2, project descriptions): would need a renderer and an HTML sanitiser (for
+  example `yuin/goldmark` and `microcosm-cc/bluemonday`). Phase 1a shows descriptions as escaped plain text with
+  paragraphs. Needs approval.
+* **WebP re-encoding of screenshots** (spec 3.2): the standard library cannot write WebP. Needs a decision when
+  screenshots are built.
+* **PostgreSQL** (decision 12): a driver such as `jackc/pgx` behind the same `catalog.Store` interface. Needs approval
+  when it is built.

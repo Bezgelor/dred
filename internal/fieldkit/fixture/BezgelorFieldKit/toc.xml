@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- DRED seed fixture: stands in for the Field Kit zip the Bezgelor portal builds. It loads no code. -->
+<Addon Name="BezgelorFieldKit" Version="1.1.14" APIVersion="16" Author="Bezgelor" Description="Testing and bug reporting for Bezgelor servers.">
+</Addon>

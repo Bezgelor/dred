@@ -1,0 +1,256 @@
+package web
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+
+	"dred/internal/addonzip"
+	"dred/internal/catalog"
+)
+
+var (
+	categoryRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+	// An SPDX licence expression, loosely: ids joined by AND, OR or WITH.
+	spdxRe = regexp.MustCompile(`^[A-Za-z0-9.+-]+(?: (?:AND|OR|WITH) [A-Za-z0-9.+-]+)*$`)
+)
+
+type projectForm struct {
+	ID, Kind, Name, Summary, Description, License, SourceURL, IssuesURL, DiscordURL, Categories, State string
+	Error                                                                                              string
+}
+
+func (s *Server) newProjectForm(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, http.StatusOK, "project_new", "New project", projectForm{Kind: string(catalog.KindAddon), State: string(catalog.StateListed)})
+}
+
+func validURL(raw string) bool {
+	if raw == "" {
+		return true
+	}
+	u, err := url.Parse(raw)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" && len(raw) <= 300
+}
+
+// validate checks the form and builds the project.
+func (f *projectForm) validate(bezgelor bool) (catalog.Project, error) {
+	p := catalog.Project{
+		ID: strings.TrimSpace(f.ID), Kind: catalog.Kind(f.Kind), Name: strings.TrimSpace(f.Name), Summary: strings.TrimSpace(f.Summary),
+		Description: strings.TrimSpace(f.Description), License: strings.TrimSpace(f.License), SourceURL: strings.TrimSpace(f.SourceURL),
+		IssuesURL: strings.TrimSpace(f.IssuesURL), DiscordURL: strings.TrimSpace(f.DiscordURL), State: catalog.ProjectState(f.State),
+	}
+	switch {
+	case !catalog.ValidProjectID(p.ID):
+		return p, errors.New("Id: lower case letters, digits and dashes, up to 64, no dash at either end. It never changes.")
+	case !p.Kind.Valid():
+		return p, errors.New("Kind: addon or module.")
+	case p.Kind == catalog.KindModule && !bezgelor:
+		return p, errors.New("Server modules are a Bezgelor feature, off on this DRED.")
+	case p.Name == "" || utf8.RuneCountInString(p.Name) > 80:
+		return p, errors.New("Name: 1 to 80 characters.")
+	case utf8.RuneCountInString(p.Summary) > 200:
+		return p, errors.New("Summary: at most 200 characters.")
+	case len(p.Description) > 20000:
+		return p, errors.New("Description: at most 20,000 characters.")
+	case !spdxRe.MatchString(p.License) || len(p.License) > 100:
+		return p, errors.New("Licence: an SPDX identifier or expression, such as MIT or AGPL-3.0-only.")
+	case !validURL(p.SourceURL) || !validURL(p.IssuesURL) || !validURL(p.DiscordURL):
+		return p, errors.New("Links: full http(s) addresses, or empty.")
+	case !p.State.Valid():
+		return p, errors.New("State: draft, listed, hidden or archived.")
+	}
+	for _, c := range strings.Split(f.Categories, ",") {
+		if c = strings.ToLower(strings.TrimSpace(c)); c == "" {
+			continue
+		}
+		if !categoryRe.MatchString(c) {
+			return p, fmt.Errorf("Category %q: lower case letters, digits and dashes.", c)
+		}
+		p.Categories = append(p.Categories, c)
+	}
+	if len(p.Categories) > 5 {
+		return p, errors.New("At most five categories.")
+	}
+	return p, nil
+}
+
+func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	if err := r.ParseForm(); err != nil || !s.checkPost(r) {
+		s.errorPage(w, r, http.StatusForbidden, "Form expired", "Reload the page and try again.")
+		return
+	}
+	g := r.PostFormValue
+	f := projectForm{ID: g("id"), Kind: g("kind"), Name: g("name"), Summary: g("summary"), Description: g("description"), License: g("license"),
+		SourceURL: g("source_url"), IssuesURL: g("issues_url"), DiscordURL: g("discord_url"), Categories: g("categories"), State: g("state")}
+	p, err := f.validate(s.cfg.Bezgelor.Enabled)
+	if err == nil {
+		v := viewerFrom(r)
+		p.CreatedAt, p.UpdatedAt = s.now(), s.now()
+		err = s.store.CreateProject(r.Context(), p, []int64{v.User.ID})
+		if errors.Is(err, catalog.ErrConflict) {
+			err = errors.New("A project with this id already exists.")
+		} else if err != nil {
+			s.serverError(w, r, err)
+			return
+		} else {
+			s.audit(r, v.User.ID, "project.create", "project:"+p.ID, string(p.State))
+			http.Redirect(w, r, "/p/"+p.ID, http.StatusSeeOther)
+			return
+		}
+	}
+	f.Error = err.Error()
+	s.render(w, r, http.StatusUnprocessableEntity, "project_new", "New project", f)
+}
+
+type uploadData struct {
+	P         catalog.Project
+	Channel   string
+	Changelog string
+	Error     string
+	MaxMB     int
+}
+
+func (s *Server) uploadProject(w http.ResponseWriter, r *http.Request) (catalog.Project, bool) {
+	p, ok, err := s.visibleProject(r, r.PathValue("id"))
+	if err != nil {
+		s.serverError(w, r, err)
+		return p, false
+	}
+	if !ok {
+		s.notFound(w, r)
+		return p, false
+	}
+	if p.Kind != catalog.KindAddon {
+		s.errorPage(w, r, http.StatusConflict, "Not yet", "Server module releases come with phase 1c; only addon zips are taken now.")
+		return p, false
+	}
+	return p, true
+}
+
+func (s *Server) uploadForm(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.uploadProject(w, r)
+	if !ok {
+		return
+	}
+	s.render(w, r, http.StatusOK, "upload", "Upload a release", uploadData{P: p, Channel: string(catalog.ChannelRelease), MaxMB: s.cfg.MaxUploadMB})
+}
+
+// uploadRelease takes a staff upload of an addon zip: the version, API
+// versions and dependencies are read from its toc.xml and dred.json, the file
+// is stored under its SHA-256, and the release is published. Open uploads,
+// the check pipeline and signed records are phase 1b.
+func (s *Server) uploadRelease(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.uploadProject(w, r)
+	if !ok {
+		return
+	}
+	limit := int64(s.cfg.MaxUploadMB) << 20
+	r.Body = http.MaxBytesReader(w, r.Body, limit+1<<20)
+	if err := r.ParseMultipartForm(1 << 20); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			s.render(w, r, http.StatusRequestEntityTooLarge, "upload", "Upload a release", uploadData{P: p, MaxMB: s.cfg.MaxUploadMB,
+				Error: fmt.Sprintf("The file is larger than %d MB.", s.cfg.MaxUploadMB)})
+			return
+		}
+		s.errorPage(w, r, http.StatusBadRequest, "Bad upload", "The form could not be read.")
+		return
+	}
+	defer r.MultipartForm.RemoveAll()
+	if !s.checkPost(r) {
+		s.errorPage(w, r, http.StatusForbidden, "Form expired", "Reload the page and try again.")
+		return
+	}
+	d := uploadData{P: p, Channel: r.PostFormValue("channel"), Changelog: strings.TrimSpace(r.PostFormValue("changelog")), MaxMB: s.cfg.MaxUploadMB}
+	fail := func(status int, msg string) {
+		d.Error = msg
+		s.render(w, r, status, "upload", "Upload a release", d)
+	}
+	if len(d.Changelog) > 20000 {
+		fail(http.StatusUnprocessableEntity, "Changelog: at most 20,000 characters.")
+		return
+	}
+	file, _, err := r.FormFile("file")
+	if err != nil {
+		fail(http.StatusUnprocessableEntity, "Choose a zip file.")
+		return
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if int64(len(data)) > limit {
+		fail(http.StatusRequestEntityTooLarge, fmt.Sprintf("The file is larger than %d MB.", s.cfg.MaxUploadMB))
+		return
+	}
+	m, err := addonzip.Inspect(data)
+	if err != nil {
+		fail(http.StatusUnprocessableEntity, "The zip was refused: "+err.Error()+".")
+		return
+	}
+	rel, err := releaseFromManifest(p, m, catalog.Channel(d.Channel))
+	if err != nil {
+		fail(http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	if want := strings.TrimSpace(r.PostFormValue("version")); want != "" && want != m.Version.String() {
+		fail(http.StatusUnprocessableEntity, fmt.Sprintf("You expected version %s but toc.xml says %s.", want, m.Version))
+		return
+	}
+	sum, size, err := s.blobs.Put(bytes.NewReader(data), ".zip")
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	v := viewerFrom(r)
+	now := s.now()
+	rel.Changelog, rel.FileSHA256, rel.FileSize = d.Changelog, sum, size
+	rel.State, rel.UploadedBy, rel.UploadAddr, rel.CreatedAt, rel.PublishedAt = catalog.ReleasePublished, v.User.ID, s.clientAddr(r), now, now
+	if _, err := s.store.CreateRelease(r.Context(), rel); errors.Is(err, catalog.ErrConflict) {
+		fail(http.StatusConflict, "Version "+rel.Version.String()+" already exists. Versions are never replaced: raise the version.")
+		return
+	} else if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.audit(r, v.User.ID, "release.publish", "project:"+p.ID+"@"+rel.Version.String(), "sha256 "+sum)
+	http.Redirect(w, r, "/p/"+p.ID+"/v/"+rel.Version.String(), http.StatusSeeOther)
+}
+
+// releaseFromManifest checks a zip's manifest against the project and the
+// form's channel, and builds the release.
+func releaseFromManifest(p catalog.Project, m addonzip.Manifest, channel catalog.Channel) (catalog.Release, error) {
+	rel := catalog.Release{ProjectID: p.ID, Version: m.Version, APIVersions: m.APIVersions, FileName: m.Folder + "-" + m.Version.String() + ".zip"}
+	if channel != "" && !channel.Valid() {
+		return rel, errors.New("Channel: release, beta or alpha.")
+	}
+	rel.Channel = channel
+	if m.DRED != nil {
+		if m.DRED.ID != p.ID {
+			return rel, fmt.Errorf("dred.json says this is %q, not %q.", m.DRED.ID, p.ID)
+		}
+		if m.DRED.Channel != "" {
+			if channel != "" && channel != m.DRED.Channel {
+				return rel, fmt.Errorf("The form says channel %s but dred.json says %s.", channel, m.DRED.Channel)
+			}
+			rel.Channel = m.DRED.Channel
+		}
+		if m.DRED.License != "" && m.DRED.License != p.License {
+			return rel, fmt.Errorf("dred.json licence %s differs from the project's %s.", m.DRED.License, p.License)
+		}
+		rel.Dependencies, rel.Bezgelor = m.DRED.Dependencies, m.DRED.Bezgelor
+	}
+	if rel.Channel == "" {
+		rel.Channel = catalog.ChannelRelease
+	}
+	return rel, nil
+}

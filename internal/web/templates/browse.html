@@ -1,0 +1,21 @@
+{{define "content"}}
+<h1>Browse</h1>
+<form class="filters" method="get" action="/projects">
+  <div><label for="q">Search</label><input id="q" type="search" name="q" value="{{.D.Q.Text}}"></div>
+  {{if .Bezgelor}}<div><label for="kind">Kind</label><select id="kind" name="kind"><option value="">any</option>
+    <option value="addon"{{if eq .D.Q.Kind "addon"}} selected{{end}}>addon</option><option value="module"{{if eq .D.Q.Kind "module"}} selected{{end}}>server module</option></select></div>{{end}}
+  <div><label for="category">Category</label><input id="category" name="category" value="{{.D.Q.Category}}"></div>
+  <div><label for="channel">Has a release on</label><select id="channel" name="channel"><option value="">any channel</option>
+    {{range $c := (list "release" "beta" "alpha")}}<option value="{{$c}}"{{if eq (print $.D.Q.Channel) $c}} selected{{end}}>{{$c}}</option>{{end}}</select></div>
+  <div><label for="api">Client API version</label><input id="api" name="api" inputmode="numeric" value="{{if .D.Q.APIVersion}}{{.D.Q.APIVersion}}{{end}}" placeholder="16"></div>
+  <div><label for="sort">Sort</label><select id="sort" name="sort">
+    <option value="updated"{{if eq .D.Q.Sort "updated"}} selected{{end}}>recently updated</option>
+    <option value="downloads"{{if eq .D.Q.Sort "downloads"}} selected{{end}}>most downloaded</option>
+    <option value="name"{{if eq .D.Q.Sort "name"}} selected{{end}}>name</option></select></div>
+  <div><button class="btn" type="submit">Filter</button></div>
+</form>
+<div class="bar"><span>{{.D.Total}} found</span>{{with .Viewer}}{{if .Staff}}<a href="/projects?all=1">include drafts and hidden</a>{{end}}{{end}}</div>
+{{if .D.Projects}}<div class="rows">{{range .D.Projects}}{{template "row" .}}{{end}}</div>
+{{else}}<p class="empty">No project matches.</p>{{end}}
+{{if gt .D.Pages 1}}<div class="pager">{{if .D.PrevURL}}<a class="btn ghost" href="{{.D.PrevURL}}">Previous</a>{{end}}<span>page {{.D.Page}} of {{.D.Pages}}</span>{{if .D.NextURL}}<a class="btn ghost" href="{{.D.NextURL}}">Next</a>{{end}}</div>{{end}}
+{{end}}

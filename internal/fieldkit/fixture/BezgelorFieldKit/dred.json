@@ -1,0 +1,8 @@
+{
+  "id": "bezgelor-field-kit",
+  "version": "1.1.14",
+  "channel": "release",
+  "license": "AGPL-3.0-only",
+  "dependencies": [],
+  "bezgelor": ">= 1.2.0"
+}

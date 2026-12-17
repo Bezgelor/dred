@@ -1,0 +1,14 @@
+{{define "content"}}<div class="narrow">
+<p class="by"><a href="/p/{{.D.P.ID}}">{{.D.P.Name}}</a></p>
+<h1>Upload a release</h1>
+<p class="by" style="margin-top:4px">An addon zip with one top folder and its toc.xml; a dred.json beside it adds the channel and dependencies. The version is read from toc.xml. Up to {{.D.MaxMB}} MB. Published at once: staff uploads skip the review that open uploads will get.</p>
+{{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
+<form method="post" action="/p/{{.D.P.ID}}/releases" enctype="multipart/form-data" class="rivet card" style="margin-top:14px">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label for="file">Zip</label><input id="file" name="file" type="file" accept=".zip,application/zip" required>
+  <label for="version">Expected version <small>optional check against toc.xml</small></label><input id="version" name="version" placeholder="1.1.14">
+  <label for="channel">Channel <small>dred.json wins if it names one</small></label><select id="channel" name="channel">{{range $c := (list "release" "beta" "alpha")}}<option value="{{$c}}"{{if eq $.D.Channel $c}} selected{{end}}>{{$c}}</option>{{end}}</select>
+  <label for="changelog">What changed</label><textarea id="changelog" name="changelog">{{.D.Changelog}}</textarea>
+  <p style="margin-top:14px"><button class="btn" type="submit">Publish</button></p>
+</form>
+</div>{{end}}

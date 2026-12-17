@@ -1,0 +1,234 @@
+package web
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"time"
+
+	"dred/internal/catalog"
+)
+
+// The open read API (spec 3.6): JSON, no key, cached, limited per address.
+// Only listed and archived projects, and their published and withdrawn
+// releases, are visible through it.
+
+type apiOwner struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+type apiLinks struct {
+	Page    string `json:"page"`
+	Source  string `json:"source,omitempty"`
+	Issues  string `json:"issues,omitempty"`
+	Discord string `json:"discord,omitempty"`
+}
+
+type apiProject struct {
+	ID          string            `json:"id"`
+	Kind        catalog.Kind      `json:"kind"`
+	Name        string            `json:"name"`
+	Summary     string            `json:"summary"`
+	Description string            `json:"description,omitempty"`
+	License     string            `json:"license"`
+	Categories  []string          `json:"categories"`
+	State       string            `json:"state"`
+	Owners      []apiOwner        `json:"owners"`
+	Links       apiLinks          `json:"links"`
+	Downloads   int64             `json:"downloads"`
+	CreatedAt   time.Time         `json:"created_at"`
+	UpdatedAt   time.Time         `json:"updated_at"`
+	Latest      map[string]string `json:"latest,omitempty"` // channel -> version
+}
+
+type apiFile struct {
+	Name   string `json:"name"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+	URL    string `json:"url"`
+}
+
+type apiRelease struct {
+	Project         string               `json:"project"`
+	Version         string               `json:"version"`
+	Channel         catalog.Channel      `json:"channel"`
+	State           catalog.ReleaseState `json:"state"`
+	WithdrawnReason string               `json:"withdrawn_reason,omitempty"`
+	APIVersions     []int                `json:"api_versions"`
+	Bezgelor        string               `json:"bezgelor,omitempty"`
+	Dependencies    []catalog.Dependency `json:"dependencies"`
+	Changelog       string               `json:"changelog,omitempty"`
+	File            *apiFile             `json:"file,omitempty"`
+	PublishedAt     time.Time            `json:"published_at"`
+	Downloads       int64                `json:"downloads"`
+}
+
+func (s *Server) toAPIProject(p catalog.Project, full bool) apiProject {
+	a := apiProject{ID: p.ID, Kind: p.Kind, Name: p.Name, Summary: p.Summary, License: p.License, Categories: p.Categories, State: string(p.State),
+		Links:     apiLinks{Page: s.cfg.BaseURL + "/p/" + p.ID, Source: p.SourceURL, Issues: p.IssuesURL, Discord: p.DiscordURL},
+		Downloads: p.Downloads, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, Owners: []apiOwner{}}
+	if a.Categories == nil {
+		a.Categories = []string{}
+	}
+	for _, o := range p.Owners {
+		a.Owners = append(a.Owners, apiOwner{o.ID, o.DisplayName})
+	}
+	if full {
+		a.Description = p.Description
+	}
+	return a
+}
+
+func (s *Server) toAPIRelease(r catalog.Release) apiRelease {
+	a := apiRelease{Project: r.ProjectID, Version: r.Version.String(), Channel: r.Channel, State: r.State, WithdrawnReason: r.WithdrawnReason,
+		APIVersions: r.APIVersions, Bezgelor: r.Bezgelor, Dependencies: r.Dependencies, Changelog: r.Changelog,
+		PublishedAt: r.PublishedAt, Downloads: r.Downloads}
+	if a.APIVersions == nil {
+		a.APIVersions = []int{}
+	}
+	if a.Dependencies == nil {
+		a.Dependencies = []catalog.Dependency{}
+	}
+	if !s.cfg.Bezgelor.Enabled {
+		a.Bezgelor = ""
+	}
+	if r.State == catalog.ReleasePublished {
+		a.File = &apiFile{Name: r.FileName, Size: r.FileSize, SHA256: r.FileSHA256,
+			URL: s.cfg.BaseURL + "/p/" + r.ProjectID + "/v/" + r.Version.String() + "/download"}
+	}
+	return a
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	if status == http.StatusOK {
+		w.Header().Set("Cache-Control", "public, max-age=60")
+	} else {
+		w.Header().Set("Cache-Control", "no-store")
+	}
+	w.WriteHeader(status)
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	enc.Encode(v)
+}
+
+func writeJSONError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+func (s *Server) apiProjects(w http.ResponseWriter, r *http.Request) {
+	sq, pg := searchFromQuery(r.URL.Query())
+	sq.Limit, sq.Offset = 50, (pg-1)*50
+	ps, total, err := s.store.SearchProjects(r.Context(), sq)
+	if err != nil {
+		s.log.Error("api projects", "err", err)
+		writeJSONError(w, http.StatusInternalServerError, "server error")
+		return
+	}
+	out := struct {
+		Projects []apiProject `json:"projects"`
+		Total    int          `json:"total"`
+		Page     int          `json:"page"`
+		PerPage  int          `json:"per_page"`
+	}{Projects: []apiProject{}, Total: total, Page: pg, PerPage: 50}
+	for _, p := range ps {
+		out.Projects = append(out.Projects, s.toAPIProject(p, false))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// publicProject loads a project for the API: listed or archived only.
+func (s *Server) publicProject(w http.ResponseWriter, r *http.Request) (catalog.Project, bool) {
+	id := r.PathValue("id")
+	if !catalog.ValidProjectID(id) {
+		writeJSONError(w, http.StatusNotFound, "no such project")
+		return catalog.Project{}, false
+	}
+	p, err := s.store.Project(r.Context(), id)
+	if errors.Is(err, catalog.ErrNotFound) || (err == nil && !p.State.Public()) {
+		writeJSONError(w, http.StatusNotFound, "no such project")
+		return catalog.Project{}, false
+	}
+	if err != nil {
+		s.log.Error("api project", "err", err)
+		writeJSONError(w, http.StatusInternalServerError, "server error")
+		return catalog.Project{}, false
+	}
+	return p, true
+}
+
+func (s *Server) publicReleases(w http.ResponseWriter, r *http.Request, id string) ([]catalog.Release, bool) {
+	rs, err := s.store.Releases(r.Context(), id, false)
+	if err != nil {
+		s.log.Error("api releases", "err", err)
+		writeJSONError(w, http.StatusInternalServerError, "server error")
+		return nil, false
+	}
+	var out []catalog.Release
+	for _, rel := range rs {
+		if releaseVisible(rel, false) {
+			out = append(out, rel)
+		}
+	}
+	return out, true
+}
+
+func (s *Server) apiProject(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.publicProject(w, r)
+	if !ok {
+		return
+	}
+	rs, ok := s.publicReleases(w, r, p.ID)
+	if !ok {
+		return
+	}
+	a := s.toAPIProject(p, true)
+	a.Latest = map[string]string{}
+	for _, l := range latestByChannel(rs) {
+		a.Latest[string(l.Channel)] = l.Release.Version.String()
+	}
+	writeJSON(w, http.StatusOK, a)
+}
+
+func (s *Server) apiReleases(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.publicProject(w, r)
+	if !ok {
+		return
+	}
+	rs, ok := s.publicReleases(w, r, p.ID)
+	if !ok {
+		return
+	}
+	out := struct {
+		Releases []apiRelease `json:"releases"`
+	}{Releases: []apiRelease{}}
+	for _, rel := range rs {
+		out.Releases = append(out.Releases, s.toAPIRelease(rel))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) apiRelease(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.publicProject(w, r)
+	if !ok {
+		return
+	}
+	v, err := catalog.ParseVersion(r.PathValue("version"))
+	if err != nil {
+		writeJSONError(w, http.StatusNotFound, "no such release")
+		return
+	}
+	rel, err := s.store.Release(r.Context(), p.ID, v)
+	if errors.Is(err, catalog.ErrNotFound) || (err == nil && !releaseVisible(rel, false)) {
+		writeJSONError(w, http.StatusNotFound, "no such release")
+		return
+	}
+	if err != nil {
+		s.log.Error("api release", "err", err)
+		writeJSONError(w, http.StatusInternalServerError, "server error")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.toAPIRelease(rel))
+}

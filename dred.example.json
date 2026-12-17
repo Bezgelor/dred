@@ -1,0 +1,15 @@
+{
+  "listen": "127.0.0.1:8080",
+  "base_url": "http://localhost:8080",
+  "data_dir": "data",
+  "site_name": "DRED",
+  "local_passwords": true,
+  "admins": ["stub:1001"],
+  "bezgelor": {"enabled": true, "portal_url": ""},
+  "trust_proxy": false,
+  "rate_per_minute": 120,
+  "max_upload_mb": 20,
+  "providers": [
+    {"name": "stub", "label": "Local stub (testing only)", "type": "oidc", "issuer": "http://127.0.0.1:9000", "client_id": "dred", "client_secret": "dev-secret"}
+  ]
+}

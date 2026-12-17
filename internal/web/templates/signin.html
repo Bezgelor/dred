@@ -1,0 +1,15 @@
+{{define "content"}}<div class="narrow">
+<h1>Sign in</h1>
+<p class="by" style="margin-top:4px">Reading and downloading need no account. Signing in is for staff while uploads are closed.</p>
+{{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
+{{if .Providers}}<div class="providers">{{range .Providers}}<a class="btn big" href="/auth/{{.Name}}/login?return={{$.D.Return}}">Sign in with {{.Label}}</a>{{end}}</div>{{end}}
+{{if .D.Local}}<h2>DRED password</h2>
+<form method="post" action="/signin/local" class="rivet card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="return" value="{{.D.Return}}">
+  <label for="name">Name</label><input id="name" name="name" autocomplete="username" value="{{.D.Name}}" required>
+  <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
+  <p style="margin-top:12px"><button class="btn" type="submit">Sign in</button></p>
+</form>{{end}}
+{{if not (or .Providers .D.Local)}}<p class="empty">No sign-in provider is configured on this DRED.</p>{{end}}
+<p class="by" style="margin-top:14px">Each provider gives you its own DRED account. To use two, sign in with one and link the other from your account page: accounts are never joined by email.</p>
+</div>{{end}}

@@ -1,0 +1,20 @@
+{{define "content"}}<div class="narrow">
+<h1>New project</h1>
+{{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
+<form method="post" action="/staff/projects" class="rivet card" style="margin-top:14px">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label for="id">Id <small>stable forever: lower case, digits, dashes</small></label><input id="id" name="id" value="{{.D.ID}}" required pattern="[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?">
+  <label for="name">Name</label><input id="name" name="name" value="{{.D.Name}}" required maxlength="80">
+  {{if .Bezgelor}}<label for="kind">Kind</label><select id="kind" name="kind"><option value="addon"{{if eq .D.Kind "addon"}} selected{{end}}>addon</option><option value="module"{{if eq .D.Kind "module"}} selected{{end}}>server module</option></select>
+  {{else}}<input type="hidden" name="kind" value="addon">{{end}}
+  <label for="summary">Summary <small>one line</small></label><input id="summary" name="summary" value="{{.D.Summary}}" maxlength="200">
+  <label for="description">Description <small>plain text; blank lines make paragraphs</small></label><textarea id="description" name="description">{{.D.Description}}</textarea>
+  <label for="license">Licence <small>SPDX, required</small></label><input id="license" name="license" value="{{.D.License}}" required placeholder="MIT">
+  <label for="categories">Categories <small>comma separated, up to five</small></label><input id="categories" name="categories" value="{{.D.Categories}}">
+  <label for="source_url">Source</label><input id="source_url" name="source_url" type="url" value="{{.D.SourceURL}}">
+  <label for="issues_url">Issues</label><input id="issues_url" name="issues_url" type="url" value="{{.D.IssuesURL}}">
+  <label for="discord_url">Discord</label><input id="discord_url" name="discord_url" type="url" value="{{.D.DiscordURL}}">
+  <label for="state">State</label><select id="state" name="state">{{range $s := (list "listed" "draft" "hidden" "archived")}}<option value="{{$s}}"{{if eq $.D.State $s}} selected{{end}}>{{$s}}</option>{{end}}</select>
+  <p style="margin-top:14px"><button class="btn" type="submit">Create</button></p>
+</form>
+</div>{{end}}

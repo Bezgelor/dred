@@ -1,0 +1,46 @@
+{{define "content"}}{{$p := .D.P}}
+{{if eq $p.State "archived"}}<p class="banner">Archived: kept for the record and no longer updated.</p>{{else if ne $p.State "listed"}}<p class="banner bad">This project is {{$p.State}}: only staff and its owners can see it.</p>{{end}}
+<div class="head">
+  <div class="ic big" aria-hidden="true">{{initial $p.Name}}</div>
+  <div>
+    <h1>{{$p.Name}}</h1>
+    <div class="by">by {{range $i, $o := $p.Owners}}{{if $i}}, {{end}}<a href="/u/{{$o.ID}}">{{$o.DisplayName}}</a>{{else}}unclaimed{{end}}</div>
+    <div class="chips" style="margin-top:6px">{{range $p.Categories}}<span class="chip">{{.}}</span>{{end}}<span class="chip">{{$p.Kind}}</span><span class="chip">{{$p.License}}</span><span>{{count $p.Downloads}} downloads</span><span>updated {{date $p.UpdatedAt}}</span></div>
+  </div>
+  <div class="act">{{with .D.Current}}<a class="btn big" href="/p/{{$p.ID}}/v/{{.Version}}/download">Download {{.Version}}</a><small>{{.Channel}} · {{bytes .FileSize}}</small>{{end}}
+    {{if .D.CanUpload}}<a class="btn ghost" href="/p/{{$p.ID}}/upload">Upload release</a>{{end}}</div>
+</div>
+<div class="cols">
+<div>
+  {{if $p.Summary}}<p class="desc" style="font-size:15px">{{$p.Summary}}</p>{{end}}
+  <h2>About</h2>
+  <div class="prose">{{range paras $p.Description}}<p>{{.}}</p>{{else}}<p class="by">No description.</p>{{end}}</div>
+  <h2>Versions</h2>
+  {{if .D.Releases}}<table>
+    <tr><th>Version</th><th>Channel</th><th>API</th><th>Published</th><th>Size</th><th>Downloads</th><th>State</th></tr>
+    {{range .D.Releases}}<tr{{if eq .State "withdrawn"}} class="withdrawn"{{end}}>
+      <td><a href="/p/{{$p.ID}}/v/{{.Version}}">{{.Version}}</a></td><td>{{.Channel}}</td><td>{{ints .APIVersions}}</td>
+      <td>{{date .PublishedAt}}</td><td>{{bytes .FileSize}}</td><td>{{count .Downloads}}</td>
+      <td>{{if eq .State "published"}}<span class="chip t-ok">published</span>{{else if eq .State "withdrawn"}}<span class="chip t-bad">withdrawn</span>{{else}}<span class="chip t-warn">{{.State}}</span>{{end}}</td></tr>{{end}}
+  </table>{{else}}<p class="empty">No releases yet.</p>{{end}}
+</div>
+<aside class="side">
+  {{if .D.Latest}}<h3>Latest</h3><div class="card">{{range .D.Latest}}<div class="kv">{{.Channel}}<b><a href="/p/{{$p.ID}}/v/{{.Release.Version}}">{{.Release.Version}}</a></b></div>{{end}}</div>{{end}}
+  <h3>Project</h3>
+  <div class="card">
+    <div class="kv">Id<b class="mono">{{$p.ID}}</b></div>
+    <div class="kv">Licence<b>{{$p.License}}</b></div>
+    <div class="kv">First published<b>{{date $p.CreatedAt}}</b></div>
+    {{with .D.Current}}<div class="kv">Client API<b>{{ints .APIVersions}}</b></div>{{if and $.Bezgelor .Bezgelor}}<div class="kv">Bezgelor server<b>{{.Bezgelor}}</b></div>{{end}}{{end}}
+  </div>
+  {{if or $p.SourceURL $p.IssuesURL $p.DiscordURL}}<h3>Links</h3><div class="card">
+    {{with $p.SourceURL}}<div class="kv">Source<b><a href="{{.}}" rel="nofollow noopener">{{.}}</a></b></div>{{end}}
+    {{with $p.IssuesURL}}<div class="kv">Issues<b><a href="{{.}}" rel="nofollow noopener">{{.}}</a></b></div>{{end}}
+    {{with $p.DiscordURL}}<div class="kv">Discord<b><a href="{{.}}" rel="nofollow noopener">{{.}}</a></b></div>{{end}}
+  </div>{{end}}
+  {{with .D.Current}}{{if .Dependencies}}<h3>Needs</h3><div class="card">{{range .Dependencies}}<div class="kv"><a href="/p/{{.ProjectID}}">{{.ProjectID}}</a><b>{{.Version}} · {{.Type}}</b></div>{{end}}</div>{{end}}{{end}}
+  {{if .D.Dependents}}<h3>Used by</h3><div class="card">{{range .D.Dependents}}<div class="kv"><a href="/p/{{.}}">{{.}}</a></div>{{end}}</div>{{end}}
+  <h3>API</h3><div class="card"><a class="mono" href="/api/v1/projects/{{$p.ID}}">/api/v1/projects/{{$p.ID}}</a></div>
+</aside>
+</div>
+{{end}}

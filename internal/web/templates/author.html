@@ -1,0 +1,6 @@
+{{define "content"}}
+<h1>{{.D.U.DisplayName}}</h1>
+<p class="by">Member since {{date .D.U.CreatedAt}}</p>
+<h2>Projects</h2>
+{{if .D.Projects}}<div class="rows">{{range .D.Projects}}{{template "row" .}}{{end}}</div>{{else}}<p class="empty">No public projects.</p>{{end}}
+{{end}}

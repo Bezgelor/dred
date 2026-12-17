@@ -1,0 +1,127 @@
+# DRED
+
+DRED is a catalogue and update service for WildStar addons. It is one Go binary with its own accounts and roles,
+SQLite storage, and release files stored on disk by content hash. It runs on its own, with no Bezgelor server.
+The specification is in [docs/SPEC.md](docs/SPEC.md), and the dependencies and the reasons for each are in
+[docs/DEPENDENCIES.md](docs/DEPENDENCIES.md).
+
+This is **phase 1a** (spec section 8), which includes:
+
+- the server, its schema and migrations
+- sign-in with OpenID Connect against any configured provider, with GitHub and local passwords as well
+- DRED's own roles and audit log
+- project, release and author pages, plus search
+- the open read API
+- staff-only upload by web form
+- the Bezgelor Field Kit as the first listing
+
+Open uploads, the check pipeline, signed records, the forge and the desktop app come in later phases.
+
+## Build and test
+
+You need Go 1.26 or newer. It builds without cgo.
+
+```sh
+make lint    # gofmt check + go vet
+make test    # all tests
+make build   # bin/dred and bin/oidcstub
+```
+
+## Try it locally
+
+The repository ships a stub OpenID Connect provider for local testing. It lets anyone sign in as anyone, so never
+expose it.
+
+```sh
+make stub                       # terminal 1: provider at http://127.0.0.1:9000
+make run                        # terminal 2: DRED at http://localhost:8080 (uses dred.example.json)
+bin/dred seed-fieldkit -config dred.example.json   # list the Field Kit (a fixture zip)
+```
+
+Open http://localhost:8080, choose **Sign in**, then **Local stub** and **Kaihanga (1001)**. `dred.example.json` names
+`stub:1001` as an administrator, so that account can create projects (**New project**), upload releases (on a
+project's page) and read the **Audit** log. **Test Player (1002)** signs in without any role.
+
+To add a password account and make it staff:
+
+```sh
+bin/dred user add-local -config dred.example.json kaihanga   # type the password (12+ characters)
+bin/dred role grant -config dred.example.json local:kaihanga dred.moderate
+```
+
+## Configuration
+
+Settings come from a JSON file (`-config FILE` or `$DRED_CONFIG`), and environment variables override them. Keep
+secrets in the environment.
+
+| Setting | Environment | Default | Meaning |
+|---|---|---|---|
+| `listen` | `DRED_LISTEN` | `127.0.0.1:8080` | Listen address |
+| `base_url` | `DRED_BASE_URL` | `http://localhost:8080` | Public origin. Redirect URIs use it, and an `https` origin makes cookies Secure |
+| `data_dir` | `DRED_DATA_DIR` | `data` | Holds `dred.db` and `files/` |
+| `database` | `DRED_DATABASE` | `<data_dir>/dred.db` | SQLite file |
+| `site_name` | `DRED_SITE_NAME` | `DRED` | Name shown on pages |
+| `providers` | `DRED_PROVIDER_<NAME>_CLIENT_ID`, `_CLIENT_SECRET`, `_ISSUER` | none | Sign-in providers, see below |
+| `local_passwords` | `DRED_LOCAL_PASSWORDS` | `false` | Allow local password accounts |
+| `admins` | `DRED_ADMINS` (comma separated) | none | `provider:subject` accounts that receive `dred.admin` when they sign in |
+| `bezgelor.enabled` | `DRED_BEZGELOR` | `false` | Bezgelor-only features: server modules and the `bezgelor` version field |
+| `trust_proxy` | `DRED_TRUST_PROXY` | `false` | Read the client address from `X-Forwarded-For`, as set by the front proxy |
+| `rate_per_minute` | `DRED_RATE_PER_MINUTE` | `120` | Per-address limit for the API and downloads |
+| `max_upload_mb` | `DRED_MAX_UPLOAD_MB` | `20` | Largest upload |
+
+A provider looks like this:
+
+```json
+{"name": "bezgelor", "label": "Bezgelor", "type": "oidc", "issuer": "https://portal.example.org", "client_id": "dred"}
+{"name": "github", "label": "GitHub", "type": "github", "client_id": "..."}
+```
+
+Register `<base_url>/auth/<name>/callback` as the redirect URI with each provider. For OIDC, DRED reads the
+provider's discovery document and requires its `issuer` to match the configured one. It uses the authorisation
+code flow with PKCE (S256) and checks the ID token's signature, issuer, audience (and `azp`), expiry and nonce.
+
+### Accounts and roles
+
+An account is keyed on provider plus subject. Email is recorded but never used to find or merge accounts. Two
+providers make two accounts, and the only way to join them is an explicit link from the account page, made while
+signed in. The roles are:
+
+- `dred.publish`
+- `dred.moderate`: in phase 1a, this role or `dred.admin` is required to create projects and upload
+- `dred.admin`
+
+Sign-ins, refused sign-ins, account creation, role changes, project creation and releases are all written to the
+audit log (`/staff/audit`).
+
+## Read API
+
+The read API is JSON, needs no key, is limited per address and is cached for 60 seconds. It shows only listed and
+archived projects.
+
+```text
+GET /api/v1/projects?q=&kind=&category=&channel=&api=&sort=updated|downloads|name&page=
+GET /api/v1/projects/{id}
+GET /api/v1/projects/{id}/releases
+GET /api/v1/projects/{id}/releases/{version}
+```
+
+A published release includes its file: name, size, SHA-256 and download URL. A download sends the
+`X-Checksum-Sha256` header and adds one to its release's count for the day. DRED keeps only those counts, with no
+record of who downloaded what.
+
+## Layout
+
+```text
+cmd/dred            the server and admin commands
+cmd/oidcstub        the stub OIDC provider for local tests
+internal/catalog    domain types and the Store interface
+internal/sqlitestore  SQLite Store and migrations
+internal/auth       OIDC, GitHub, passwords, PKCE
+internal/web        pages, sign-in, staff forms, API (templates and CSS embedded)
+internal/addonzip   reads toc.xml and dred.json from an addon zip
+internal/blob       content-addressed file store
+internal/signing    signed release record format and interface (no keys yet)
+internal/fieldkit   the Field Kit listing and its fixture zip
+internal/ratelimit  per-address token bucket
+internal/config     file and environment configuration
+```
