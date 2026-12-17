@@ -43,6 +43,11 @@ code() { c -o /dev/null -w '%{http_code}' "$@"; }
 [ "$(code "$DRED/")" = 200 ] || fail "home"
 c "$DRED/p/bezgelor-field-kit" | grep -q "Download 1.1.14" || fail "Field Kit page"
 ok "Field Kit page offers 1.1.14"
+c "$DRED/projects?q=field&channel=release&api=16" | grep -q "1 found" || fail "browse"
+c "$DRED/projects?q=no-such-addon" | grep -q "No project matches" || fail "browse, no match"
+ok "browse: search with channel and API filters finds it; a miss says so"
+c "$DRED/p/bezgelor-field-kit/v/1.1.14" | grep -q "BezgelorFieldKit-1.1.14.zip" || fail "release page"
+ok "release page shows the file"
 c "$DRED/api/v1/projects/bezgelor-field-kit" | grep -q '"release": "1.1.14"' || fail "API project"
 ok "API lists the Field Kit"
 
