@@ -1582,10 +1582,11 @@ func TestOpenUploadsAndQueue(t *testing.T) {
 	// Someone else's project is not theirs to upload to.
 	other.signIn("other", a.other, "o-2")
 	other.enrol("o-2")
-	if resp, body := other.upload("bezgelor-field-kit", fieldKitZip(t, "1.9.0", "release"), map[string]string{"terms": "on"}); resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "Not your project") {
+	// (Its first release is still held, so the project is a draft nobody else can see.)
+	if resp, _ := other.upload("bezgelor-field-kit", fieldKitZip(t, "1.9.0", "release"), map[string]string{"terms": "on"}); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("upload to another's project: %d", resp.StatusCode)
 	}
-	if resp, _ := other.get("/p/bezgelor-field-kit/import"); resp.StatusCode != http.StatusForbidden {
+	if resp, _ := other.get("/p/bezgelor-field-kit/import"); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("import page of another's project: %d", resp.StatusCode)
 	}
 	// The import page asks for the terms with a form of its own.
@@ -2224,10 +2225,10 @@ func TestEditProject(t *testing.T) {
 	if resp, _ := anon.get("/p/mine/edit"); resp.StatusCode != http.StatusSeeOther {
 		t.Errorf("anonymous edit: %d", resp.StatusCode)
 	}
-	if resp, _ := other.get("/p/mine/edit"); resp.StatusCode != http.StatusForbidden {
-		t.Errorf("another's project: %d", resp.StatusCode)
+	if resp, _ := other.get("/p/mine/edit"); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("another's draft project: %d", resp.StatusCode)
 	}
-	if resp, _ := other.post("/p/mine/edit", url.Values{"name": {"Taken Over"}, "license": {"MIT"}, "state": {"listed"}}); resp.StatusCode != http.StatusForbidden {
+	if resp, _ := other.post("/p/mine/edit", url.Values{"name": {"Taken Over"}, "license": {"MIT"}, "state": {"listed"}}); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("editing another's project: %d", resp.StatusCode)
 	}
 	if resp, body := player.get("/p/mine/edit"); resp.StatusCode != http.StatusOK || !strings.Contains(body, `value="Name mine"`) || !strings.Contains(body, `id="id" value="mine" disabled`) {
@@ -2464,7 +2465,7 @@ func TestAdminBansAndOwners(t *testing.T) {
 	if resp := owners(mod, "add", otherUser); resp.StatusCode != http.StatusForbidden {
 		t.Errorf("a moderator adding an owner: %d", resp.StatusCode)
 	}
-	if resp, _ := other.get("/p/bezgelor-field-kit/edit"); resp.StatusCode != http.StatusForbidden {
+	if resp, _ := other.get("/p/bezgelor-field-kit/edit"); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("a stranger editing: %d", resp.StatusCode)
 	}
 	if resp := owners(admin, "add", otherUser); resp.StatusCode != http.StatusSeeOther {
@@ -2476,7 +2477,7 @@ func TestAdminBansAndOwners(t *testing.T) {
 	if resp := owners(admin, "remove", playerUser); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("remove owner: %d", resp.StatusCode)
 	}
-	if resp, _ := player.get("/p/bezgelor-field-kit/edit"); resp.StatusCode != http.StatusForbidden {
+	if resp, _ := player.get("/p/bezgelor-field-kit/edit"); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("a removed owner can still edit: %d", resp.StatusCode)
 	}
 	if resp := owners(admin, "remove", otherUser); resp.StatusCode != http.StatusConflict {
@@ -2494,5 +2495,23 @@ func TestAdminBansAndOwners(t *testing.T) {
 		if !seen[want] {
 			t.Errorf("audit log lacks %s", want)
 		}
+	}
+}
+
+func TestNewProjectsStayDraftsUntilFirstRelease(t *testing.T) {
+	a := newApp(t, func(c *config.Config) { c.OpenUploads = true })
+	player := a.browser()
+	player.signIn("stub", a.stub, "player-7")
+	player.enrol("player-7")
+	player.post("/projects", url.Values{"id": {"fresh"}, "name": {"Fresh"}, "kind": {"addon"}, "license": {"MIT"}, "state": {"listed"}})
+	p, err := a.store.Project(context.Background(), "fresh")
+	if err != nil || p.State != catalog.StateDraft {
+		t.Fatalf("a new author's project: %v, %v", p.State, err)
+	}
+	if resp, body := player.post("/p/fresh/edit", url.Values{"name": {"Fresh"}, "license": {"MIT"}, "state": {"listed"}}); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "first release has been approved") {
+		t.Errorf("listing before a release: %d", resp.StatusCode)
+	}
+	if resp, _ := a.browser().get("/p/fresh"); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("anonymous sees a draft: %d", resp.StatusCode)
 	}
 }
