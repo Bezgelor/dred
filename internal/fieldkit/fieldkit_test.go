@@ -47,7 +47,7 @@ func TestSeedIsIdempotent(t *testing.T) {
 		wantCreated bool
 	}{{"first", true}, {"again", false}}
 	for _, tt := range tests {
-		created, err := Seed(ctx, st, bs, data, nil, now)
+		created, err := Seed(ctx, st, bs, data, nil, now, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", tt.name, err)
 		}
@@ -74,7 +74,7 @@ func TestSeedIsIdempotent(t *testing.T) {
 	f.Close()
 	// A zip of another addon is refused.
 	other := []byte("not a zip")
-	if _, err := Seed(ctx, st, bs, other, nil, now); err == nil {
+	if _, err := Seed(ctx, st, bs, other, nil, now, nil); err == nil {
 		t.Fatal("seeding garbage succeeded")
 	}
 }

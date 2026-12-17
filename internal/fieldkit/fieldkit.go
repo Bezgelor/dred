@@ -19,6 +19,7 @@ import (
 	"dred/internal/addonzip"
 	"dred/internal/blob"
 	"dred/internal/catalog"
+	"dred/internal/signing"
 )
 
 // ProjectID is the Field Kit's DRED id.
@@ -80,8 +81,8 @@ func FixtureZip() ([]byte, error) {
 
 // Seed lists the Field Kit (if it is not listed yet) and publishes the
 // release in data (if that version is not there yet). It reports whether it
-// published a release.
-func Seed(ctx context.Context, st catalog.Store, blobs *blob.Store, data []byte, owners []int64, now time.Time) (bool, error) {
+// published a release. With a signer (nil for none) the release carries a signed record.
+func Seed(ctx context.Context, st catalog.Store, blobs *blob.Store, data []byte, owners []int64, now time.Time, sg signing.Signer) (bool, error) {
 	m, err := addonzip.Inspect(data)
 	if err != nil {
 		return false, fmt.Errorf("field kit zip: %w", err)
@@ -110,6 +111,13 @@ func Seed(ctx context.Context, st catalog.Store, blobs *blob.Store, data []byte,
 			rel.Channel = m.DRED.Channel
 		}
 		rel.Dependencies, rel.Bezgelor = m.DRED.Dependencies, m.DRED.Bezgelor
+	}
+	if sg != nil {
+		s, err := sg.Sign(ctx, signing.Record{Project: rel.ProjectID, Version: rel.Version.String(), Channel: string(rel.Channel), SHA256: rel.FileSHA256, PublishedAt: rel.PublishedAt})
+		if err != nil {
+			return false, fmt.Errorf("signing the release: %w", err)
+		}
+		rel.KeyID, rel.Signature = s.KeyID, s.Signature
 	}
 	if _, err := st.CreateRelease(ctx, rel); err != nil {
 		return false, err

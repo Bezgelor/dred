@@ -298,7 +298,15 @@ func seedFieldKit(ctx context.Context, cfg config.Config, st catalog.Store, zipP
 	if err != nil {
 		return err
 	}
-	created, err := fieldkit.Seed(ctx, st, blobs, data, owners, time.Now())
+	var sg signing.Signer
+	if cfg.SignerSocket != "" {
+		c, err := signing.Dial(ctx, cfg.SignerSocket)
+		if err != nil {
+			return err
+		}
+		sg = c
+	}
+	created, err := fieldkit.Seed(ctx, st, blobs, data, owners, time.Now(), sg)
 	if err != nil {
 		return err
 	}

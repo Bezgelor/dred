@@ -20,14 +20,21 @@ ok() { echo "ok   $*"; }
 
 cat > "$WORK/dred.json" <<EOF
 {"listen": "127.0.0.1:18080", "base_url": "$DRED", "data_dir": "$WORK/data", "local_passwords": true,
- "admins": ["stub:1001"], "bezgelor": {"enabled": true},
+ "admins": ["stub:1001"], "bezgelor": {"enabled": true}, "signer_socket": "$WORK/signer.sock",
  "providers": [{"name": "stub", "label": "Bezgelor", "type": "oidc", "issuer": "$STUB", "client_id": "dred", "client_secret": "dev-secret"}]}
 EOF
 
 "$BIN/oidcstub" -addr 127.0.0.1:19000 >"$WORK/stub.log" 2>&1 &
 PIDS="$PIDS $!"
-"$BIN/dred" migrate -config "$WORK/dred.json" | grep -q "schema at version 9" || fail "migrate"
-ok "migrate: schema at version 9"
+"$BIN/dred" signer init -key "$WORK/signer.key" | grep -q "key id" || fail "signer init"
+[ "$("$BIN/dred" signer init -key "$WORK/signer.key" 2>&1 | grep -c 'file exists')" = 1 ] || fail "signer init overwrote a key"
+"$BIN/dred" signer serve -key "$WORK/signer.key" -socket "$WORK/signer.sock" -log "$WORK/signed.log" >"$WORK/signer.log" 2>&1 &
+PIDS="$PIDS $!"
+for i in $(seq 50); do [ -S "$WORK/signer.sock" ] && break; sleep 0.1; done
+[ -S "$WORK/signer.sock" ] || fail "the signing service did not start: $(cat "$WORK/signer.log")"
+ok "signer: key made once, service listening on its socket"
+"$BIN/dred" migrate -config "$WORK/dred.json" | grep -q "schema at version 10" || fail "migrate"
+ok "migrate: schema at version 10"
 "$BIN/dred" seed-fieldkit -config "$WORK/dred.json" | grep -q "listed bezgelor-field-kit" || fail "seed"
 "$BIN/dred" seed-fieldkit -config "$WORK/dred.json" | grep -q "nothing to do" || fail "seed is not idempotent"
 ok "seed-fieldkit: listed, and a second run changes nothing"
@@ -100,6 +107,10 @@ ok "upload without the CSRF token refused"
 c "$DRED/api/v1/projects/bezgelor-field-kit/releases/1.1.14" | grep -q "\"sha256\": \"$SUM\"" || fail "API release sha"
 c "$DRED/api/v1/projects/bezgelor-field-kit/releases/1.1.14" | grep -q '"downloads": 1' || fail "download not counted once"
 ok "API release carries the SHA-256; the GET was counted, the HEAD was not"
+c "$DRED/api/v1/projects/bezgelor-field-kit/releases/1.1.14" | grep -q '"signature": "' || fail "the seeded release is not signed"
+c "$DRED/api/v1/key" | grep -q '"algorithm": "ed25519"' || fail "no public key"
+grep -q '"project":"bezgelor-field-kit"' "$WORK/signed.log" || fail "the signing service did not log the record"
+ok "the release carries a signed record, the key is published, the service logged it"
 c "$DRED/api/v1/projects?q=e2e" | grep -q '"total": 1' || fail "search"
 ok "API search finds e2e-addon"
 c "$DRED/staff/audit" | grep -q "project.create" || fail "audit"
