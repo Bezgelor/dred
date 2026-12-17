@@ -307,6 +307,14 @@ established authors publish when the checks pass, and a moderator can still hold
 times are shown to the author; the queue reuses the pattern of the admin ideas and bugs pages (paged list,
 statuses, audited transitions).
 
+**Built (2026-12-17).** With `open_uploads` on, any account with 2-step verification creates projects and uploads
+to its own; staff publish at once. A release is held for the queue when it is a project's first, when its author has
+fewer than three approved releases, or (for an established author) from a new address. The queue (`/staff/queue`)
+approves or rejects, a rejection needing a reason the author sees; a release rejected before it was published is
+never public. Moderators can withdraw a published release with a public reason. Authors accept the upload terms
+(`/terms`) once before their first release. Still to come: the scanner and the review flags, tokens and the upload
+API, reports and takedowns, signed records, and mail to authors.
+
 ### 3.5 Signing
 
 Each published release gets a **signed release record**: project, version, channel, file SHA-256, published at,
