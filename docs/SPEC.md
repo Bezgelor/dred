@@ -68,6 +68,11 @@ Settled by Kaihanga (2026-12-17):
   as a companion service (a separate process behind the same front door, not linked into it; whether Forgejo can
   be embedded in-process is settled at build time), configured by file and environment variables. The app stays
   Tauri 2 (Rust core, web UI), because its signed updater is the most exposed part of the product.
+* **Decision 13, Two ways to host a project** (Kaihanga, 2026-12-17): **linked**, to a repository on GitHub (or
+  another outside forge), with a limited feature set: DRED takes releases from its tags and links to its issues,
+  and the author keeps their repository, issues and CI where they are; or **on the forge**, git.bezgelor.com
+  (section 7), with the richer set: builds DRED manages, releases cut from signed tags, and issues and CI beside
+  the source. Authors already shipping through Discord and GitHub can list a project without moving it (section 7.1).
 
 ---
 
@@ -447,7 +452,7 @@ project's source, issues and CI, and where DRED's own build jobs run.
   builds the release in an isolated runner with a pinned toolchain (addon zip, module source tarball, or a native
   mod's binary, section 1.4), records the source hash and build log, and hands the result to DRED's signing step
   (3.5) and, for native mods, to the review queue. Authors never upload built files.
-* **Outside forges stay first-class:** a project on GitHub, Codeberg or another Forgejo is mirrored read-only into
+* **Outside forges stay first-class** (the linked mode of section 7.1): a project on GitHub, Codeberg or another Forgejo is mirrored read-only into
   git.bezgelor.com by tag, and the same CI builds it, so every DRED release, wherever its source lives, is built
   the same way. Release zips imported from GitHub (3.3) remain for UI addons only.
 * **Runners:** isolated, ephemeral, no network after fetching declared dependencies, no secrets; the signing key
@@ -455,6 +460,23 @@ project's source, issues and CI, and where DRED's own build jobs run.
   pinned toolchain; to settle when the first native mod is built.
 * **Operations:** 2-step verification as for DRED; daily backups on the same schedule as DRED's (on the shared instance, restic to the Storage Box with the portal's);
   rate limits and the moderation queue for issues and comments; abandoned repositories archived, never deleted.
+
+### 7.1 Linked and forge projects (decision 13)
+
+Every project is one of two kinds of host. DRED drives the forge through Forgejo's API and webhooks (repositories,
+releases, issues, Actions), and reads an outside forge the same way as far as that forge's API allows; DRED does
+not rebuild an issue tracker or CI of its own.
+
+| | Linked (GitHub or another outside forge) | On the forge (git.bezgelor.com) |
+|---|---|---|
+| Source, issues, CI | stay where the author has them | in the project's forge repository, created with the DRED project |
+| Releases | a release or tag there becomes a DRED release (webhook, or "import release"); UI addons may bring the release zip (3.3) | a signed tag starts a build DRED manages; the result is signed and published |
+| Builds DRED runs | only where the class requires one: native mods (1.4) and server modules (1.2) are mirrored read-only by tag and built on the forge's runners | every release |
+| Issues on the DRED page | a link to the tracker, with the open count where its API gives one | the open count and the newest issues; "Report a problem" files one |
+| Announcements | DRED's release announcement (for example the Bezgelor Discord bot) | the same |
+
+A linked project can move to the forge later (its history imported by Forgejo's migration), keeping its DRED id,
+releases and download counts.
 
 ---
 
