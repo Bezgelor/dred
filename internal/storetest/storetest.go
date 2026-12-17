@@ -34,6 +34,7 @@ func Run(t *testing.T, open func(t *testing.T) catalog.Store) {
 		{"DiscoveryListings", testDiscoveryListings},
 		{"Moderation", testModeration},
 		{"ProjectTokens", testProjectTokens},
+		{"Reports", testReports},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, open(t)) })
@@ -672,5 +673,40 @@ func testProjectTokens(t *testing.T, s catalog.Store) {
 	}
 	if list, _ := s.ProjectTokens(ctx, "gemini-lib"); len(list) != 2 || list[1].Active() {
 		t.Errorf("revoked token not listed as revoked: %+v", list)
+	}
+}
+
+func testReports(t *testing.T, s catalog.Store) {
+	owner := seedCatalogue(t, s)
+	now := time.Unix(1_800_300_000, 0)
+	a, err := s.CreateReport(ctx, catalog.Report{ProjectID: "gemini-lib", Version: "2.3.0", Kind: catalog.ReportMalware, Detail: "opens a socket", CreatedAt: now})
+	if err != nil || a.ID == 0 {
+		t.Fatalf("create: %+v %v", a, err)
+	}
+	b, _ := s.CreateReport(ctx, catalog.Report{ProjectID: "bezgelor-field-kit", Kind: catalog.ReportCopyright, Claimant: "A. Writer", Contact: "writer@example.org", Detail: "my art", ReporterID: owner.ID, CreatedAt: now.Add(time.Hour)})
+	open, total, err := s.OpenReports(ctx, 10, 0)
+	if err != nil || total != 2 || len(open) != 2 || open[0].ID != a.ID || open[1].Claimant != "A. Writer" || open[1].ReporterID != owner.ID || !open[0].Open() {
+		t.Fatalf("open reports: %+v %d %v", open, total, err)
+	}
+	if page, _, _ := s.OpenReports(ctx, 1, 1); len(page) != 1 || page[0].ID != b.ID {
+		t.Errorf("second page: %+v", page)
+	}
+	if err := s.ResolveReport(ctx, a.ID, owner.ID, "not malware: it is a chat addon", now.Add(2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ResolveReport(ctx, a.ID, owner.ID, "again", now); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("closing twice: %v", err)
+	}
+	if open, total, _ := s.OpenReports(ctx, 10, 0); total != 1 || len(open) != 1 || open[0].ID != b.ID {
+		t.Errorf("after closing one: %+v %d", open, total)
+	}
+	if err := s.SetProjectState(ctx, "gemini-lib", catalog.StateHidden); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s.Project(ctx, "gemini-lib"); p.State != catalog.StateHidden {
+		t.Errorf("state %s", p.State)
+	}
+	if err := s.SetProjectState(ctx, "nope", catalog.StateHidden); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("hiding a missing project: %v", err)
 	}
 }

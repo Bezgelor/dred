@@ -142,6 +142,15 @@ revocable, and publishes as the account that made it, through the same checks an
 The reply is JSON with the release's `version` and `state` (`published`, or `held` with a `hold_reason`). A raw zip
 body works too, with `channel`, `version` and `changelog` in the query string.
 
+### Reports, claims and hiding
+
+Every project and release page has **Report a problem** (harmful, stolen work, broken, abuse, other), and the
+project page has a **Copyright claim** form that takes the claimant's name and email, what is claimed, the two
+statements and a typed signature. Anyone can send either; an address is held to a handful of reports in a few
+minutes. They land under the review queue (`/staff/queue#reports`), where a moderator closes each with a note that
+is kept. Only moderators see a claimant's name and email. A moderator can hide a project, and list it again, from
+its page, with a reason that goes to the audit log. Nothing is taken down automatically.
+
 ### Signed release records
 
 Each published release can carry an Ed25519 signature over its record (project, version, channel, file SHA-256 and

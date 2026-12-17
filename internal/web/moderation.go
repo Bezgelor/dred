@@ -108,10 +108,16 @@ type queueItem struct {
 }
 
 type queueData struct {
-	Items []queueItem
-	Total int
-	Error string
+	Items   []queueItem
+	Total   int
+	Reports []reportItem
+	NReport int
+	Error   string
 }
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+func parseID(s string) (int64, error) { return strconv.ParseInt(s, 10, 64) }
 
 const queueLimit = 50
 
@@ -121,6 +127,18 @@ func (s *Server) queueItems(ctx context.Context) (queueData, error) {
 		return queueData{}, err
 	}
 	d := queueData{Total: total}
+	reps, nrep, err := s.store.OpenReports(ctx, queueLimit, 0)
+	if err != nil {
+		return queueData{}, err
+	}
+	d.NReport = nrep
+	for _, rep := range reps {
+		p, err := s.store.Project(ctx, rep.ProjectID)
+		if err != nil {
+			return queueData{}, err
+		}
+		d.Reports = append(d.Reports, reportItem{R: rep, P: p})
+	}
 	for _, rel := range rels {
 		p, err := s.store.Project(ctx, rel.ProjectID)
 		if err != nil {

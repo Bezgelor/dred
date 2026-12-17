@@ -1,0 +1,27 @@
+{{define "content"}}<div class="narrow">
+<p class="by"><a href="/p/{{.D.P.ID}}">{{.D.P.Name}}</a></p>
+{{if .D.Done}}<h1>Thank you</h1>
+<p class="banner ok" style="margin-top:14px" id="report-done">{{if .D.Claim}}Your claim is with the moderators. They look at it and decide; the release stays up or comes down on what they find.{{else}}Your report is with the moderators. They look at it and decide what, if anything, to do.{{end}}</p>
+<p><a class="btn ghost" href="/p/{{.D.P.ID}}">Back to {{.D.P.Name}}</a></p>
+{{else}}
+<h1>{{if .D.Claim}}Copyright claim{{else}}Report {{.D.P.Name}}{{end}}</h1>
+<p class="by" style="margin-top:4px">{{if .D.Claim}}Use this if something here is yours and is used without your permission. It goes to the moderators, who see your name and email; nobody else does.{{else}}Tell the moderators what is wrong. Reports are read by a person; they are not answered one by one. For a copyright claim use the <a href="/p/{{.D.P.ID}}/claim">claim form</a>.{{end}}</p>
+{{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
+<form method="post" action="/p/{{.D.P.ID}}/{{if .D.Claim}}claim{{else}}report{{end}}" class="rivet card" style="margin-top:14px" id="report-form">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  {{if .D.Claim}}
+  <label for="name">Your name or organisation</label><input id="name" name="name" value="{{.D.Name}}" maxlength="120" required>
+  <label for="contact">Your email <small>for the moderators only</small></label><input id="contact" name="contact" type="email" value="{{.D.Contact}}" maxlength="200" required>
+  {{else}}
+  <label for="kind">What is wrong</label><select id="kind" name="kind">{{range $k := (list "malware" "stolen" "broken" "abuse" "other")}}<option value="{{$k}}"{{if eq $.D.Kind $k}} selected{{end}}>{{if eq $k "malware"}}It is harmful (malware){{else if eq $k "stolen"}}Stolen or uncredited work{{else if eq $k "broken"}}Broken, or breaks the game{{else if eq $k "abuse"}}The listing itself is abuse or spam{{else}}Something else{{end}}</option>{{end}}</select>
+  {{end}}
+  <label for="version">Release <small>optional</small></label><input id="version" name="version" value="{{.D.Version}}" placeholder="1.1.14" maxlength="20">
+  <label for="detail">{{if .D.Claim}}What is yours, where the original is, and what here uses it{{else}}What you saw{{end}}</label><textarea id="detail" name="detail" maxlength="2000" required>{{.D.Detail}}</textarea>
+  {{if .D.Claim}}
+  <label class="check"><input type="checkbox" name="good_faith" value="on" required> I have a good-faith belief that this use is not authorised by the copyright owner, its agent or the law.</label>
+  <label class="check"><input type="checkbox" name="accurate" value="on" required> This notice is accurate, and I am the owner or authorised to act for the owner.</label>
+  <label for="signature">Signature <small>type your full name</small></label><input id="signature" name="signature" value="{{.D.Sign}}" maxlength="120" required>
+  {{end}}
+  <p style="margin-top:14px"><button class="btn" type="submit">{{if .D.Claim}}Send the claim{{else}}Send the report{{end}}</button></p>
+</form>{{end}}
+</div>{{end}}

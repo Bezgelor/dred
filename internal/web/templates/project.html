@@ -43,6 +43,11 @@
   </div>{{end}}
   {{with .D.Current}}{{if .Dependencies}}<h3>Needs</h3><div class="card">{{range .Dependencies}}<div class="kv"><a href="/p/{{.ProjectID}}">{{.ProjectID}}</a><b>{{.Version}} · {{.Type}}</b></div>{{end}}</div>{{end}}{{end}}
   {{if .D.Dependents}}<h3>Used by</h3><div class="card">{{range .D.Dependents}}<div class="kv"><a href="/p/{{.}}">{{.}}</a></div>{{end}}</div>{{end}}
+  {{if and .Viewer .Viewer.Staff}}<h3>Moderate</h3>
+  <form method="post" action="/p/{{$p.ID}}/state" class="card" id="project-state"><input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label for="reason">Reason <small>kept in the audit log</small></label><input id="reason" name="reason" maxlength="500" required>
+    <p style="margin-top:8px">{{if eq $p.State "hidden"}}<button class="btn ghost" name="state" value="listed" type="submit">List again</button>{{else}}<button class="btn ghost" name="state" value="hidden" type="submit">Hide</button>{{end}}</p></form>{{end}}
+  <p class="by"><a href="/p/{{$p.ID}}/report">Report a problem</a> · <a href="/p/{{$p.ID}}/claim">Copyright claim</a></p>
   <h3>API</h3><div class="card"><a class="mono" href="/api/v1/projects/{{$p.ID}}">/api/v1/projects/{{$p.ID}}</a></div>
 </aside>
 </div>

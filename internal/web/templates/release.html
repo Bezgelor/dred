@@ -33,6 +33,7 @@
   <form method="post" action="/p/{{$p.ID}}/v/{{$r.Version}}/withdraw" class="card" id="withdraw"><input type="hidden" name="csrf" value="{{.CSRF}}">
     <label for="reason">Reason <small>shown to everyone</small></label><input id="reason" name="reason" maxlength="500" required>
     <p style="margin-top:8px"><button class="btn ghost" type="submit">Withdraw</button></p></form>{{end}}
+  <p class="by"><a href="/p/{{$p.ID}}/report?v={{$r.Version}}">Report this release</a></p>
   {{if $r.KeyID}}<h3>Signed record</h3>
   <div class="card" id="signed">
     <div class="kv">Key<b class="mono">{{$r.KeyID}}</b></div>

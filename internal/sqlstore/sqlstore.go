@@ -944,6 +944,45 @@ func (s *Store) TermsAccepted(ctx context.Context, userID int64) (string, error)
 	return v, notFound(err)
 }
 
+func (s *Store) CreateReport(ctx context.Context, r catalog.Report) (catalog.Report, error) {
+	err := s.db.QueryRowContext(ctx, `INSERT INTO reports (project_id, version, kind, detail, claimant, contact, reporter_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+		r.ProjectID, r.Version, string(r.Kind), r.Detail, r.Claimant, r.Contact, r.ReporterID, unix(r.CreatedAt)).Scan(&r.ID)
+	return r, err
+}
+
+func (s *Store) OpenReports(ctx context.Context, limit, offset int) ([]catalog.Report, int, error) {
+	var total int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM reports WHERE resolved_at = 0`).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id, project_id, version, kind, detail, claimant, contact, reporter_id, created_at, resolution, resolved_by, resolved_at
+		FROM reports WHERE resolved_at = 0 ORDER BY created_at, id LIMIT ? OFFSET ?`, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var out []catalog.Report
+	for rows.Next() {
+		var r catalog.Report
+		var kind string
+		var c, ra int64
+		if err := rows.Scan(&r.ID, &r.ProjectID, &r.Version, &kind, &r.Detail, &r.Claimant, &r.Contact, &r.ReporterID, &c, &r.Resolution, &r.ResolvedBy, &ra); err != nil {
+			return nil, 0, err
+		}
+		r.Kind, r.CreatedAt, r.ResolvedAt = catalog.ReportKind(kind), fromUnix(c), fromUnix(ra)
+		out = append(out, r)
+	}
+	return out, total, rows.Err()
+}
+
+func (s *Store) ResolveReport(ctx context.Context, id, by int64, resolution string, at time.Time) error {
+	return oneRow(s.db.ExecContext(ctx, `UPDATE reports SET resolution = ?, resolved_by = ?, resolved_at = ? WHERE id = ? AND resolved_at = 0`, resolution, by, unix(at), id))
+}
+
+func (s *Store) SetProjectState(ctx context.Context, id string, state catalog.ProjectState) error {
+	return oneRow(s.db.ExecContext(ctx, `UPDATE projects SET state = ? WHERE id = ?`, string(state), id))
+}
+
 func (s *Store) CreateProjectToken(ctx context.Context, t catalog.ProjectToken, hash string) (catalog.ProjectToken, error) {
 	err := s.db.QueryRowContext(ctx, `INSERT INTO project_tokens (project_id, name, token_hash, created_by, created_at) VALUES (?, ?, ?, ?, ?) RETURNING id`,
 		t.ProjectID, t.Name, hash, t.CreatedBy, unix(t.CreatedAt)).Scan(&t.ID)

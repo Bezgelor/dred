@@ -314,7 +314,9 @@ approves or rejects, a rejection needing a reason the author sees; a release rej
 never public. Moderators can withdraw a published release with a public reason. Authors accept the upload terms
 (`/terms`) once before their first release. Project-scoped upload tokens (shown once, kept as a hash, revocable, ten
 working per project) publish through `POST /api/v1/projects/:id/releases` with the same checks and hold rule, as the account that made
-them. Still to come: the scanner and the review flags, reports and takedowns, and mail to authors.
+them. Reports and copyright claims (3.7) are built: a report or claim form on every project, reports in the
+moderators' queue closed with a kept note, and hide or list again from the project page. Still to come: the
+scanner and the review flags, a designated agent's details on the claim page, and mail to authors.
 
 ### 3.5 Signing
 

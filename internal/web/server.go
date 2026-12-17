@@ -44,16 +44,17 @@ const (
 
 // Server is the DRED web application.
 type Server struct {
-	cfg       config.Config
-	store     catalog.Store
-	blobs     *blob.Store
-	providers []auth.Provider
-	byName    map[string]auth.Provider
-	pages     map[string]*template.Template
-	apiLimit  *ratelimit.Limiter
-	authLimit *ratelimit.Limiter
-	log       *slog.Logger
-	now       func() time.Time
+	cfg         config.Config
+	store       catalog.Store
+	blobs       *blob.Store
+	providers   []auth.Provider
+	byName      map[string]auth.Provider
+	pages       map[string]*template.Template
+	apiLimit    *ratelimit.Limiter
+	authLimit   *ratelimit.Limiter
+	reportLimit *ratelimit.Limiter
+	log         *slog.Logger
+	now         func() time.Time
 
 	signer     signing.Signer // signs release records (spec 3.5); nil on a DRED without one
 	gh         *github.Client // linked GitHub repositories (decision 13)
@@ -75,9 +76,10 @@ func New(cfg config.Config, store catalog.Store, blobs *blob.Store, providers []
 	}
 	s := &Server{
 		cfg: cfg, store: store, blobs: blobs, providers: providers, byName: map[string]auth.Provider{},
-		apiLimit:  ratelimit.New(cfg.RatePerMinute, max(cfg.RatePerMinute/4, 10)),
-		authLimit: ratelimit.New(10, 5),
-		log:       log, now: time.Now,
+		apiLimit:    ratelimit.New(cfg.RatePerMinute, max(cfg.RatePerMinute/4, 10)),
+		authLimit:   ratelimit.New(10, 5),
+		reportLimit: ratelimit.New(6, 3), // reports and claims from one address
+		log:         log, now: time.Now,
 		gh:         &github.Client{API: cfg.GitHub.API, Token: cfg.GitHub.Token},
 		hookClient: &http.Client{Timeout: 10 * time.Second},
 	}
@@ -170,6 +172,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /staff/queue", s.staff(s.queue))
 	mux.HandleFunc("POST /staff/queue/{id}", s.staff(s.decide))
 	mux.HandleFunc("GET /terms", s.termsPage)
+	mux.HandleFunc("GET /p/{id}/report", s.reportForm(false))
+	mux.HandleFunc("POST /p/{id}/report", s.reportSubmit(false))
+	mux.HandleFunc("GET /p/{id}/claim", s.reportForm(true))
+	mux.HandleFunc("POST /p/{id}/claim", s.reportSubmit(true))
+	mux.HandleFunc("POST /staff/reports/{id}", s.staff(s.closeReport))
+	mux.HandleFunc("POST /p/{id}/state", s.staff(s.setProjectState))
 	mux.HandleFunc("POST /account/terms", s.publisher(s.acceptTerms))
 	mux.HandleFunc("POST /hooks/github/{id}", s.limited(s.githubHook))
 	mux.HandleFunc("GET /staff/audit", s.staff(s.auditLog))

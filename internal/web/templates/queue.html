@@ -1,5 +1,6 @@
 {{define "content"}}
 <h1>Review queue</h1>
+<p class="by"><a href="#reports">{{.D.NReport}} open report{{if ne .D.NReport 1}}s{{end}}</a> below the releases.</p>
 <p class="by" style="margin-top:4px">Releases held for a person to look at (a project's first, a new author, a new address), oldest first. Open the file's page, then approve it or reject it with a reason the author sees. {{.D.Total}} waiting.</p>
 {{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
 {{range .D.Items}}<div class="card" style="margin-top:14px" id="held-{{.R.ID}}">
@@ -11,4 +12,13 @@
     <button class="btn" name="action" value="approve" type="submit" formnovalidate>Approve</button>
     <button class="btn ghost" name="action" value="reject" type="submit">Reject</button></form>
 </div>{{else}}<p class="empty">Nothing is waiting.</p>{{end}}
+<h2 id="reports">Reports and claims</h2>
+{{range .D.Reports}}<div class="card" style="margin-top:14px" id="report-{{.R.ID}}">
+  <div class="nm"><span class="chip {{if eq .R.Kind "copyright"}}t-bad{{else}}t-warn{{end}}">{{.R.Kind}}</span> <a href="/p/{{.P.ID}}">{{.P.Name}}</a>{{if .R.Version}} <a href="/p/{{.P.ID}}/v/{{.R.Version}}">{{.R.Version}}</a>{{end}}</div>
+  <div class="by">{{datetime .R.CreatedAt}}{{if .R.ReporterID}} · signed-in reporter <a href="/u/{{.R.ReporterID}}">#{{.R.ReporterID}}</a>{{else}} · anonymous{{end}}{{with .R.Claimant}} · claimant {{.}}{{end}}{{with .R.Contact}} · {{.}}{{end}}</div>
+  <p style="margin-top:6px;white-space:pre-line">{{.R.Detail}}</p>
+  <form method="post" action="/staff/reports/{{.R.ID}}" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <input name="reason" maxlength="500" placeholder="What was decided" aria-label="Note" required>
+    <button class="btn" type="submit">Close</button></form>
+</div>{{else}}<p class="empty">No open reports.</p>{{end}}
 {{end}}

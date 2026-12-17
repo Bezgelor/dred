@@ -356,6 +356,45 @@ type ProjectToken struct {
 // Active reports whether the token still works.
 func (t ProjectToken) Active() bool { return t.RevokedAt.IsZero() }
 
+// ReportKind is what a report says is wrong.
+type ReportKind string
+
+const (
+	ReportMalware   ReportKind = "malware"
+	ReportStolen    ReportKind = "stolen"    // someone else's work, uncredited or against its licence
+	ReportBroken    ReportKind = "broken"    // does not work, or breaks the game
+	ReportAbuse     ReportKind = "abuse"     // the listing itself: spam, hate, anything the site will not host
+	ReportCopyright ReportKind = "copyright" // a takedown claim, made on the claim form
+	ReportOther     ReportKind = "other"
+)
+
+func (k ReportKind) Valid() bool {
+	switch k {
+	case ReportMalware, ReportStolen, ReportBroken, ReportAbuse, ReportCopyright, ReportOther:
+		return true
+	}
+	return false
+}
+
+// Report is a visitor's report of a project or release, or a copyright claim.
+type Report struct {
+	ID         int64
+	ProjectID  string
+	Version    string // the release it is about, if any
+	Kind       ReportKind
+	Detail     string
+	Claimant   string // copyright claims: who claims, and
+	Contact    string // how to reach them; staff only
+	ReporterID int64  // 0 when the reporter was not signed in
+	CreatedAt  time.Time
+	Resolution string // the moderator's note once closed
+	ResolvedBy int64
+	ResolvedAt time.Time
+}
+
+// Open reports whether the report still waits for a moderator.
+func (r Report) Open() bool { return r.ResolvedAt.IsZero() }
+
 // AuditEntry is one line of DRED's own audit log. ActorID 0 is the system.
 type AuditEntry struct {
 	ID      int64
@@ -471,6 +510,15 @@ type Store interface {
 	AcceptTerms(ctx context.Context, userID int64, version string, at time.Time) error
 	// TermsAccepted returns the version of the terms the account accepted, "" if none.
 	TermsAccepted(ctx context.Context, userID int64) (string, error)
+
+	// Reports (spec 3.7) and moderation of a project's visibility.
+	CreateReport(ctx context.Context, r Report) (Report, error)
+	// OpenReports lists the reports waiting for a moderator, oldest first, with the total.
+	OpenReports(ctx context.Context, limit, offset int) ([]Report, int, error)
+	// ResolveReport closes an open report with a note. ErrNotFound: no such open report.
+	ResolveReport(ctx context.Context, id, by int64, resolution string, at time.Time) error
+	// SetProjectState changes a project's visibility. ErrNotFound: no such project.
+	SetProjectState(ctx context.Context, id string, state ProjectState) error
 
 	// Upload tokens.
 	CreateProjectToken(ctx context.Context, t ProjectToken, hash string) (ProjectToken, error)

@@ -1983,3 +1983,151 @@ func TestSignedReleases(t *testing.T) {
 		t.Errorf("a second file for a signed version: %v", err)
 	}
 }
+
+// --- Reports, claims and hiding (spec 3.7) --------------------------------------
+
+func TestReportsClaimsAndHiding(t *testing.T) {
+	ctx := context.Background()
+	a := newApp(t, nil)
+	a.srvr.reportLimit = ratelimit.New(6000, 1000)
+	staff, player, anon := a.browser(), a.browser(), a.browser()
+	staff.signInStaff()
+	player.signIn("stub", a.stub, "player-7")
+	createFieldKit(t, staff, "listed")
+	if resp, body := staff.upload("bezgelor-field-kit", fieldKitZip(t, "1.1.14", "release"), nil); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("upload: %d %s", resp.StatusCode, body)
+	}
+
+	if _, body := anon.get("/p/bezgelor-field-kit"); !strings.Contains(body, "/p/bezgelor-field-kit/report") || !strings.Contains(body, "/p/bezgelor-field-kit/claim") {
+		t.Errorf("project page lacks the report and claim links")
+	}
+	if _, body := anon.get("/p/bezgelor-field-kit/v/1.1.14"); !strings.Contains(body, "/report?v=1.1.14") {
+		t.Errorf("release page lacks its report link")
+	}
+	if resp, body := anon.get("/p/bezgelor-field-kit/report?v=1.1.14"); resp.StatusCode != http.StatusOK || !strings.Contains(body, `value="1.1.14"`) {
+		t.Errorf("report form: %d", resp.StatusCode)
+	}
+	post := func(b *browser, path string, vals url.Values) (*http.Response, string) {
+		return b.post("/p/bezgelor-field-kit/"+path, vals)
+	}
+	if resp, body := post(anon, "report", url.Values{"kind": {"malware"}, "detail": {"short"}}); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "Say what is wrong") {
+		t.Errorf("a report with no detail: %d", resp.StatusCode)
+	}
+	if resp, _ := post(anon, "report", url.Values{"kind": {"nonsense"}, "detail": {"this is long enough"}}); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("a report of a made-up kind: %d", resp.StatusCode)
+	}
+	if resp, _ := post(anon, "report", url.Values{"kind": {"copyright"}, "detail": {"this is long enough"}}); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("a copyright claim through the plain report form: %d", resp.StatusCode)
+	}
+	if resp, body := post(anon, "report", url.Values{"kind": {"malware"}, "version": {"1.1.14"}, "detail": {"It opens a network connection."}}); resp.StatusCode != http.StatusCreated || !strings.Contains(body, `id="report-done"`) {
+		t.Fatalf("an anonymous report: %d %s", resp.StatusCode, body)
+	}
+	if resp, _ := post(player, "report", url.Values{"kind": {"broken"}, "detail": {"Crashes on load for me."}}); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("a signed-in report: %d", resp.StatusCode)
+	}
+
+	claim := url.Values{"name": {"A. Writer"}, "contact": {"writer@example.org"}, "detail": {"The icon is my artwork, from example.org/art."}, "signature": {"A. Writer"}}
+	if resp, body := post(anon, "claim", claim); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "Tick both statements") {
+		t.Errorf("a claim without the statements: %d", resp.StatusCode)
+	}
+	claim.Set("good_faith", "on")
+	claim.Set("accurate", "on")
+	bad := url.Values{}
+	for k, v := range claim {
+		bad[k] = v
+	}
+	bad.Set("contact", "not an email")
+	if resp, _ := post(anon, "claim", bad); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("a claim with no email: %d", resp.StatusCode)
+	}
+	if resp, _ := post(anon, "claim", claim); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("a claim: %d", resp.StatusCode)
+	}
+	reps, total, _ := a.store.OpenReports(ctx, 10, 0)
+	if total != 3 || reps[0].Kind != catalog.ReportMalware || reps[0].Version != "1.1.14" || reps[0].ReporterID != 0 || reps[1].ReporterID == 0 ||
+		reps[2].Kind != catalog.ReportCopyright || reps[2].Claimant != "A. Writer" || reps[2].Contact != "writer@example.org" || !strings.Contains(reps[2].Detail, "Signed: A. Writer") {
+		t.Fatalf("stored reports: %+v", reps)
+	}
+
+	// Only moderators see them, and the claimant's address is for them alone.
+	if resp, _ := anon.get("/staff/queue"); resp.StatusCode != http.StatusSeeOther {
+		t.Errorf("anonymous queue: %d", resp.StatusCode)
+	}
+	if resp, _ := player.get("/staff/queue"); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("player queue: %d", resp.StatusCode)
+	}
+	_, body := staff.get("/staff/queue")
+	for _, want := range []string{"3 open reports", "It opens a network connection.", "Crashes on load", "writer@example.org", "claimant A. Writer"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("queue lacks %q:\n%s", want, body)
+		}
+	}
+	if _, pub := anon.get("/p/bezgelor-field-kit"); strings.Contains(pub, "writer@example.org") || strings.Contains(pub, "network connection") {
+		t.Errorf("a report leaked onto a public page")
+	}
+	if resp, _ := staff.post("/staff/reports/"+itoa(reps[0].ID), url.Values{"reason": {""}}); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("closing without a note: %d", resp.StatusCode)
+	}
+	if resp, _ := player.post("/staff/reports/"+itoa(reps[0].ID), url.Values{"reason": {"x"}}); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("a player closing a report: %d", resp.StatusCode)
+	}
+	if resp, _ := staff.post("/staff/reports/"+itoa(reps[0].ID), url.Values{"reason": {"Checked: it only talks to the game server."}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("closing: %d", resp.StatusCode)
+	}
+	if resp, _ := staff.post("/staff/reports/"+itoa(reps[0].ID), url.Values{"reason": {"again"}}); resp.StatusCode != http.StatusConflict {
+		t.Errorf("closing twice: %d", resp.StatusCode)
+	}
+	if _, total, _ := a.store.OpenReports(ctx, 10, 0); total != 2 {
+		t.Errorf("open after closing one: %d", total)
+	}
+
+	// A moderator hides the project, and lists it again.
+	if resp, _ := player.post("/p/bezgelor-field-kit/state", url.Values{"state": {"hidden"}, "reason": {"x"}}); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("a player hiding a project: %d", resp.StatusCode)
+	}
+	if resp, _ := staff.post("/p/bezgelor-field-kit/state", url.Values{"state": {"hidden"}, "reason": {""}}); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("hiding without a reason: %d", resp.StatusCode)
+	}
+	if resp, _ := staff.post("/p/bezgelor-field-kit/state", url.Values{"state": {"draft"}, "reason": {"x"}}); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("an odd state: %d", resp.StatusCode)
+	}
+	if resp, _ := staff.post("/p/bezgelor-field-kit/state", url.Values{"state": {"hidden"}, "reason": {"claim under review"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("hide: %d", resp.StatusCode)
+	}
+	if resp, _ := anon.get("/p/bezgelor-field-kit"); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("a hidden project is public: %d", resp.StatusCode)
+	}
+	if resp, _ := anon.get("/p/bezgelor-field-kit/report"); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("a hidden project takes reports from the public: %d", resp.StatusCode)
+	}
+	if resp, _ := staff.get("/p/bezgelor-field-kit"); resp.StatusCode != http.StatusOK {
+		t.Errorf("staff cannot see a hidden project: %d", resp.StatusCode)
+	}
+	if resp, _ := staff.post("/p/bezgelor-field-kit/state", url.Values{"state": {"listed"}, "reason": {"claim withdrawn"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("list again: %d", resp.StatusCode)
+	}
+	if resp, _ := anon.get("/p/bezgelor-field-kit"); resp.StatusCode != http.StatusOK {
+		t.Errorf("a listed project is not public: %d", resp.StatusCode)
+	}
+	log, _ := a.store.AuditLog(ctx, 100, 0)
+	seen := map[string]bool{}
+	for _, e := range log {
+		seen[e.Action] = true
+	}
+	for _, want := range []string{"report.malware", "report.broken", "report.copyright", "report.close", "project.state"} {
+		if !seen[want] {
+			t.Errorf("audit log lacks %s", want)
+		}
+	}
+
+	// A flood from one address is slowed.
+	a.srvr.reportLimit = ratelimit.New(1, 2)
+	codes := map[int]int{}
+	for i := 0; i < 4; i++ {
+		resp, _ := post(anon, "report", url.Values{"kind": {"other"}, "detail": {"a long enough report " + strconv.Itoa(i)}})
+		codes[resp.StatusCode]++
+	}
+	if codes[http.StatusCreated] != 2 || codes[http.StatusTooManyRequests] != 2 {
+		t.Errorf("report flood: %v", codes)
+	}
+}
