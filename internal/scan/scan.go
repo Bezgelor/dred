@@ -55,6 +55,7 @@ func (s *Scanner) Scan(ctx context.Context, data []byte) (Result, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, s.Command[0], s.Command[1:]...)
 	cmd.Stdin = bytes.NewReader(data)
+	cmd.WaitDelay = 500 * time.Millisecond // after the kill, do not wait on a grandchild that keeps the output open
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err := cmd.Run()
