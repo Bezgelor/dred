@@ -344,7 +344,7 @@ func (s *Store) CreateProject(ctx context.Context, p catalog.Project, ownerIDs [
 	}
 	defer tx.Rollback()
 	_, err = tx.ExecContext(ctx, `INSERT INTO projects (id, kind, name, author, summary, description, license, source_url, issues_url, discord_url, state, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		p.ID, string(p.Kind), p.Name, p.Author, p.Summary, p.Description, p.License, p.SourceURL, p.IssuesURL, p.DiscordURL, string(p.State), unix(p.CreatedAt), unix(p.UpdatedAt))
 	if isConstraint(err) {
 		return catalog.ErrConflict
