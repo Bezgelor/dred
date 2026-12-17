@@ -101,7 +101,7 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 		p.CreatedAt, p.UpdatedAt = s.now(), s.now()
 		err = s.store.CreateProject(r.Context(), p, []int64{v.User.ID})
 		if errors.Is(err, catalog.ErrConflict) {
-			err = errors.New("A project with this id already exists.")
+			err = errors.New(idTakenMsg)
 		} else if errors.Is(err, catalog.ErrNameTaken) {
 			err = errors.New(nameTakenMsg)
 		} else if err != nil {
@@ -118,7 +118,8 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 }
 
 const (
-	nameTakenMsg = "Name: another project already uses this name."
+	nameTakenMsg = "Name not available"
+	idTakenMsg   = "Id not available"
 	idRuleMsg    = "Id: lower case letters, digits and dashes, up to 64, no dash at either end. It never changes."
 )
 
@@ -154,7 +155,7 @@ func (s *Server) checkProject(w http.ResponseWriter, r *http.Request) {
 	case !catalog.ValidProjectID(id):
 		out.ID.Message = idRuleMsg
 	case !idFree:
-		out.ID.Message = "That id is taken."
+		out.ID.Message = idTakenMsg
 	default:
 		out.ID.OK = true
 	}

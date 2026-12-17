@@ -558,12 +558,12 @@ func TestCreateProjectValidation(t *testing.T) {
 		})
 	}
 	b.post("/staff/projects", good)
-	if resp, body := b.post("/staff/projects", with("name", "Other")); resp.StatusCode != 422 || !strings.Contains(body, "already exists") {
+	if resp, body := b.post("/staff/projects", with("name", "Other")); resp.StatusCode != 422 || !strings.Contains(body, "Id not available") {
 		t.Fatalf("duplicate id: %d", resp.StatusCode)
 	}
 	dupName := with("id", "other-id")
 	dupName.Set("name", " ok ")
-	if resp, body := b.post("/staff/projects", dupName); resp.StatusCode != 422 || !strings.Contains(body, "Name: another project") {
+	if resp, body := b.post("/staff/projects", dupName); resp.StatusCode != 422 || !strings.Contains(body, "Name not available") {
 		t.Fatalf("duplicate name: %d", resp.StatusCode)
 	}
 	// An empty id is made from the name.
@@ -602,8 +602,8 @@ func TestProjectCheck(t *testing.T) {
 		idMsg, nmMsg string
 	}{
 		{"name=Fresh+Kit&id=fresh-kit", true, true, "fresh-kit", "", ""},
-		{"name=taken++NAME&id=other", true, false, "taken-name", "", "another project"},
-		{"name=Fresh&id=taken-id", false, true, "fresh", "taken", ""},
+		{"name=taken++NAME&id=other", true, false, "taken-name", "", "Name not available"},
+		{"name=Fresh&id=taken-id", false, true, "fresh", "Id not available", ""},
 		{"name=Fresh&id=Bad+Id", false, true, "fresh", "lower case", ""},
 		{"name=&id=", false, false, "", "", ""},
 	}
