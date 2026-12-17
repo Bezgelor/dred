@@ -1,0 +1,343 @@
+// Package catalog holds DRED's domain types and the Store interface that every
+// database backend implements (SQLite now, PostgreSQL later).
+package catalog
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Errors a Store returns; callers compare with errors.Is.
+var (
+	ErrNotFound = errors.New("not found")
+	ErrConflict = errors.New("already exists")
+)
+
+// Version is a strict MAJOR.MINOR.PATCH version (spec 1.1): no prerelease or
+// build suffix; the channel says whether a release is a beta.
+type Version struct {
+	Major, Minor, Patch int
+}
+
+// ParseVersion parses a strict MAJOR.MINOR.PATCH version. Leading zeros,
+// signs, prefixes and suffixes are refused.
+func ParseVersion(s string) (Version, error) {
+	parts := strings.Split(s, ".")
+	if len(parts) != 3 {
+		return Version{}, fmt.Errorf("version %q: want MAJOR.MINOR.PATCH", s)
+	}
+	var n [3]int
+	for i, p := range parts {
+		if p == "" || len(p) > 9 || (len(p) > 1 && p[0] == '0') {
+			return Version{}, fmt.Errorf("version %q: bad number %q", s, p)
+		}
+		for _, c := range p {
+			if c < '0' || c > '9' {
+				return Version{}, fmt.Errorf("version %q: bad number %q", s, p)
+			}
+		}
+		v, err := strconv.Atoi(p)
+		if err != nil {
+			return Version{}, fmt.Errorf("version %q: %w", s, err)
+		}
+		n[i] = v
+	}
+	return Version{n[0], n[1], n[2]}, nil
+}
+
+func (v Version) String() string { return fmt.Sprintf("%d.%d.%d", v.Major, v.Minor, v.Patch) }
+
+// Compare returns -1, 0 or 1.
+func (v Version) Compare(o Version) int {
+	for _, d := range [3]int{v.Major - o.Major, v.Minor - o.Minor, v.Patch - o.Patch} {
+		if d < 0 {
+			return -1
+		}
+		if d > 0 {
+			return 1
+		}
+	}
+	return 0
+}
+
+var projectIDRe = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$`)
+
+// ValidProjectID reports whether id is a stable, URL-safe project id: lower
+// case letters, digits and dashes, 1 to 64 characters, no dash at either end.
+func ValidProjectID(id string) bool { return projectIDRe.MatchString(id) }
+
+// Kind is what a project carries.
+type Kind string
+
+const (
+	KindAddon  Kind = "addon"
+	KindModule Kind = "module" // a Bezgelor feature (decision 11), off unless configured
+)
+
+func (k Kind) Valid() bool { return k == KindAddon || k == KindModule }
+
+// ProjectState is a project's visibility.
+type ProjectState string
+
+const (
+	StateDraft    ProjectState = "draft"
+	StateListed   ProjectState = "listed"
+	StateHidden   ProjectState = "hidden"
+	StateArchived ProjectState = "archived"
+)
+
+func (s ProjectState) Valid() bool {
+	switch s {
+	case StateDraft, StateListed, StateHidden, StateArchived:
+		return true
+	}
+	return false
+}
+
+// Public reports whether anyone may see a project in this state.
+func (s ProjectState) Public() bool { return s == StateListed || s == StateArchived }
+
+// Channel is a release's channel.
+type Channel string
+
+const (
+	ChannelRelease Channel = "release"
+	ChannelBeta    Channel = "beta"
+	ChannelAlpha   Channel = "alpha"
+)
+
+func (c Channel) Valid() bool { return c == ChannelRelease || c == ChannelBeta || c == ChannelAlpha }
+
+// Channels in display order.
+var Channels = []Channel{ChannelRelease, ChannelBeta, ChannelAlpha}
+
+// ReleaseState is where a release is in its life.
+type ReleaseState string
+
+const (
+	ReleaseChecking  ReleaseState = "checking"
+	ReleaseHeld      ReleaseState = "held"
+	ReleasePublished ReleaseState = "published"
+	ReleaseWithdrawn ReleaseState = "withdrawn"
+)
+
+func (s ReleaseState) Valid() bool {
+	switch s {
+	case ReleaseChecking, ReleaseHeld, ReleasePublished, ReleaseWithdrawn:
+		return true
+	}
+	return false
+}
+
+// DepType is a dependency's relation (CurseForge's types, spec 1.1).
+type DepType string
+
+const (
+	DepRequired     DepType = "required"
+	DepOptional     DepType = "optional"
+	DepEmbedded     DepType = "embedded"
+	DepIncompatible DepType = "incompatible"
+)
+
+func (d DepType) Valid() bool {
+	switch d {
+	case DepRequired, DepOptional, DepEmbedded, DepIncompatible:
+		return true
+	}
+	return false
+}
+
+// Role is one of DRED's own roles (spec 3.1).
+type Role string
+
+const (
+	RolePublish  Role = "dred.publish"
+	RoleModerate Role = "dred.moderate"
+	RoleAdmin    Role = "dred.admin"
+)
+
+func (r Role) Valid() bool { return r == RolePublish || r == RoleModerate || r == RoleAdmin }
+
+// IsStaff reports whether the roles include moderation or administration. In
+// phase 1a only staff create projects and upload releases.
+func IsStaff(roles []Role) bool {
+	for _, r := range roles {
+		if r == RoleModerate || r == RoleAdmin {
+			return true
+		}
+	}
+	return false
+}
+
+// HasRole reports whether roles contains r.
+func HasRole(roles []Role, r Role) bool {
+	for _, x := range roles {
+		if x == r {
+			return true
+		}
+	}
+	return false
+}
+
+// User is a DRED account. It is never looked up by email.
+type User struct {
+	ID          int64
+	DisplayName string
+	Email       string
+	CreatedAt   time.Time
+	Banned      bool
+}
+
+// Identity binds a provider's subject to a user. (Provider, Subject) is the
+// key; two identities are joined only by an explicit link, never by email.
+type Identity struct {
+	Provider      string
+	Subject       string
+	UserID        int64
+	Email         string
+	EmailVerified bool
+	CreatedAt     time.Time
+}
+
+// Session is a signed-in browser. Only the SHA-256 of the cookie token is kept.
+type Session struct {
+	TokenHash string
+	UserID    int64
+	CreatedAt time.Time
+	ExpiresAt time.Time
+}
+
+// LoginState is one sign-in attempt in flight, used once.
+type LoginState struct {
+	State      string
+	Provider   string
+	Nonce      string
+	Verifier   string // PKCE code verifier
+	ReturnTo   string
+	LinkUserID int64 // non-zero: link the identity to this user instead of signing in
+	CreatedAt  time.Time
+}
+
+// Project is a catalogue entry.
+type Project struct {
+	ID          string
+	Kind        Kind
+	Name        string
+	Summary     string
+	Description string
+	License     string // SPDX
+	SourceURL   string
+	IssuesURL   string
+	DiscordURL  string
+	Categories  []string
+	State       ProjectState
+	Owners      []User
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	Downloads   int64 // all releases, all days
+}
+
+// Dependency is one entry of a release's dependency list (from dred.json).
+type Dependency struct {
+	ProjectID string  `json:"id"`
+	Version   string  `json:"version"`
+	Type      DepType `json:"type"`
+}
+
+// Release is one version of a project.
+type Release struct {
+	ID              int64
+	ProjectID       string
+	Version         Version
+	Channel         Channel
+	APIVersions     []int
+	Bezgelor        string // the server versions it needs, if any
+	Dependencies    []Dependency
+	Changelog       string
+	FileSHA256      string
+	FileSize        int64
+	FileName        string
+	State           ReleaseState
+	WithdrawnReason string
+	UploadedBy      int64
+	UploadAddr      string
+	CreatedAt       time.Time
+	PublishedAt     time.Time
+	Downloads       int64
+}
+
+// AuditEntry is one line of DRED's own audit log. ActorID 0 is the system.
+type AuditEntry struct {
+	ID      int64
+	At      time.Time
+	ActorID int64
+	Action  string
+	Target  string
+	Detail  string
+	Addr    string
+}
+
+// Sort orders for search.
+const (
+	SortUpdated   = "updated"
+	SortDownloads = "downloads"
+	SortName      = "name"
+)
+
+// SearchQuery filters and orders projects. Zero values mean "any".
+type SearchQuery struct {
+	Text          string
+	Kind          Kind
+	Category      string
+	Channel       Channel // has a published release on this channel
+	APIVersion    int     // has a published release declaring this API version
+	OwnerID       int64
+	Sort          string
+	Limit, Offset int
+	IncludeHidden bool // staff views: drafts and hidden projects too
+}
+
+// Store is DRED's persistence. Implementations must be safe for concurrent use.
+type Store interface {
+	Close() error
+
+	// Accounts.
+	UserByIdentity(ctx context.Context, provider, subject string) (User, error)
+	CreateUserWithIdentity(ctx context.Context, u User, id Identity) (User, error)
+	LinkIdentity(ctx context.Context, id Identity) error
+	Identities(ctx context.Context, userID int64) ([]Identity, error)
+	User(ctx context.Context, id int64) (User, error)
+	SetLocalPassword(ctx context.Context, subject, hash string) error
+	LocalPassword(ctx context.Context, subject string) (string, error)
+
+	// Roles.
+	GrantRole(ctx context.Context, userID int64, r Role, by int64) error
+	RevokeRole(ctx context.Context, userID int64, r Role) error
+	Roles(ctx context.Context, userID int64) ([]Role, error)
+
+	// Sessions and sign-in attempts.
+	CreateSession(ctx context.Context, s Session) error
+	Session(ctx context.Context, tokenHash string, now time.Time) (Session, error)
+	DeleteSession(ctx context.Context, tokenHash string) error
+	PutLoginState(ctx context.Context, ls LoginState) error
+	TakeLoginState(ctx context.Context, state string, notBefore time.Time) (LoginState, error)
+
+	// Catalogue.
+	CreateProject(ctx context.Context, p Project, ownerIDs []int64) error
+	Project(ctx context.Context, id string) (Project, error)
+	SearchProjects(ctx context.Context, q SearchQuery) ([]Project, int, error)
+	CreateRelease(ctx context.Context, r Release) (Release, error)
+	Releases(ctx context.Context, projectID string, publishedOnly bool) ([]Release, error)
+	Release(ctx context.Context, projectID string, v Version) (Release, error)
+	Dependents(ctx context.Context, projectID string) ([]string, error)
+	CountDownload(ctx context.Context, releaseID int64, day time.Time) error
+
+	// Audit log.
+	Audit(ctx context.Context, e AuditEntry) error
+	AuditLog(ctx context.Context, limit, offset int) ([]AuditEntry, error)
+}

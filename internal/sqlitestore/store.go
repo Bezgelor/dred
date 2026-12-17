@@ -1,0 +1,701 @@
+// Package sqlitestore is the SQLite implementation of catalog.Store, through
+// the pure-Go modernc.org/sqlite driver (no cgo).
+package sqlitestore
+
+import (
+	"context"
+	"database/sql"
+	"embed"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"dred/internal/catalog"
+
+	sqlite "modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
+)
+
+//go:embed migrations/*.sql
+var migrationFS embed.FS
+
+// Store implements catalog.Store over one SQLite file.
+type Store struct {
+	db *sql.DB
+}
+
+var _ catalog.Store = (*Store)(nil)
+
+// Open opens (creating if needed) the database at path and applies any
+// pending migrations.
+func Open(ctx context.Context, path string) (*Store, error) {
+	q := url.Values{}
+	q.Add("_pragma", "foreign_keys(1)")
+	q.Add("_pragma", "journal_mode(WAL)")
+	q.Add("_pragma", "busy_timeout(5000)")
+	q.Add("_pragma", "synchronous(NORMAL)")
+	db, err := sql.Open("sqlite", "file:"+path+"?"+q.Encode())
+	if err != nil {
+		return nil, err
+	}
+	// One writer at a time is SQLite's rule; one connection keeps it simple and
+	// avoids SQLITE_BUSY. Callers must close rows before the next query.
+	db.SetMaxOpenConns(1)
+	s := &Store{db: db}
+	if err := s.migrate(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Store) Close() error { return s.db.Close() }
+
+// migrations lists the embedded migration files in order.
+func migrations() ([]string, error) {
+	names, err := fs.Glob(migrationFS, "migrations/*.sql")
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+func (s *Store) migrate(ctx context.Context) error {
+	if _, err := s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)`); err != nil {
+		return err
+	}
+	cur, err := s.SchemaVersion(ctx)
+	if err != nil {
+		return err
+	}
+	names, err := migrations()
+	if err != nil {
+		return err
+	}
+	for i, name := range names {
+		v := i + 1
+		if prefix := fmt.Sprintf("migrations/%04d_", v); !strings.HasPrefix(name, prefix) {
+			return fmt.Errorf("migration %s: want prefix %s", name, prefix)
+		}
+		if v <= cur {
+			continue
+		}
+		body, err := migrationFS.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, string(body)); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("migration %s: %w", name, err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)`, v, time.Now().Unix()); err != nil {
+			tx.Rollback()
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// SchemaVersion is the number of migrations applied.
+func (s *Store) SchemaVersion(ctx context.Context) (int, error) {
+	var v sql.NullInt64
+	err := s.db.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_migrations`).Scan(&v)
+	return int(v.Int64), err
+}
+
+func isConstraint(err error) bool {
+	var se *sqlite.Error
+	if errors.As(err, &se) {
+		c := se.Code()
+		return c == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY || c == sqlite3.SQLITE_CONSTRAINT_UNIQUE ||
+			(c&0xff == sqlite3.SQLITE_CONSTRAINT && strings.Contains(se.Error(), "UNIQUE"))
+	}
+	return false
+}
+
+func notFound(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return catalog.ErrNotFound
+	}
+	return err
+}
+
+func unix(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.Unix()
+}
+
+func fromUnix(n int64) time.Time {
+	if n == 0 {
+		return time.Time{}
+	}
+	return time.Unix(n, 0).UTC()
+}
+
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// --- Accounts ---------------------------------------------------------------
+
+func (s *Store) UserByIdentity(ctx context.Context, provider, subject string) (catalog.User, error) {
+	return s.scanUser(s.db.QueryRowContext(ctx, `SELECT u.id, u.display_name, u.email, u.created_at, u.banned
+		FROM users u JOIN identities i ON i.user_id = u.id WHERE i.provider = ? AND i.subject = ?`, provider, subject))
+}
+
+func (s *Store) User(ctx context.Context, id int64) (catalog.User, error) {
+	return s.scanUser(s.db.QueryRowContext(ctx, `SELECT id, display_name, email, created_at, banned FROM users WHERE id = ?`, id))
+}
+
+func (s *Store) scanUser(row *sql.Row) (catalog.User, error) {
+	var u catalog.User
+	var created int64
+	var banned int
+	if err := row.Scan(&u.ID, &u.DisplayName, &u.Email, &created, &banned); err != nil {
+		return catalog.User{}, notFound(err)
+	}
+	u.CreatedAt, u.Banned = fromUnix(created), banned != 0
+	return u, nil
+}
+
+func (s *Store) CreateUserWithIdentity(ctx context.Context, u catalog.User, id catalog.Identity) (catalog.User, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return catalog.User{}, err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `INSERT INTO users (display_name, email, created_at) VALUES (?, ?, ?)`, u.DisplayName, u.Email, unix(u.CreatedAt))
+	if err != nil {
+		return catalog.User{}, err
+	}
+	if u.ID, err = res.LastInsertId(); err != nil {
+		return catalog.User{}, err
+	}
+	id.UserID = u.ID
+	if err := insertIdentity(ctx, tx, id); err != nil {
+		return catalog.User{}, err
+	}
+	return u, tx.Commit()
+}
+
+func insertIdentity(ctx context.Context, ex interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, id catalog.Identity) error {
+	_, err := ex.ExecContext(ctx, `INSERT INTO identities (provider, subject, user_id, email, email_verified, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		id.Provider, id.Subject, id.UserID, id.Email, b2i(id.EmailVerified), unix(id.CreatedAt))
+	if isConstraint(err) {
+		return catalog.ErrConflict
+	}
+	return err
+}
+
+func (s *Store) LinkIdentity(ctx context.Context, id catalog.Identity) error {
+	return insertIdentity(ctx, s.db, id)
+}
+
+func (s *Store) Identities(ctx context.Context, userID int64) ([]catalog.Identity, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT provider, subject, user_id, email, email_verified, created_at FROM identities WHERE user_id = ? ORDER BY created_at, provider`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.Identity
+	for rows.Next() {
+		var i catalog.Identity
+		var ev int
+		var created int64
+		if err := rows.Scan(&i.Provider, &i.Subject, &i.UserID, &i.Email, &ev, &created); err != nil {
+			return nil, err
+		}
+		i.EmailVerified, i.CreatedAt = ev != 0, fromUnix(created)
+		out = append(out, i)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SetLocalPassword(ctx context.Context, subject, hash string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO local_passwords (subject, hash) VALUES (?, ?)
+		ON CONFLICT (subject) DO UPDATE SET hash = excluded.hash`, subject, hash)
+	return err
+}
+
+func (s *Store) LocalPassword(ctx context.Context, subject string) (string, error) {
+	var h string
+	err := s.db.QueryRowContext(ctx, `SELECT hash FROM local_passwords WHERE subject = ?`, subject).Scan(&h)
+	return h, notFound(err)
+}
+
+// --- Roles ------------------------------------------------------------------
+
+func (s *Store) GrantRole(ctx context.Context, userID int64, r catalog.Role, by int64) error {
+	if !r.Valid() {
+		return fmt.Errorf("unknown role %q", r)
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO roles (user_id, role, granted_by, granted_at) VALUES (?, ?, ?, ?)
+		ON CONFLICT (user_id, role) DO NOTHING`, userID, string(r), by, time.Now().Unix())
+	return err
+}
+
+func (s *Store) RevokeRole(ctx context.Context, userID int64, r catalog.Role) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM roles WHERE user_id = ? AND role = ?`, userID, string(r))
+	return err
+}
+
+func (s *Store) Roles(ctx context.Context, userID int64) ([]catalog.Role, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT role FROM roles WHERE user_id = ? ORDER BY role`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.Role
+	for rows.Next() {
+		var r string
+		if err := rows.Scan(&r); err != nil {
+			return nil, err
+		}
+		out = append(out, catalog.Role(r))
+	}
+	return out, rows.Err()
+}
+
+// --- Sessions ---------------------------------------------------------------
+
+func (s *Store) CreateSession(ctx context.Context, se catalog.Session) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)`,
+		se.TokenHash, se.UserID, unix(se.CreatedAt), unix(se.ExpiresAt))
+	return err
+}
+
+func (s *Store) Session(ctx context.Context, tokenHash string, now time.Time) (catalog.Session, error) {
+	var se catalog.Session
+	var c, e int64
+	err := s.db.QueryRowContext(ctx, `SELECT token_hash, user_id, created_at, expires_at FROM sessions WHERE token_hash = ? AND expires_at > ?`,
+		tokenHash, now.Unix()).Scan(&se.TokenHash, &se.UserID, &c, &e)
+	if err != nil {
+		return catalog.Session{}, notFound(err)
+	}
+	se.CreatedAt, se.ExpiresAt = fromUnix(c), fromUnix(e)
+	return se, nil
+}
+
+func (s *Store) DeleteSession(ctx context.Context, tokenHash string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash = ?`, tokenHash)
+	return err
+}
+
+func (s *Store) PutLoginState(ctx context.Context, ls catalog.LoginState) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO login_states (state, provider, nonce, verifier, return_to, link_user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		ls.State, ls.Provider, ls.Nonce, ls.Verifier, ls.ReturnTo, ls.LinkUserID, unix(ls.CreatedAt))
+	return err
+}
+
+// TakeLoginState returns and deletes the state, refusing one created before
+// notBefore. Stale states are swept on the way.
+func (s *Store) TakeLoginState(ctx context.Context, state string, notBefore time.Time) (catalog.LoginState, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return catalog.LoginState{}, err
+	}
+	defer tx.Rollback()
+	var ls catalog.LoginState
+	var created int64
+	err = tx.QueryRowContext(ctx, `SELECT state, provider, nonce, verifier, return_to, link_user_id, created_at FROM login_states WHERE state = ?`, state).
+		Scan(&ls.State, &ls.Provider, &ls.Nonce, &ls.Verifier, &ls.ReturnTo, &ls.LinkUserID, &created)
+	if err != nil {
+		return catalog.LoginState{}, notFound(err)
+	}
+	ls.CreatedAt = fromUnix(created)
+	if _, err := tx.ExecContext(ctx, `DELETE FROM login_states WHERE state = ? OR created_at < ?`, state, notBefore.Unix()); err != nil {
+		return catalog.LoginState{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return catalog.LoginState{}, err
+	}
+	if ls.CreatedAt.Before(notBefore) {
+		return catalog.LoginState{}, catalog.ErrNotFound
+	}
+	return ls, nil
+}
+
+// --- Catalogue --------------------------------------------------------------
+
+func (s *Store) CreateProject(ctx context.Context, p catalog.Project, ownerIDs []int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, `INSERT INTO projects (id, kind, name, summary, description, license, source_url, issues_url, discord_url, state, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.ID, string(p.Kind), p.Name, p.Summary, p.Description, p.License, p.SourceURL, p.IssuesURL, p.DiscordURL, string(p.State), unix(p.CreatedAt), unix(p.UpdatedAt))
+	if isConstraint(err) {
+		return catalog.ErrConflict
+	}
+	if err != nil {
+		return err
+	}
+	for _, c := range p.Categories {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO project_categories (project_id, category) VALUES (?, ?) ON CONFLICT DO NOTHING`, p.ID, c); err != nil {
+			return err
+		}
+	}
+	for _, o := range ownerIDs {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO project_owners (project_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING`, p.ID, o); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+const projectCols = `p.id, p.kind, p.name, p.summary, p.description, p.license, p.source_url, p.issues_url, p.discord_url, p.state, p.created_at, p.updated_at,
+	(SELECT COALESCE(SUM(d.count), 0) FROM download_counts d JOIN releases r ON r.id = d.release_id WHERE r.project_id = p.id)`
+
+func scanProject(sc interface{ Scan(...any) error }) (catalog.Project, error) {
+	var p catalog.Project
+	var kind, state string
+	var c, u int64
+	err := sc.Scan(&p.ID, &kind, &p.Name, &p.Summary, &p.Description, &p.License, &p.SourceURL, &p.IssuesURL, &p.DiscordURL, &state, &c, &u, &p.Downloads)
+	p.Kind, p.State, p.CreatedAt, p.UpdatedAt = catalog.Kind(kind), catalog.ProjectState(state), fromUnix(c), fromUnix(u)
+	return p, err
+}
+
+func (s *Store) Project(ctx context.Context, id string) (catalog.Project, error) {
+	p, err := scanProject(s.db.QueryRowContext(ctx, `SELECT `+projectCols+` FROM projects p WHERE p.id = ?`, id))
+	if err != nil {
+		return catalog.Project{}, notFound(err)
+	}
+	ps := []catalog.Project{p}
+	if err := s.fillProjects(ctx, ps); err != nil {
+		return catalog.Project{}, err
+	}
+	return ps[0], nil
+}
+
+// fillProjects loads categories and owners.
+func (s *Store) fillProjects(ctx context.Context, ps []catalog.Project) error {
+	for i := range ps {
+		rows, err := s.db.QueryContext(ctx, `SELECT category FROM project_categories WHERE project_id = ? ORDER BY category`, ps[i].ID)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var c string
+			if err := rows.Scan(&c); err != nil {
+				rows.Close()
+				return err
+			}
+			ps[i].Categories = append(ps[i].Categories, c)
+		}
+		rows.Close()
+		rows, err = s.db.QueryContext(ctx, `SELECT u.id, u.display_name, u.email, u.created_at, u.banned FROM users u
+			JOIN project_owners o ON o.user_id = u.id WHERE o.project_id = ? ORDER BY u.id`, ps[i].ID)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var u catalog.User
+			var c int64
+			var b int
+			if err := rows.Scan(&u.ID, &u.DisplayName, &u.Email, &c, &b); err != nil {
+				rows.Close()
+				return err
+			}
+			u.CreatedAt, u.Banned = fromUnix(c), b != 0
+			ps[i].Owners = append(ps[i].Owners, u)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
+	}
+	return nil
+}
+
+func likeEscape(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return "%" + strings.ToLower(r.Replace(s)) + "%"
+}
+
+func (s *Store) SearchProjects(ctx context.Context, q catalog.SearchQuery) ([]catalog.Project, int, error) {
+	var where []string
+	var args []any
+	if !q.IncludeHidden {
+		where = append(where, `p.state IN ('listed', 'archived')`)
+	}
+	if t := strings.TrimSpace(q.Text); t != "" {
+		pat := likeEscape(t)
+		where = append(where, `(LOWER(p.name) LIKE ? ESCAPE '\' OR LOWER(p.summary) LIKE ? ESCAPE '\' OR LOWER(p.id) LIKE ? ESCAPE '\'
+			OR EXISTS (SELECT 1 FROM project_categories c WHERE c.project_id = p.id AND LOWER(c.category) LIKE ? ESCAPE '\')
+			OR EXISTS (SELECT 1 FROM project_owners o JOIN users u ON u.id = o.user_id WHERE o.project_id = p.id AND LOWER(u.display_name) LIKE ? ESCAPE '\'))`)
+		args = append(args, pat, pat, pat, pat, pat)
+	}
+	if q.Kind != "" {
+		where = append(where, `p.kind = ?`)
+		args = append(args, string(q.Kind))
+	}
+	if q.Category != "" {
+		where = append(where, `EXISTS (SELECT 1 FROM project_categories c WHERE c.project_id = p.id AND c.category = ?)`)
+		args = append(args, q.Category)
+	}
+	if q.Channel != "" {
+		where = append(where, `EXISTS (SELECT 1 FROM releases r WHERE r.project_id = p.id AND r.state = 'published' AND r.channel = ?)`)
+		args = append(args, string(q.Channel))
+	}
+	if q.APIVersion != 0 {
+		where = append(where, `EXISTS (SELECT 1 FROM releases r WHERE r.project_id = p.id AND r.state = 'published' AND (',' || r.api_versions || ',') LIKE ?)`)
+		args = append(args, "%,"+strconv.Itoa(q.APIVersion)+",%")
+	}
+	if q.OwnerID != 0 {
+		where = append(where, `EXISTS (SELECT 1 FROM project_owners o WHERE o.project_id = p.id AND o.user_id = ?)`)
+		args = append(args, q.OwnerID)
+	}
+	cond := ""
+	if len(where) > 0 {
+		cond = " WHERE " + strings.Join(where, " AND ")
+	}
+	var total int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM projects p`+cond, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	order := `p.updated_at DESC, p.id`
+	switch q.Sort {
+	case catalog.SortName:
+		order = `LOWER(p.name), p.id`
+	case catalog.SortDownloads:
+		order = `13 DESC, p.id` // the downloads column
+	}
+	limit := q.Limit
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+projectCols+` FROM projects p`+cond+` ORDER BY `+order+` LIMIT ? OFFSET ?`,
+		append(args, limit, max(q.Offset, 0))...)
+	if err != nil {
+		return nil, 0, err
+	}
+	var out []catalog.Project
+	for rows.Next() {
+		p, err := scanProject(rows)
+		if err != nil {
+			rows.Close()
+			return nil, 0, err
+		}
+		out = append(out, p)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, 0, err
+	}
+	rows.Close()
+	return out, total, s.fillProjects(ctx, out)
+}
+
+func joinInts(ns []int) string {
+	parts := make([]string, len(ns))
+	for i, n := range ns {
+		parts[i] = strconv.Itoa(n)
+	}
+	return strings.Join(parts, ",")
+}
+
+func splitInts(s string) []int {
+	if s == "" {
+		return nil
+	}
+	var out []int
+	for _, p := range strings.Split(s, ",") {
+		if n, err := strconv.Atoi(p); err == nil {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func (s *Store) CreateRelease(ctx context.Context, r catalog.Release) (catalog.Release, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return catalog.Release{}, err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `INSERT INTO releases (project_id, major, minor, patch, channel, api_versions, bezgelor, changelog,
+		file_sha256, file_size, file_name, state, withdrawn_reason, uploaded_by, upload_addr, created_at, published_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.ProjectID, r.Version.Major, r.Version.Minor, r.Version.Patch, string(r.Channel), joinInts(r.APIVersions), r.Bezgelor, r.Changelog,
+		r.FileSHA256, r.FileSize, r.FileName, string(r.State), r.WithdrawnReason, r.UploadedBy, r.UploadAddr, unix(r.CreatedAt), unix(r.PublishedAt))
+	if isConstraint(err) {
+		return catalog.Release{}, catalog.ErrConflict
+	}
+	if err != nil {
+		return catalog.Release{}, err
+	}
+	if r.ID, err = res.LastInsertId(); err != nil {
+		return catalog.Release{}, err
+	}
+	for _, d := range r.Dependencies {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO release_dependencies (release_id, dep_project, dep_version, dep_type) VALUES (?, ?, ?, ?)`,
+			r.ID, d.ProjectID, d.Version, string(d.Type)); err != nil {
+			if isConstraint(err) {
+				return catalog.Release{}, fmt.Errorf("dependency %s listed twice", d.ProjectID)
+			}
+			return catalog.Release{}, err
+		}
+	}
+	if r.State == catalog.ReleasePublished {
+		if _, err := tx.ExecContext(ctx, `UPDATE projects SET updated_at = MAX(updated_at, ?) WHERE id = ?`, unix(r.PublishedAt), r.ProjectID); err != nil {
+			return catalog.Release{}, err
+		}
+	}
+	return r, tx.Commit()
+}
+
+const releaseCols = `r.id, r.project_id, r.major, r.minor, r.patch, r.channel, r.api_versions, r.bezgelor, r.changelog, r.file_sha256, r.file_size, r.file_name,
+	r.state, r.withdrawn_reason, r.uploaded_by, r.upload_addr, r.created_at, r.published_at,
+	(SELECT COALESCE(SUM(d.count), 0) FROM download_counts d WHERE d.release_id = r.id)`
+
+func scanRelease(sc interface{ Scan(...any) error }) (catalog.Release, error) {
+	var r catalog.Release
+	var ch, api, st string
+	var c, p int64
+	err := sc.Scan(&r.ID, &r.ProjectID, &r.Version.Major, &r.Version.Minor, &r.Version.Patch, &ch, &api, &r.Bezgelor, &r.Changelog,
+		&r.FileSHA256, &r.FileSize, &r.FileName, &st, &r.WithdrawnReason, &r.UploadedBy, &r.UploadAddr, &c, &p, &r.Downloads)
+	r.Channel, r.APIVersions, r.State, r.CreatedAt, r.PublishedAt = catalog.Channel(ch), splitInts(api), catalog.ReleaseState(st), fromUnix(c), fromUnix(p)
+	return r, err
+}
+
+func (s *Store) fillDeps(ctx context.Context, rs []catalog.Release) error {
+	for i := range rs {
+		rows, err := s.db.QueryContext(ctx, `SELECT dep_project, dep_version, dep_type FROM release_dependencies WHERE release_id = ? ORDER BY dep_project`, rs[i].ID)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var d catalog.Dependency
+			var t string
+			if err := rows.Scan(&d.ProjectID, &d.Version, &t); err != nil {
+				rows.Close()
+				return err
+			}
+			d.Type = catalog.DepType(t)
+			rs[i].Dependencies = append(rs[i].Dependencies, d)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
+	}
+	return nil
+}
+
+func (s *Store) Releases(ctx context.Context, projectID string, publishedOnly bool) ([]catalog.Release, error) {
+	q := `SELECT ` + releaseCols + ` FROM releases r WHERE r.project_id = ?`
+	if publishedOnly {
+		q += ` AND r.state = 'published'`
+	}
+	rows, err := s.db.QueryContext(ctx, q+` ORDER BY r.major DESC, r.minor DESC, r.patch DESC`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	var out []catalog.Release
+	for rows.Next() {
+		r, err := scanRelease(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	return out, s.fillDeps(ctx, out)
+}
+
+func (s *Store) Release(ctx context.Context, projectID string, v catalog.Version) (catalog.Release, error) {
+	r, err := scanRelease(s.db.QueryRowContext(ctx, `SELECT `+releaseCols+` FROM releases r WHERE r.project_id = ? AND r.major = ? AND r.minor = ? AND r.patch = ?`,
+		projectID, v.Major, v.Minor, v.Patch))
+	if err != nil {
+		return catalog.Release{}, notFound(err)
+	}
+	rs := []catalog.Release{r}
+	return rs[0], s.fillDeps(ctx, rs)
+}
+
+func (s *Store) Dependents(ctx context.Context, projectID string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT r.project_id FROM release_dependencies d JOIN releases r ON r.id = d.release_id
+		JOIN projects p ON p.id = r.project_id
+		WHERE d.dep_project = ? AND d.dep_type != 'incompatible' AND r.state = 'published' AND p.state IN ('listed', 'archived') ORDER BY r.project_id`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) CountDownload(ctx context.Context, releaseID int64, day time.Time) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO download_counts (release_id, day, count) VALUES (?, ?, 1)
+		ON CONFLICT (release_id, day) DO UPDATE SET count = count + 1`, releaseID, day.UTC().Format("2006-01-02"))
+	return err
+}
+
+// --- Audit log --------------------------------------------------------------
+
+func (s *Store) Audit(ctx context.Context, e catalog.AuditEntry) error {
+	if e.At.IsZero() {
+		e.At = time.Now()
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO audit_log (at, actor_id, action, target, detail, addr) VALUES (?, ?, ?, ?, ?, ?)`,
+		unix(e.At), e.ActorID, e.Action, e.Target, e.Detail, e.Addr)
+	return err
+}
+
+func (s *Store) AuditLog(ctx context.Context, limit, offset int) ([]catalog.AuditEntry, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id, at, actor_id, action, target, detail, addr FROM audit_log ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`, limit, max(offset, 0))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.AuditEntry
+	for rows.Next() {
+		var e catalog.AuditEntry
+		var at int64
+		if err := rows.Scan(&e.ID, &at, &e.ActorID, &e.Action, &e.Target, &e.Detail, &e.Addr); err != nil {
+			return nil, err
+		}
+		e.At = fromUnix(at)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
