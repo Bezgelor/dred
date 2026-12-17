@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime/multipart"
@@ -42,6 +43,7 @@ type app struct {
 	stub  *oidcstub.Provider // provider "stub"
 	other *oidcstub.Provider // provider "other"
 	cfg   config.Config
+	srvr  *Server
 
 	// The server's clock runs skew ahead of the wall clock; code moves it on a
 	// step each time, so two sign-ins in a row never reuse a 2-step code.
@@ -106,6 +108,7 @@ func newApp(t *testing.T, tweak func(*config.Config)) *app {
 	s.authLimit = ratelimit.New(6000, 1000) // tests sign in many times from one address
 	a := &app{t: t, srv: srv, store: st, blobs: bs, stub: stub, other: other, cfg: cfg, secrets: map[string]string{}}
 	s.now = a.now
+	a.srvr = s
 	h = s.Handler()
 	return a
 }
@@ -1083,4 +1086,175 @@ func (b *browser) cookie(name string) string {
 		}
 	}
 	return ""
+}
+
+// fakeGitHub serves releases of kai/kit, and the zips they point at.
+func fakeGitHub(t *testing.T, zips map[string][]byte) *httptest.Server {
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/repos/kai/kit/releases" {
+			fmt.Fprintf(w, `[
+			 {"id": 6, "tag_name": "v2.0.0", "html_url": "https://github.com/kai/kit/releases/tag/v2.0.0", "published_at": "2026-12-06T00:00:00Z",
+			  "assets": [{"id": 60, "name": "kit-2.0.0.zip", "size": %[2]d, "browser_download_url": "%[1]s/dl/2.0.0"}]},
+			 {"id": 5, "tag_name": "nightly", "html_url": "https://github.com/kai/kit/releases/tag/nightly", "assets": []},
+			 {"id": 4, "tag_name": "v1.3.0", "html_url": "https://github.com/kai/kit/releases/tag/v1.3.0", "assets": [{"id": 40, "name": "notes.txt", "size": 1, "browser_download_url": "%[1]s/dl/x"}]},
+			 {"id": 3, "tag_name": "v1.2.0", "prerelease": true, "body": "Beta notes.", "html_url": "https://github.com/kai/kit/releases/tag/v1.2.0", "published_at": "2026-12-03T00:00:00Z",
+			  "assets": [{"id": 30, "name": "kit-1.2.0.zip", "size": %[3]d, "browser_download_url": "%[1]s/dl/1.2.0"}]},
+			 {"id": 2, "tag_name": "v1.1.14", "body": "Fixed the tracker.", "html_url": "https://github.com/kai/kit/releases/tag/v1.1.14", "published_at": "2026-12-01T00:00:00Z",
+			  "assets": [{"id": 20, "name": "kit-1.1.14.zip", "size": %[4]d, "browser_download_url": "%[1]s/dl/1.1.14"}]}]`,
+				srv.URL, len(zips["2.0.0"]), len(zips["1.2.0"]), len(zips["1.1.14"]))
+			return
+		}
+		if data, ok := zips[strings.TrimPrefix(r.URL.Path, "/dl/")]; ok {
+			w.Write(data)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestGitHubImport(t *testing.T) {
+	zips := map[string][]byte{
+		"1.1.14": fieldKitZip(t, "1.1.14", ""),
+		"1.2.0":  fieldKitZip(t, "1.2.0", ""),
+		"2.0.0":  fieldKitZip(t, "2.0.1", ""), // the zip disagrees with its tag
+	}
+	gh := fakeGitHub(t, zips)
+	var mu sync.Mutex
+	var posts []string
+	discord := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		posts = append(posts, string(b))
+		mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(discord.Close)
+	a := newApp(t, func(c *config.Config) {
+		c.GitHub.API = gh.URL
+		c.Announce.DiscordWebhook = discord.URL + "/api/webhooks/1/s"
+	})
+	staff := a.browser()
+	staff.signInStaff()
+	createFieldKit(t, staff, "listed")
+
+	// Not linked yet: the page offers the link form only.
+	if resp, body := staff.get("/p/bezgelor-field-kit/import"); resp.StatusCode != http.StatusOK || strings.Contains(body, `id="gh-releases"`) {
+		t.Fatalf("import page before linking: %d", resp.StatusCode)
+	}
+	for _, bad := range []string{"https://gitlab.com/kai/kit", "kai/kit", "https://github.com/kai"} {
+		if resp, body := staff.post("/p/bezgelor-field-kit/repo", url.Values{"repo": {bad}}); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "want a GitHub repository") {
+			t.Fatalf("linking %q: %d", bad, resp.StatusCode)
+		}
+	}
+	if resp, _ := staff.post("/p/bezgelor-field-kit/repo", url.Values{"repo": {"https://github.com/kai/kit.git"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("link: %d", resp.StatusCode)
+	}
+	p, _ := a.store.Project(context.Background(), "bezgelor-field-kit")
+	if p.Repo != "https://github.com/kai/kit" {
+		t.Fatalf("stored repo %q", p.Repo)
+	}
+
+	_, body := staff.get("/p/bezgelor-field-kit/import")
+	for _, want := range []string{"Releases on kai/kit", "Import kit-1.1.14.zip", "Import kit-1.2.0.zip", "no zip attached", "tag is not a version", "Import kit-2.0.0.zip"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("import page lacks %q:\n%s", want, body)
+		}
+	}
+
+	imp := func(tag, asset string) (*http.Response, string) {
+		return staff.post("/p/bezgelor-field-kit/import", url.Values{"tag": {tag}, "asset": {asset}})
+	}
+	resp, body := imp("v1.1.14", "20")
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/p/bezgelor-field-kit/v/1.1.14" {
+		t.Fatalf("import 1.1.14: %d %s", resp.StatusCode, body)
+	}
+	if resp, _ := imp("v1.2.0", "30"); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("import 1.2.0: %d", resp.StatusCode)
+	}
+	v, _ := catalog.ParseVersion("1.1.14")
+	rel, err := a.store.Release(context.Background(), "bezgelor-field-kit", v)
+	sum := sha256.Sum256(zips["1.1.14"])
+	if err != nil || rel.Channel != catalog.ChannelRelease || rel.Changelog != "Fixed the tracker." || rel.SourceURL != "https://github.com/kai/kit/releases/tag/v1.1.14" || rel.FileSHA256 != hex.EncodeToString(sum[:]) {
+		t.Fatalf("imported release: %+v, %v", rel, err)
+	}
+	v, _ = catalog.ParseVersion("1.2.0")
+	if rel, _ := a.store.Release(context.Background(), "bezgelor-field-kit", v); rel.Channel != catalog.ChannelBeta {
+		t.Fatalf("a pre-release came in on %s, want beta", rel.Channel)
+	}
+
+	for _, tt := range []struct {
+		tag, asset string
+		code       int
+		want       string
+	}{
+		{"v1.1.14", "20", http.StatusConflict, "already exists"},
+		{"v2.0.0", "60", http.StatusUnprocessableEntity, "The tag v2.0.0 says version 2.0.0 but toc.xml says 2.0.1"},
+		{"v1.3.0", "40", http.StatusNotFound, "no such zip"},
+		{"v9.9.9", "1", http.StatusNotFound, "no published release tagged"},
+		{"v1.2.0", "20", http.StatusNotFound, "no such zip"},
+	} {
+		if resp, body := imp(tt.tag, tt.asset); resp.StatusCode != tt.code || !strings.Contains(body, tt.want) {
+			t.Fatalf("import %s/%s: %d, want %d with %q", tt.tag, tt.asset, resp.StatusCode, tt.code, tt.want)
+		}
+	}
+
+	_, body = staff.get("/p/bezgelor-field-kit/import")
+	if strings.Count(body, `<span class="chip t-ok">imported</span>`) != 2 {
+		t.Fatal("imported releases not marked")
+	}
+	_, body = staff.get("/p/bezgelor-field-kit")
+	if !strings.Contains(body, `href="https://github.com/kai/kit" rel="nofollow noopener">kai/kit</a>`) || !strings.Contains(body, "https://github.com/kai/kit/issues") {
+		t.Fatalf("project page lacks the GitHub links")
+	}
+	if _, body := staff.get("/p/bezgelor-field-kit/v/1.1.14"); !strings.Contains(body, `href="https://github.com/kai/kit/releases/tag/v1.1.14"`) {
+		t.Fatal("release page lacks its GitHub source")
+	}
+	var api struct {
+		SourceURL string `json:"source_url"`
+	}
+	apiGet(t, staff, "/api/v1/projects/bezgelor-field-kit/releases/1.1.14", http.StatusOK, &api)
+	if api.SourceURL != "https://github.com/kai/kit/releases/tag/v1.1.14" {
+		t.Fatalf("API source_url %q", api.SourceURL)
+	}
+	if _, body := staff.get("/staff/audit"); !strings.Contains(body, "release.import") || !strings.Contains(body, "project.repo") {
+		t.Fatal("audit lacks the link and the import")
+	}
+
+	// Each published release of a listed project is announced once, without mentions.
+	a.srvr.Wait()
+	mu.Lock()
+	defer mu.Unlock()
+	all := strings.Join(posts, "\n") // sent in the background, so in either order
+	if len(posts) != 2 || !strings.Contains(all, `**Bezgelor Field Kit** 1.1.14 is out: `+a.srv.URL+`/p/bezgelor-field-kit/v/1.1.14`) ||
+		!strings.Contains(all, "1.2.0 is out (beta)") || strings.Count(all, `"allowed_mentions":{"parse":[]}`) != 2 {
+		t.Fatalf("announcements: %q", posts)
+	}
+
+	// Unlinking keeps the imported releases.
+	if resp, _ := staff.post("/p/bezgelor-field-kit/repo", url.Values{"repo": {""}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("unlink: %d", resp.StatusCode)
+	}
+	if rs, _ := a.store.Releases(context.Background(), "bezgelor-field-kit", true); len(rs) != 2 {
+		t.Fatalf("%d releases after unlinking", len(rs))
+	}
+}
+
+func TestNoAnnouncementForDrafts(t *testing.T) {
+	hits := atomic.Int64{}
+	discord := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits.Add(1) }))
+	t.Cleanup(discord.Close)
+	a := newApp(t, func(c *config.Config) { c.Announce.DiscordWebhook = discord.URL })
+	staff := a.browser()
+	staff.signInStaff()
+	createFieldKit(t, staff, "draft")
+	if resp, _ := staff.upload("bezgelor-field-kit", fieldKitZip(t, "1.1.14", "release"), nil); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("upload: %d", resp.StatusCode)
+	}
+	a.srvr.Wait()
+	if hits.Load() != 0 {
+		t.Fatal("a draft project's release was announced")
+	}
 }

@@ -287,6 +287,7 @@ type Project struct {
 	SourceURL   string
 	IssuesURL   string
 	DiscordURL  string
+	Repo        string // linked GitHub repository (https://github.com/owner/name), decision 13; empty if none
 	Categories  []string
 	State       ProjectState
 	Owners      []User
@@ -319,6 +320,7 @@ type Release struct {
 	WithdrawnReason string
 	UploadedBy      int64
 	UploadAddr      string
+	SourceURL       string // the page it was imported from (a GitHub release), if any
 	CreatedAt       time.Time
 	PublishedAt     time.Time
 	Downloads       int64
@@ -403,6 +405,8 @@ type Store interface {
 	// project whatever its state. An empty id or name counts as free.
 	ProjectAvailable(ctx context.Context, id, name string) (idFree, nameFree bool, err error)
 	Project(ctx context.Context, id string) (Project, error)
+	// SetProjectRepo links a project to a repository ("" unlinks). ErrNotFound: no such project.
+	SetProjectRepo(ctx context.Context, id, repo string) error
 	SearchProjects(ctx context.Context, q SearchQuery) ([]Project, int, error)
 	CreateRelease(ctx context.Context, r Release) (Release, error)
 	Releases(ctx context.Context, projectID string, publishedOnly bool) ([]Release, error)

@@ -492,9 +492,9 @@ func (s *Store) CreateProject(ctx context.Context, p catalog.Project, ownerIDs [
 		return err
 	}
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, `INSERT INTO projects (id, kind, name, name_key, author, summary, description, license, source_url, issues_url, discord_url, state, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		p.ID, string(p.Kind), p.Name, catalog.NameKey(p.Name), p.Author, p.Summary, p.Description, p.License, p.SourceURL, p.IssuesURL, p.DiscordURL, string(p.State), unix(p.CreatedAt), unix(p.UpdatedAt))
+	_, err = tx.ExecContext(ctx, `INSERT INTO projects (id, kind, name, name_key, author, summary, description, license, source_url, issues_url, discord_url, repo, state, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.ID, string(p.Kind), p.Name, catalog.NameKey(p.Name), p.Author, p.Summary, p.Description, p.License, p.SourceURL, p.IssuesURL, p.DiscordURL, p.Repo, string(p.State), unix(p.CreatedAt), unix(p.UpdatedAt))
 	if s.d.IsUnique(err) {
 		// The database names one failed constraint and need not pick the id's: a
 		// taken id wins, so "this project exists already" stays ErrConflict. Ask
@@ -524,14 +524,14 @@ func (s *Store) CreateProject(ctx context.Context, p catalog.Project, ownerIDs [
 	return tx.Commit()
 }
 
-const projectCols = `p.id, p.kind, p.name, p.author, p.summary, p.description, p.license, p.source_url, p.issues_url, p.discord_url, p.state, p.created_at, p.updated_at,
+const projectCols = `p.id, p.kind, p.name, p.author, p.summary, p.description, p.license, p.source_url, p.issues_url, p.discord_url, p.repo, p.state, p.created_at, p.updated_at,
 	(SELECT CAST(COALESCE(SUM(d.count), 0) AS BIGINT) FROM download_counts d JOIN releases r ON r.id = d.release_id WHERE r.project_id = p.id) AS downloads`
 
 func scanProject(sc interface{ Scan(...any) error }) (catalog.Project, error) {
 	var p catalog.Project
 	var kind, state string
 	var c, u int64
-	err := sc.Scan(&p.ID, &kind, &p.Name, &p.Author, &p.Summary, &p.Description, &p.License, &p.SourceURL, &p.IssuesURL, &p.DiscordURL, &state, &c, &u, &p.Downloads)
+	err := sc.Scan(&p.ID, &kind, &p.Name, &p.Author, &p.Summary, &p.Description, &p.License, &p.SourceURL, &p.IssuesURL, &p.DiscordURL, &p.Repo, &state, &c, &u, &p.Downloads)
 	p.Kind, p.State, p.CreatedAt, p.UpdatedAt = catalog.Kind(kind), catalog.ProjectState(state), fromUnix(c), fromUnix(u)
 	return p, err
 }
@@ -552,6 +552,11 @@ func (s *Store) ProjectAvailable(ctx context.Context, id, name string) (idFree, 
 		nameFree = n == 0
 	}
 	return idFree, nameFree, nil
+}
+
+func (s *Store) SetProjectRepo(ctx context.Context, id, repo string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE projects SET repo = ? WHERE id = ?`, repo, id)
+	return oneRow(res, err)
 }
 
 func (s *Store) Project(ctx context.Context, id string) (catalog.Project, error) {
@@ -714,10 +719,10 @@ func (s *Store) CreateRelease(ctx context.Context, r catalog.Release) (catalog.R
 	}
 	defer tx.Rollback()
 	err = tx.QueryRowContext(ctx, `INSERT INTO releases (project_id, major, minor, patch, channel, api_versions, bezgelor, changelog,
-		file_sha256, file_size, file_name, state, withdrawn_reason, uploaded_by, upload_addr, created_at, published_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+		file_sha256, file_size, file_name, state, withdrawn_reason, uploaded_by, upload_addr, source_url, created_at, published_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
 		r.ProjectID, r.Version.Major, r.Version.Minor, r.Version.Patch, string(r.Channel), joinInts(r.APIVersions), r.Bezgelor, r.Changelog,
-		r.FileSHA256, r.FileSize, r.FileName, string(r.State), r.WithdrawnReason, r.UploadedBy, r.UploadAddr, unix(r.CreatedAt), unix(r.PublishedAt)).Scan(&r.ID)
+		r.FileSHA256, r.FileSize, r.FileName, string(r.State), r.WithdrawnReason, r.UploadedBy, r.UploadAddr, r.SourceURL, unix(r.CreatedAt), unix(r.PublishedAt)).Scan(&r.ID)
 	if s.d.IsUnique(err) {
 		return catalog.Release{}, catalog.ErrConflict
 	}
@@ -743,7 +748,7 @@ func (s *Store) CreateRelease(ctx context.Context, r catalog.Release) (catalog.R
 }
 
 const releaseCols = `r.id, r.project_id, r.major, r.minor, r.patch, r.channel, r.api_versions, r.bezgelor, r.changelog, r.file_sha256, r.file_size, r.file_name,
-	r.state, r.withdrawn_reason, r.uploaded_by, r.upload_addr, r.created_at, r.published_at,
+	r.state, r.withdrawn_reason, r.uploaded_by, r.upload_addr, r.source_url, r.created_at, r.published_at,
 	(SELECT CAST(COALESCE(SUM(d.count), 0) AS BIGINT) FROM download_counts d WHERE d.release_id = r.id)`
 
 func scanRelease(sc interface{ Scan(...any) error }) (catalog.Release, error) {
@@ -751,7 +756,7 @@ func scanRelease(sc interface{ Scan(...any) error }) (catalog.Release, error) {
 	var ch, api, st string
 	var c, p int64
 	err := sc.Scan(&r.ID, &r.ProjectID, &r.Version.Major, &r.Version.Minor, &r.Version.Patch, &ch, &api, &r.Bezgelor, &r.Changelog,
-		&r.FileSHA256, &r.FileSize, &r.FileName, &st, &r.WithdrawnReason, &r.UploadedBy, &r.UploadAddr, &c, &p, &r.Downloads)
+		&r.FileSHA256, &r.FileSize, &r.FileName, &st, &r.WithdrawnReason, &r.UploadedBy, &r.UploadAddr, &r.SourceURL, &c, &p, &r.Downloads)
 	r.Channel, r.APIVersions, r.State, r.CreatedAt, r.PublishedAt = catalog.Channel(ch), splitInts(api), catalog.ReleaseState(st), fromUnix(c), fromUnix(p)
 	return r, err
 }

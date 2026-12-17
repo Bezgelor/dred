@@ -20,6 +20,7 @@
     {{if and $.Bezgelor $r.Bezgelor}}<div class="kv">Bezgelor server<b>{{$r.Bezgelor}}</b></div>{{end}}
     <div class="kv">Published<b>{{datetime $r.PublishedAt}}</b></div>
     <div class="kv">Downloads<b>{{count $r.Downloads}}</b></div>
+    {{with $r.SourceURL}}<div class="kv">From<b><a href="{{.}}" rel="nofollow noopener">GitHub release</a></b></div>{{end}}
   </div>
   <h3>File</h3>
   <div class="card">

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"dred/internal/catalog"
+	"dred/internal/github"
 )
 
 const pageSize = 20
@@ -145,6 +146,8 @@ type projectData struct {
 	Current    *catalog.Release
 	Dependents []string
 	CanUpload  bool
+	RepoName   string // owner/name of a linked GitHub repository
+	Issues     string // the issues link: the project's, else the linked repository's
 }
 
 // latestByChannel picks the newest published release of each channel
@@ -189,7 +192,13 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	d := projectData{P: p, Releases: rs, Latest: latestByChannel(rs), Dependents: deps}
+	d := projectData{P: p, Releases: rs, Latest: latestByChannel(rs), Dependents: deps, Issues: p.IssuesURL}
+	if repo, err := github.ParseRepo(p.Repo); err == nil {
+		d.RepoName = repo.String()
+		if d.Issues == "" {
+			d.Issues = repo.URL() + "/issues"
+		}
+	}
 	if len(d.Latest) > 0 {
 		d.Current = &d.Latest[0].Release
 	}

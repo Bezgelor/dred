@@ -257,38 +257,69 @@ func (s *Server) uploadRelease(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusRequestEntityTooLarge, fmt.Sprintf("The file is larger than %d MB.", s.cfg.MaxUploadMB))
 		return
 	}
-	m, err := addonzip.Inspect(data)
-	if err != nil {
-		fail(http.StatusUnprocessableEntity, "The zip was refused: "+err.Error()+".")
-		return
-	}
-	rel, err := releaseFromManifest(p, m, catalog.Channel(d.Channel))
-	if err != nil {
-		fail(http.StatusUnprocessableEntity, err.Error())
-		return
-	}
-	if want := strings.TrimSpace(r.PostFormValue("version")); want != "" && want != m.Version.String() {
-		fail(http.StatusUnprocessableEntity, fmt.Sprintf("You expected version %s but toc.xml says %s.", want, m.Version))
-		return
-	}
-	sum, size, err := s.blobs.Put(bytes.NewReader(data), ".zip")
+	rel, refused, err := s.publish(r, p, publishInput{Data: data, Channel: catalog.Channel(d.Channel), Changelog: d.Changelog,
+		WantVersion: strings.TrimSpace(r.PostFormValue("version"))})
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-	v := viewerFrom(r)
-	now := s.now()
-	rel.Changelog, rel.FileSHA256, rel.FileSize = d.Changelog, sum, size
-	rel.State, rel.UploadedBy, rel.UploadAddr, rel.CreatedAt, rel.PublishedAt = catalog.ReleasePublished, v.User.ID, s.clientAddr(r), now, now
-	if _, err := s.store.CreateRelease(r.Context(), rel); errors.Is(err, catalog.ErrConflict) {
-		fail(http.StatusConflict, "Version "+rel.Version.String()+" already exists. Versions are never replaced: raise the version.")
-		return
-	} else if err != nil {
-		s.serverError(w, r, err)
+	if refused != nil {
+		fail(refused.Status, refused.Msg)
 		return
 	}
-	s.audit(r, v.User.ID, "release.publish", "project:"+p.ID+"@"+rel.Version.String(), "sha256 "+sum)
+	s.audit(r, viewerFrom(r).User.ID, "release.publish", "project:"+p.ID+"@"+rel.Version.String(), "sha256 "+rel.FileSHA256)
 	http.Redirect(w, r, "/p/"+p.ID+"/v/"+rel.Version.String(), http.StatusSeeOther)
+}
+
+// publishInput is an addon zip and what came with it.
+type publishInput struct {
+	Data        []byte
+	Channel     catalog.Channel // "" lets dred.json decide, else release
+	Changelog   string
+	WantVersion string // if set, toc.xml must say this version
+	WantedBy    string // what set WantVersion, for the message ("You", "The tag v1.2.3")
+	SourceURL   string // the page it came from, for an import
+}
+
+// refusal is why an upload or import was not published, for the author.
+type refusal struct {
+	Status int
+	Msg    string
+}
+
+// publish checks an addon zip against the project, stores it under its
+// SHA-256 and publishes the release as the signed-in staff member. Open
+// uploads, the check pipeline and signed records are phase 1b.
+func (s *Server) publish(r *http.Request, p catalog.Project, in publishInput) (catalog.Release, *refusal, error) {
+	m, err := addonzip.Inspect(in.Data)
+	if err != nil {
+		return catalog.Release{}, &refusal{http.StatusUnprocessableEntity, "The zip was refused: " + err.Error() + "."}, nil
+	}
+	rel, err := releaseFromManifest(p, m, in.Channel)
+	if err != nil {
+		return catalog.Release{}, &refusal{http.StatusUnprocessableEntity, err.Error()}, nil
+	}
+	if in.WantVersion != "" && in.WantVersion != m.Version.String() {
+		who := in.WantedBy
+		if who == "" {
+			who = "You expected"
+		}
+		return catalog.Release{}, &refusal{http.StatusUnprocessableEntity, fmt.Sprintf("%s version %s but toc.xml says %s.", who, in.WantVersion, m.Version)}, nil
+	}
+	sum, size, err := s.blobs.Put(bytes.NewReader(in.Data), ".zip")
+	if err != nil {
+		return catalog.Release{}, nil, err
+	}
+	now := s.now()
+	rel.Changelog, rel.FileSHA256, rel.FileSize, rel.SourceURL = in.Changelog, sum, size, in.SourceURL
+	rel.State, rel.UploadedBy, rel.UploadAddr, rel.CreatedAt, rel.PublishedAt = catalog.ReleasePublished, viewerFrom(r).User.ID, s.clientAddr(r), now, now
+	if rel, err = s.store.CreateRelease(r.Context(), rel); errors.Is(err, catalog.ErrConflict) {
+		return catalog.Release{}, &refusal{http.StatusConflict, "Version " + m.Version.String() + " already exists. Versions are never replaced: raise the version."}, nil
+	} else if err != nil {
+		return catalog.Release{}, nil, err
+	}
+	s.announceRelease(p, rel)
+	return rel, nil, nil
 }
 
 // releaseFromManifest checks a zip's manifest against the project and the

@@ -1,0 +1,22 @@
+{{define "content"}}<div class="narrow">
+<p class="by"><a href="/p/{{.D.P.ID}}">{{.D.P.Name}}</a></p>
+<h1>Import from GitHub</h1>
+<p class="by" style="margin-top:4px">A linked project keeps its source, issues and CI on GitHub, and its releases come to DRED from there. Each zip goes through the same checks as an upload; the release's notes become its changelog, and a pre-release goes on the beta channel. Up to {{.D.MaxMB}} MB.</p>
+{{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
+<h2>Repository</h2>
+<form method="post" action="/p/{{.D.P.ID}}/repo" class="rivet card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label for="repo">GitHub repository <small>public; leave empty to unlink</small></label>
+  <div class="withchk"><input id="repo" name="repo" value="{{.D.P.Repo}}" placeholder="https://github.com/owner/name"><button class="btn ghost" type="submit">{{if .D.P.Repo}}Change{{else}}Link{{end}}</button></div>
+</form>
+{{if .D.Repo}}<h2>Releases on {{.D.Repo}}</h2>
+{{if .D.Rows}}<table id="gh-releases">
+<tr><th>Tag</th><th>Published</th><th>Channel</th><th></th></tr>
+{{range .D.Rows}}<tr><td><a href="{{.URL}}" rel="nofollow noopener">{{.Tag}}</a>{{if and .Name (ne .Name .Tag)}}<br><small class="by">{{.Name}}</small>{{end}}</td>
+<td>{{date .Published}}</td><td>{{if .Prerelease}}beta{{else}}release{{end}}</td>
+<td>{{if eq .Status "imported"}}<a href="/p/{{$.D.P.ID}}/v/{{.Version}}"><span class="chip t-ok">imported</span></a>
+{{else if eq .Status "importable"}}{{$tag := .Tag}}{{range .Zips}}<form method="post" action="/p/{{$.D.P.ID}}/import" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="tag" value="{{$tag}}"><input type="hidden" name="asset" value="{{.ID}}"><button class="btn" type="submit">Import {{.Name}}</button> <small class="by">{{bytes .Size}}</small></form>{{end}}
+{{else if eq .Status "no zip"}}<span class="chip t-warn">no zip attached</span>
+{{else}}<span class="chip t-warn">tag is not a version</span>{{end}}</td></tr>{{end}}
+</table>{{else if not .D.Error}}<p class="empty">No published releases yet.</p>{{end}}{{end}}
+</div>{{end}}

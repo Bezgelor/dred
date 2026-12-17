@@ -15,12 +15,14 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"dred/internal/auth"
 	"dred/internal/blob"
 	"dred/internal/catalog"
 	"dred/internal/config"
+	"dred/internal/github"
 	"dred/internal/ratelimit"
 )
 
@@ -51,7 +53,14 @@ type Server struct {
 	authLimit *ratelimit.Limiter
 	log       *slog.Logger
 	now       func() time.Time
+
+	gh         *github.Client // linked GitHub repositories (decision 13)
+	hookClient *http.Client   // release announcements
+	bg         sync.WaitGroup // announcements in flight
 }
+
+// Wait waits for background work (release announcements) to finish.
+func (s *Server) Wait() { s.bg.Wait() }
 
 // New builds the server.
 func New(cfg config.Config, store catalog.Store, blobs *blob.Store, providers []auth.Provider, log *slog.Logger) (*Server, error) {
@@ -63,6 +72,8 @@ func New(cfg config.Config, store catalog.Store, blobs *blob.Store, providers []
 		apiLimit:  ratelimit.New(cfg.RatePerMinute, max(cfg.RatePerMinute/4, 10)),
 		authLimit: ratelimit.New(10, 5),
 		log:       log, now: time.Now,
+		gh:         &github.Client{API: cfg.GitHub.API, Token: cfg.GitHub.Token},
+		hookClient: &http.Client{Timeout: 10 * time.Second},
 	}
 	for _, p := range providers {
 		s.byName[p.Name()] = p
@@ -143,6 +154,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /staff/projects/check", s.staff(s.checkProject))
 	mux.HandleFunc("GET /p/{id}/upload", s.staff(s.uploadForm))
 	mux.HandleFunc("POST /p/{id}/releases", s.staff(s.uploadRelease))
+	mux.HandleFunc("GET /p/{id}/import", s.staff(s.importPage))
+	mux.HandleFunc("POST /p/{id}/import", s.staff(s.importRelease))
+	mux.HandleFunc("POST /p/{id}/repo", s.staff(s.linkRepo))
 	mux.HandleFunc("GET /staff/audit", s.staff(s.auditLog))
 
 	mux.HandleFunc("GET /api/v1/projects", s.limited(s.apiProjects))

@@ -23,6 +23,7 @@ type apiLinks struct {
 	Source  string `json:"source,omitempty"`
 	Issues  string `json:"issues,omitempty"`
 	Discord string `json:"discord,omitempty"`
+	Repo    string `json:"repo,omitempty"` // linked GitHub repository (decision 13)
 }
 
 type apiProject struct {
@@ -63,11 +64,12 @@ type apiRelease struct {
 	File            *apiFile             `json:"file,omitempty"`
 	PublishedAt     time.Time            `json:"published_at"`
 	Downloads       int64                `json:"downloads"`
+	SourceURL       string               `json:"source_url,omitempty"` // the GitHub release it was imported from
 }
 
 func (s *Server) toAPIProject(p catalog.Project, full bool) apiProject {
 	a := apiProject{ID: p.ID, Kind: p.Kind, Name: p.Name, Author: p.Author, Summary: p.Summary, License: p.License, Categories: p.Categories, State: string(p.State),
-		Links:     apiLinks{Page: s.cfg.BaseURL + "/p/" + p.ID, Source: p.SourceURL, Issues: p.IssuesURL, Discord: p.DiscordURL},
+		Links:     apiLinks{Page: s.cfg.BaseURL + "/p/" + p.ID, Source: p.SourceURL, Issues: p.IssuesURL, Discord: p.DiscordURL, Repo: p.Repo},
 		Downloads: p.Downloads, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, Owners: []apiOwner{}}
 	if a.Categories == nil {
 		a.Categories = []string{}
@@ -82,7 +84,7 @@ func (s *Server) toAPIProject(p catalog.Project, full bool) apiProject {
 }
 
 func (s *Server) toAPIRelease(r catalog.Release) apiRelease {
-	a := apiRelease{Project: r.ProjectID, Version: r.Version.String(), Channel: r.Channel, State: r.State, WithdrawnReason: r.WithdrawnReason,
+	a := apiRelease{Project: r.ProjectID, Version: r.Version.String(), Channel: r.Channel, State: r.State, WithdrawnReason: r.WithdrawnReason, SourceURL: r.SourceURL,
 		APIVersions: r.APIVersions, Bezgelor: r.Bezgelor, Dependencies: r.Dependencies, Changelog: r.Changelog,
 		PublishedAt: r.PublishedAt, Downloads: r.Downloads}
 	if a.APIVersions == nil {

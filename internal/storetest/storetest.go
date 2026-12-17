@@ -29,6 +29,7 @@ func Run(t *testing.T, open func(t *testing.T) catalog.Store) {
 		{"ProjectNamesAreUnique", testProjectNamesAreUnique},
 		{"PendingSessions", testPendingSessions},
 		{"TwoStep", testTwoStep},
+		{"LinkedRepos", testLinkedRepos},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, open(t)) })
@@ -484,5 +485,30 @@ func testTwoStep(t *testing.T, s catalog.Store) {
 	}
 	if ok, _ := s.UseRecoveryCode(ctx, u.ID, "h1"); ok {
 		t.Fatal("a recovery code outlived 2-step verification")
+	}
+}
+
+func testLinkedRepos(t *testing.T, s catalog.Store) {
+	seedCatalogue(t, s)
+	if p, _ := s.Project(ctx, "bezgelor-field-kit"); p.Repo != "" {
+		t.Fatalf("a new project is linked: %q", p.Repo)
+	}
+	if err := s.SetProjectRepo(ctx, "bezgelor-field-kit", "https://github.com/kai/kit"); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s.Project(ctx, "bezgelor-field-kit"); p.Repo != "https://github.com/kai/kit" {
+		t.Fatalf("repo: %q", p.Repo)
+	}
+	if err := s.SetProjectRepo(ctx, "nope", "x"); !errors.Is(err, catalog.ErrNotFound) {
+		t.Fatalf("linking a missing project: %v", err)
+	}
+	now := time.Unix(1_800_000_000, 0)
+	v, _ := catalog.ParseVersion("3.0.0")
+	if _, err := s.CreateRelease(ctx, catalog.Release{ProjectID: "bezgelor-field-kit", Version: v, Channel: catalog.ChannelRelease, FileSHA256: "ab", FileName: "x.zip",
+		State: catalog.ReleasePublished, SourceURL: "https://github.com/kai/kit/releases/tag/v3.0.0", CreatedAt: now, PublishedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := s.Release(ctx, "bezgelor-field-kit", v); err != nil || r.SourceURL != "https://github.com/kai/kit/releases/tag/v3.0.0" {
+		t.Fatalf("release source: %+v, %v", r, err)
 	}
 }

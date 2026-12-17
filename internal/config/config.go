@@ -37,6 +37,17 @@ type Bezgelor struct {
 	PortalURL string `json:"portal_url,omitempty"`
 }
 
+// GitHub is how DRED reads linked GitHub repositories (decision 13).
+type GitHub struct {
+	API   string `json:"api,omitempty"`   // default https://api.github.com
+	Token string `json:"token,omitempty"` // optional, read-only; raises GitHub's rate limit (DRED_GITHUB_TOKEN)
+}
+
+// Announce sends a line about each published release of a public project.
+type Announce struct {
+	DiscordWebhook string `json:"discord_webhook,omitempty"` // a Discord channel webhook URL (DRED_DISCORD_WEBHOOK)
+}
+
 // Config is the whole configuration.
 type Config struct {
 	Listen         string     `json:"listen"`
@@ -52,6 +63,8 @@ type Config struct {
 	TrustProxy     bool       `json:"trust_proxy"` // take the client address from X-Forwarded-For
 	RatePerMinute  int        `json:"rate_per_minute"`
 	MaxUploadMB    int        `json:"max_upload_mb"`
+	GitHub         GitHub     `json:"github"`
+	Announce       Announce   `json:"announce"`
 }
 
 // LocalProvider is the reserved name of password accounts.
@@ -67,6 +80,7 @@ func defaults() Config {
 		SiteName:      "DRED",
 		RatePerMinute: 120,
 		MaxUploadMB:   20,
+		GitHub:        GitHub{API: "https://api.github.com"},
 	}
 }
 
@@ -92,12 +106,15 @@ func Load(path string, getenv func(string) string) (Config, error) {
 
 func (c *Config) applyEnv(getenv func(string) string) error {
 	str := map[string]*string{
-		"DRED_LISTEN":    &c.Listen,
-		"DRED_BASE_URL":  &c.BaseURL,
-		"DRED_DATA_DIR":  &c.DataDir,
-		"DRED_DATABASE":  &c.Database,
-		"DRED_POSTGRES":  &c.Postgres,
-		"DRED_SITE_NAME": &c.SiteName,
+		"DRED_LISTEN":          &c.Listen,
+		"DRED_BASE_URL":        &c.BaseURL,
+		"DRED_DATA_DIR":        &c.DataDir,
+		"DRED_DATABASE":        &c.Database,
+		"DRED_POSTGRES":        &c.Postgres,
+		"DRED_SITE_NAME":       &c.SiteName,
+		"DRED_GITHUB_API":      &c.GitHub.API,
+		"DRED_GITHUB_TOKEN":    &c.GitHub.Token,
+		"DRED_DISCORD_WEBHOOK": &c.Announce.DiscordWebhook,
 	}
 	for k, p := range str {
 		if v := getenv(k); v != "" {
@@ -177,6 +194,16 @@ func (c *Config) validate() error {
 		}
 		if c.Database != "" {
 			return errors.New("database and postgres: set one, not both")
+		}
+	}
+	if gu, err := url.Parse(c.GitHub.API); err != nil || (gu.Scheme != "http" && gu.Scheme != "https") || gu.Host == "" {
+		return fmt.Errorf("github.api %q: want an http(s) URL", c.GitHub.API)
+	}
+	c.GitHub.API = strings.TrimSuffix(c.GitHub.API, "/")
+	if c.Announce.DiscordWebhook != "" {
+		// The webhook URL is a secret: errors name the setting, never the value.
+		if wu, err := url.Parse(c.Announce.DiscordWebhook); err != nil || wu.Scheme != "https" || wu.Host == "" {
+			return errors.New("announce.discord_webhook: want an https URL")
 		}
 	}
 	seen := map[string]bool{}

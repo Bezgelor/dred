@@ -97,6 +97,8 @@ func TestValidation(t *testing.T) {
 		{"database path with query", `{"database": "x.db?_pragma=x"}`, nil, "database"},
 		{"postgres not a url", `{"postgres": "host=x dbname=dred"}`, nil, "postgres"},
 		{"postgres and sqlite", `{"postgres": "postgres://h/dred", "database": "x.db"}`, nil, "not both"},
+		{"github api not a url", `{"github": {"api": "api.github.com"}}`, nil, "github.api"},
+		{"discord webhook over http", `{"announce": {"discord_webhook": "http://discord.com/api/webhooks/1/secret"}}`, nil, "announce.discord_webhook"},
 		{"bad env number", `{}`, map[string]string{"DRED_MAX_UPLOAD_MB": "lots"}, "DRED_MAX_UPLOAD_MB"},
 	}
 	for _, tt := range tests {
@@ -108,5 +110,19 @@ func TestValidation(t *testing.T) {
 				t.Fatalf("err = %v, want it to mention %q", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestGitHubAndAnnounce(t *testing.T) {
+	c, err := Load("", env(map[string]string{"DRED_GITHUB_TOKEN": "ghp_x", "DRED_DISCORD_WEBHOOK": "https://discord.com/api/webhooks/1/s"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.GitHub.API != "https://api.github.com" || c.GitHub.Token != "ghp_x" || c.Announce.DiscordWebhook != "https://discord.com/api/webhooks/1/s" {
+		t.Fatalf("got %+v %+v", c.GitHub, c.Announce)
+	}
+	_, err = Load("", env(map[string]string{"DRED_DISCORD_WEBHOOK": "http://x/secret-part"}))
+	if err == nil || strings.Contains(err.Error(), "secret-part") {
+		t.Fatalf("a bad webhook URL must be refused without echoing it: %v", err)
 	}
 }
