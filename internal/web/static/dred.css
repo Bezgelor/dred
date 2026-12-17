@@ -64,8 +64,11 @@ th{text-align:left;font:700 11.5px var(--narrow);letter-spacing:.14em;text-trans
 td{border-bottom:1px solid #2b3034;padding:7px 8px;vertical-align:top}
 tr.withdrawn td{color:var(--dim)}
 
-.filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:end;background:var(--iron2);border:1px solid var(--line);border-radius:4px;padding:12px;margin-bottom:14px}
+.filters{display:flex;flex-wrap:wrap;gap:10px;align-items:end;background:var(--iron2);border:1px solid var(--line);border-radius:4px;padding:12px;margin-bottom:14px}
 .filters label{margin:0 0 4px}
+.filters>div{flex:1 1 150px}
+.filters>div:first-child{flex:2 1 240px}
+.filters>div:last-child{flex:0 0 auto}
 .bar{display:flex;gap:14px;align-items:center;color:var(--dim);font-size:13px;margin:8px 0 12px}
 .pager{display:flex;gap:12px;align-items:center;margin-top:16px;color:var(--dim)}
 .feat{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:14px 0}

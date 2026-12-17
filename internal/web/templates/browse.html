@@ -5,9 +5,6 @@
   {{if .Bezgelor}}<div><label for="kind">Kind</label><select id="kind" name="kind"><option value="">any</option>
     <option value="addon"{{if eq .D.Q.Kind "addon"}} selected{{end}}>addon</option><option value="module"{{if eq .D.Q.Kind "module"}} selected{{end}}>server module</option></select></div>{{end}}
   <div><label for="category">Category</label><input id="category" name="category" value="{{.D.Q.Category}}"></div>
-  <div><label for="channel">Has a release on</label><select id="channel" name="channel"><option value="">any channel</option>
-    {{range $c := (list "release" "beta" "alpha")}}<option value="{{$c}}"{{if eq (print $.D.Q.Channel) $c}} selected{{end}}>{{$c}}</option>{{end}}</select></div>
-  <div><label for="api">Client API version</label><input id="api" name="api" inputmode="numeric" value="{{if .D.Q.APIVersion}}{{.D.Q.APIVersion}}{{end}}" placeholder="16"></div>
   <div><label for="sort">Sort</label><select id="sort" name="sort">
     <option value="updated"{{if eq .D.Q.Sort "updated"}} selected{{end}}>recently updated</option>
     <option value="downloads"{{if eq .D.Q.Sort "downloads"}} selected{{end}}>most downloaded</option>
