@@ -26,8 +26,8 @@ EOF
 
 "$BIN/oidcstub" -addr 127.0.0.1:19000 >"$WORK/stub.log" 2>&1 &
 PIDS="$PIDS $!"
-"$BIN/dred" migrate -config "$WORK/dred.json" | grep -q "schema at version 7" || fail "migrate"
-ok "migrate: schema at version 7"
+"$BIN/dred" migrate -config "$WORK/dred.json" | grep -q "schema at version 8" || fail "migrate"
+ok "migrate: schema at version 8"
 "$BIN/dred" seed-fieldkit -config "$WORK/dred.json" | grep -q "listed bezgelor-field-kit" || fail "seed"
 "$BIN/dred" seed-fieldkit -config "$WORK/dred.json" | grep -q "nothing to do" || fail "seed is not idempotent"
 ok "seed-fieldkit: listed, and a second run changes nothing"
@@ -53,7 +53,7 @@ c "$DRED/api/v1/projects/bezgelor-field-kit" | grep -q '"release": "1.1.14"' || 
 ok "API lists the Field Kit"
 
 # Staff pages need a sign-in.
-[ "$(code "$DRED/staff/projects/new")" = 303 ] || fail "anonymous staff page not redirected"
+[ "$(code "$DRED/projects/new")" = 303 ] || fail "anonymous staff page not redirected"
 ok "staff page redirects an anonymous visitor"
 
 # Sign in through the stub: DRED -> stub authorise (pick subject 1001) -> DRED callback.
@@ -72,12 +72,12 @@ CSRF=$(awk '$6 == "dred_csrf" {print $7}' "$JAR")
 [ -n "$CSRF" ] || fail "no csrf cookie"
 
 # Staff pages need 2-step verification: turn it on, with the stub as the authenticator app.
-case "$(c -o /dev/null -w '%{redirect_url}' "$DRED/staff/projects/new")" in "$DRED"/account/2fa\?need=1*) ;; *) fail "staff page without 2-step not sent to turn it on" ;; esac
+case "$(c -o /dev/null -w '%{redirect_url}' "$DRED/projects/new")" in "$DRED"/account/2fa\?need=1*) ;; *) fail "staff page without 2-step not sent to turn it on" ;; esac
 KEY=$(c "$DRED/account/2fa" | sed -n 's/.*data-secret="\([A-Z2-7]*\)".*/\1/p')
 [ -n "$KEY" ] || fail "no 2-step key on the enrolment page"
 c -X POST "$DRED/account/2fa" --data-urlencode "csrf=$CSRF" -d action=on -d code="$("$BIN/oidcstub" -totp "$KEY")" | grep -q 'id="recovery-codes"' || fail "turning 2-step on"
 ok "2-step: staff are sent to turn it on; turned on with a code"
-[ "$(code -X POST "$DRED/staff/projects" --data-urlencode "csrf=$CSRF" -d id=e2e-addon -d name=E2E -d kind=addon \
+[ "$(code -X POST "$DRED/projects" --data-urlencode "csrf=$CSRF" -d id=e2e-addon -d name=E2E -d kind=addon \
 	-d license=MIT -d state=listed --data-urlencode "summary=An end-to-end test addon")" = 303 ] || fail "create project"
 ok "staff created project e2e-addon"
 

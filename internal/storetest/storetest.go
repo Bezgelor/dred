@@ -31,6 +31,7 @@ func Run(t *testing.T, open func(t *testing.T) catalog.Store) {
 		{"TwoStep", testTwoStep},
 		{"LinkedRepos", testLinkedRepos},
 		{"DiscoveryListings", testDiscoveryListings},
+		{"Moderation", testModeration},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, open(t)) })
@@ -558,5 +559,74 @@ func testDiscoveryListings(t *testing.T, s catalog.Store) {
 		if err != nil || (n == 1) != tt.want {
 			t.Errorf("%s: %d found, %v", tt.name, n, err)
 		}
+	}
+}
+
+func testModeration(t *testing.T, s catalog.Store) {
+	owner := seedCatalogue(t, s)
+	now := time.Unix(1_800_100_000, 0)
+	if n, err := s.PublishedBy(ctx, owner.ID); err != nil || n != 3 {
+		t.Fatalf("published by owner: %d, %v", n, err)
+	}
+	mk := func(v string, at time.Time) catalog.Release {
+		ver, _ := catalog.ParseVersion(v)
+		r, err := s.CreateRelease(ctx, catalog.Release{ProjectID: "gemini-lib", Version: ver, Channel: catalog.ChannelRelease, FileSHA256: "11", FileSize: 1, FileName: "g.zip",
+			State: catalog.ReleaseHeld, HoldReason: "a new author", UploadedBy: owner.ID, UploadAddr: "203.0.113.9", CreatedAt: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	a, b := mk("2.4.0", now), mk("2.5.0", now.Add(time.Hour))
+	held, total, err := s.ReleasesInState(ctx, catalog.ReleaseHeld, 10, 0)
+	if err != nil || total != 2 || len(held) != 2 || held[0].ID != a.ID || held[0].HoldReason != "a new author" {
+		t.Fatalf("held queue, oldest first: %+v %d %v", held, total, err)
+	}
+	if page, total, _ := s.ReleasesInState(ctx, catalog.ReleaseHeld, 1, 1); total != 2 || len(page) != 1 || page[0].ID != b.ID {
+		t.Fatalf("second page: %+v %d", page, total)
+	}
+	// A held release is not public and has not touched the project.
+	if n, _ := s.PublishedBy(ctx, owner.ID); n != 3 {
+		t.Errorf("held counted as published: %d", n)
+	}
+	later := now.Add(48 * time.Hour)
+	if err := s.SetReleaseState(ctx, a.ID, catalog.ReleaseHeld, catalog.ReleasePublished, "", later); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Release(ctx, "gemini-lib", a.Version)
+	if err != nil || got.State != catalog.ReleasePublished || !got.PublishedAt.Equal(later.UTC().Truncate(time.Second)) {
+		t.Fatalf("approved: %+v %v", got, err)
+	}
+	if p, _ := s.Project(ctx, "gemini-lib"); !p.UpdatedAt.Equal(later.UTC().Truncate(time.Second)) {
+		t.Errorf("project updated at %v, want %v", p.UpdatedAt, later)
+	}
+	if err := s.SetReleaseState(ctx, a.ID, catalog.ReleaseHeld, catalog.ReleasePublished, "", later); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("approving twice: %v", err)
+	}
+	if err := s.SetReleaseState(ctx, b.ID, catalog.ReleaseHeld, catalog.ReleaseWithdrawn, "contains a binary", later); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Release(ctx, "gemini-lib", b.Version); got.State != catalog.ReleaseWithdrawn || got.WithdrawnReason != "contains a binary" || !got.PublishedAt.IsZero() {
+		t.Errorf("rejected: %+v", got)
+	}
+	if n, _ := s.PublishedBy(ctx, owner.ID); n != 4 {
+		t.Errorf("published by owner after approval: %d", n)
+	}
+	for addr, want := range map[string]bool{"203.0.113.9": true, "198.51.100.1": false} {
+		if seen, err := s.UploadAddrSeen(ctx, owner.ID, addr); err != nil || seen != want {
+			t.Errorf("address %s seen = %v, %v", addr, seen, err)
+		}
+	}
+	if v, err := s.TermsAccepted(ctx, owner.ID); err != nil || v != "" {
+		t.Fatalf("terms before: %q %v", v, err)
+	}
+	if err := s.AcceptTerms(ctx, owner.ID, "2026-12-17", now); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := s.TermsAccepted(ctx, owner.ID); v != "2026-12-17" {
+		t.Errorf("terms after: %q", v)
+	}
+	if err := s.AcceptTerms(ctx, 9999, "x", now); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("terms for no one: %v", err)
 	}
 }

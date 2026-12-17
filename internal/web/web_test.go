@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -511,9 +512,9 @@ func TestStaffOnly(t *testing.T) {
 		path string
 		code int
 	}{
-		{"anonymous new project", anon, "/staff/projects/new", http.StatusSeeOther},
-		{"player new project", player, "/staff/projects/new", http.StatusForbidden},
-		{"staff new project", staff, "/staff/projects/new", http.StatusOK},
+		{"anonymous new project", anon, "/projects/new", http.StatusSeeOther},
+		{"player new project", player, "/projects/new", http.StatusForbidden},
+		{"staff new project", staff, "/projects/new", http.StatusOK},
 		{"player audit", player, "/staff/audit", http.StatusForbidden},
 		{"staff audit", staff, "/staff/audit", http.StatusOK},
 	}
@@ -523,7 +524,7 @@ func TestStaffOnly(t *testing.T) {
 			t.Errorf("%s: status %d, want %d", tt.name, resp.StatusCode, tt.code)
 		}
 	}
-	resp, _ := player.post("/staff/projects", url.Values{"id": {"x"}, "name": {"X"}, "kind": {"addon"}, "license": {"MIT"}, "state": {"listed"}})
+	resp, _ := player.post("/projects", url.Values{"id": {"x"}, "name": {"X"}, "kind": {"addon"}, "license": {"MIT"}, "state": {"listed"}})
 	if resp.StatusCode != http.StatusForbidden {
 		t.Errorf("player create: %d", resp.StatusCode)
 	}
@@ -543,10 +544,10 @@ func TestSecurityHeaders(t *testing.T) {
 	}
 	b := a.browser()
 	b.signInStaff()
-	if _, body := b.get("/staff/projects/new"); !strings.Contains(body, `<script src="/static/newproject.js" defer></script>`) || strings.Contains(body, "<script>") {
+	if _, body := b.get("/projects/new"); !strings.Contains(body, `<script src="/static/newproject.js" defer></script>`) || strings.Contains(body, "<script>") {
 		t.Errorf("new project page does not load its script, or has inline script")
 	}
-	if resp, body := b.get("/static/newproject.js"); resp.StatusCode != http.StatusOK || !strings.Contains(body, "/staff/projects/check") {
+	if resp, body := b.get("/static/newproject.js"); resp.StatusCode != http.StatusOK || !strings.Contains(body, "/projects/check") {
 		t.Errorf("script: %d", resp.StatusCode)
 	}
 }
@@ -597,7 +598,7 @@ func (b *browser) upload(project string, data []byte, fields map[string]string) 
 
 func createFieldKit(t *testing.T, b *browser, state string) {
 	t.Helper()
-	resp, body := b.post("/staff/projects", url.Values{"id": {"bezgelor-field-kit"}, "name": {"Bezgelor Field Kit"}, "kind": {"addon"},
+	resp, body := b.post("/projects", url.Values{"id": {"bezgelor-field-kit"}, "name": {"Bezgelor Field Kit"}, "kind": {"addon"},
 		"summary": {"Testing and bug reporting for Bezgelor servers."}, "description": {"First paragraph.\n\nSecond <b>paragraph</b>."},
 		"license": {"AGPL-3.0-only"}, "categories": {"tools, testing"}, "state": {state}, "source_url": {"https://example.org/src"},
 		"author": {"Bezgelor"}})
@@ -640,29 +641,29 @@ func TestCreateProjectValidation(t *testing.T) {
 				tt.vals.Set("id", "ok-"+string(rune('a'+i)))
 				tt.vals.Set("name", "OK "+string(rune('a'+i)))
 			}
-			resp, body := b.post("/staff/projects", tt.vals)
+			resp, body := b.post("/projects", tt.vals)
 			if resp.StatusCode != tt.code || !strings.Contains(body, tt.want) {
 				t.Fatalf("status %d, want %d with %q", resp.StatusCode, tt.code, tt.want)
 			}
 		})
 	}
-	b.post("/staff/projects", good)
-	if resp, body := b.post("/staff/projects", with("name", "Other")); resp.StatusCode != 422 || !strings.Contains(body, "Id not available") {
+	b.post("/projects", good)
+	if resp, body := b.post("/projects", with("name", "Other")); resp.StatusCode != 422 || !strings.Contains(body, "Id not available") {
 		t.Fatalf("duplicate id: %d", resp.StatusCode)
 	}
 	dupName := with("id", "other-id")
 	dupName.Set("name", " ok ")
-	if resp, body := b.post("/staff/projects", dupName); resp.StatusCode != 422 || !strings.Contains(body, "Name not available") {
+	if resp, body := b.post("/projects", dupName); resp.StatusCode != 422 || !strings.Contains(body, "Name not available") {
 		t.Fatalf("duplicate name: %d", resp.StatusCode)
 	}
 	// An empty id is made from the name.
 	gen := with("id", "")
 	gen.Set("name", "Made From Name")
-	if resp, _ := b.post("/staff/projects", gen); resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/p/made-from-name" {
+	if resp, _ := b.post("/projects", gen); resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/p/made-from-name" {
 		t.Fatalf("generated id: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	gen.Set("name", "!!!")
-	if resp, body := b.post("/staff/projects", gen); resp.StatusCode != 422 || !strings.Contains(body, "Id:") {
+	if resp, body := b.post("/projects", gen); resp.StatusCode != 422 || !strings.Contains(body, "Id:") {
 		t.Fatalf("name with no letters: %d", resp.StatusCode)
 	}
 }
@@ -670,11 +671,11 @@ func TestCreateProjectValidation(t *testing.T) {
 func TestProjectCheck(t *testing.T) {
 	a := newApp(t, nil)
 	b := a.browser()
-	if resp, _ := b.get("/staff/projects/check?name=x"); resp.StatusCode != http.StatusSeeOther {
+	if resp, _ := b.get("/projects/check?name=x"); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("anonymous check: %d", resp.StatusCode)
 	}
 	b.signInStaff()
-	b.post("/staff/projects", url.Values{"id": {"taken-id"}, "name": {"Taken Name"}, "kind": {"addon"}, "license": {"MIT"}, "state": {"draft"}})
+	b.post("/projects", url.Values{"id": {"taken-id"}, "name": {"Taken Name"}, "kind": {"addon"}, "license": {"MIT"}, "state": {"draft"}})
 	type field struct {
 		OK      bool   `json:"ok"`
 		Message string `json:"message"`
@@ -699,7 +700,7 @@ func TestProjectCheck(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.query, func(t *testing.T) {
 			var c check
-			apiGet(t, b, "/staff/projects/check?"+tt.query, http.StatusOK, &c)
+			apiGet(t, b, "/projects/check?"+tt.query, http.StatusOK, &c)
 			if c.ID.OK != tt.idOK || c.Name.OK != tt.nameOK || c.Suggested != tt.suggested ||
 				!strings.Contains(c.ID.Message, tt.idMsg) || !strings.Contains(c.Name.Message, tt.nmMsg) {
 				t.Fatalf("got %+v", c)
@@ -781,7 +782,7 @@ func TestUploadDownloadAndAPI(t *testing.T) {
 	if _, body := staff.get("/staff/audit"); !strings.Contains(body, `<a href="/u/1">Kaihanga</a>`) {
 		t.Errorf("audit log does not name the actor")
 	}
-	if _, body := staff.get("/staff/projects/new"); !strings.Contains(body, `<aside class="help"`) || !strings.Contains(body, "What happens next") {
+	if _, body := staff.get("/projects/new"); !strings.Contains(body, `<aside class="help"`) || !strings.Contains(body, "What happens next") {
 		t.Errorf("new project page has no help panel")
 	}
 	for _, p := range []string{"/p/nope", "/p/bezgelor-field-kit/v/9.9.9", "/p/bezgelor-field-kit/v/latest", "/u/999", "/nowhere"} {
@@ -957,14 +958,14 @@ func TestTwoStep(t *testing.T) {
 	staff.signIn("stub", a.stub, "staff-1")
 
 	// Staff without 2-step are sent to turn it on, and come back after.
-	resp, _ := staff.get("/staff/projects/new")
-	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || loc != "/account/2fa?need=1&return=%2Fstaff%2Fprojects%2Fnew" {
+	resp, _ := staff.get("/projects/new")
+	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || loc != "/account/2fa?need=1&return=%2Fprojects%2Fnew" {
 		t.Fatalf("staff page without 2-step: %d %q", resp.StatusCode, loc)
 	}
 	if _, body := staff.get("/account"); !strings.Contains(body, "Off. <a href=\"/account/2fa\">Turn it on</a>: staff pages need it.") {
 		t.Fatalf("account page: %s", body)
 	}
-	_, body := staff.get("/account/2fa?need=1&return=%2Fstaff%2Fprojects%2Fnew")
+	_, body := staff.get("/account/2fa?need=1&return=%2Fprojects%2Fnew")
 	m := secretRe.FindStringSubmatch(body)
 	if m == nil || !strings.Contains(body, "Staff pages need 2-step verification") || !strings.Contains(body, `href="otpauth://totp/DRED:Kaihanga?`) {
 		t.Fatalf("enrolment page: %s", body)
@@ -976,8 +977,8 @@ func TestTwoStep(t *testing.T) {
 	if resp, body := staff.post("/account/2fa", url.Values{"action": {"on"}, "code": {"000000"}}); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "not right") {
 		t.Fatalf("wrong first code: %d", resp.StatusCode)
 	}
-	resp, body = staff.post("/account/2fa", url.Values{"action": {"on"}, "code": {a.code(key)}, "return": {"/staff/projects/new"}})
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "2-step verification is on.") || !strings.Contains(body, `href="/staff/projects/new"`) {
+	resp, body = staff.post("/account/2fa", url.Values{"action": {"on"}, "code": {a.code(key)}, "return": {"/projects/new"}})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "2-step verification is on.") || !strings.Contains(body, `href="/projects/new"`) {
 		t.Fatalf("turning on: %d %s", resp.StatusCode, body)
 	}
 	var recovery []string
@@ -988,7 +989,7 @@ func TestTwoStep(t *testing.T) {
 		t.Fatalf("%d recovery codes", len(recovery))
 	}
 	a.secrets["staff-1"] = key
-	if resp, _ := staff.get("/staff/projects/new"); resp.StatusCode != http.StatusOK {
+	if resp, _ := staff.get("/projects/new"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("staff page with 2-step on: %d", resp.StatusCode)
 	}
 	if _, body := staff.get("/account/2fa"); !strings.Contains(body, "10 recovery codes left") || strings.Contains(body, key) {
@@ -1064,7 +1065,7 @@ func TestTwoStep(t *testing.T) {
 	if resp, _ := staff.post("/account/2fa", url.Values{"action": {"off"}, "code": {a.code(key)}}); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("off: %d", resp.StatusCode)
 	}
-	if resp, _ := staff.get("/staff/projects/new"); resp.StatusCode != http.StatusSeeOther {
+	if resp, _ := staff.get("/projects/new"); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("staff page after turning 2-step off: %d", resp.StatusCode)
 	}
 	if _, body := staff.get("/account/2fa"); strings.Contains(body, key) {
@@ -1380,11 +1381,11 @@ func TestDiscoveryListing(t *testing.T) {
 	staff := a.browser()
 	staff.signInStaff()
 	form := url.Values{"name": {"Sharper Shadows"}, "kind": {"native"}, "license": {"MIT"}, "state": {"listed"}, "summary": {"Better shadows."}}
-	if resp, body := staff.post("/staff/projects", form); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "Author&#39;s page") {
+	if resp, body := staff.post("/projects", form); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "Author&#39;s page") {
 		t.Fatalf("native without the author's page: %d", resp.StatusCode)
 	}
 	form.Set("external_url", "https://example.org/shadows")
-	if resp, body := staff.post("/staff/projects", form); resp.StatusCode != http.StatusSeeOther {
+	if resp, body := staff.post("/projects", form); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("create: %d %s", resp.StatusCode, body)
 	}
 	p, err := a.store.Project(context.Background(), "sharper-shadows")
@@ -1512,5 +1513,209 @@ func TestHostPrefixedCookies(t *testing.T) {
 	plain.srvr.Handler().ServeHTTP(w, httptest.NewRequest("GET", plain.srv.URL+"/signin", nil))
 	if c := set(w, "dred_csrf"); c.Secure {
 		t.Fatal("Secure over plain http: the browser would drop it")
+	}
+}
+
+// --- Open uploads and the moderation queue (spec 3.3, 3.4) ---------------------
+
+func TestOpenUploadsAndQueue(t *testing.T) {
+	ctx := context.Background()
+	a := newApp(t, func(c *config.Config) { c.OpenUploads = true })
+	player, other, staff, anon := a.browser(), a.browser(), a.browser(), a.browser()
+	staff.signInStaff()
+
+	// An account signs in, and needs 2-step verification before it may publish.
+	player.signIn("stub", a.stub, "player-7")
+	if resp, _ := player.get("/projects/new"); resp.StatusCode != http.StatusSeeOther || !strings.Contains(resp.Header.Get("Location"), "/account/2fa") {
+		t.Fatalf("new project without 2-step: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	player.enrol("player-7")
+	if resp, _ := player.get("/projects/new"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("new project with 2-step: %d", resp.StatusCode)
+	}
+	if _, body := player.get("/"); !strings.Contains(body, `href="/projects/new"`) || strings.Contains(body, "Uploads are staff only") {
+		t.Errorf("open uploads: nav and footer should say so")
+	}
+	createFieldKit(t, player, "listed")
+	if resp, _ := player.get("/staff/queue"); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("player in the queue: %d", resp.StatusCode)
+	}
+
+	// The upload terms come first.
+	if resp, body := player.upload("bezgelor-field-kit", fieldKitZip(t, "1.1.14", "release"), nil); resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "Accept the upload terms") {
+		t.Fatalf("upload before the terms: %d %s", resp.StatusCode, body)
+	}
+	if _, body := player.get("/p/bezgelor-field-kit/upload"); !strings.Contains(body, `name="terms"`) {
+		t.Errorf("upload form lacks the terms box")
+	}
+	resp, body := player.upload("bezgelor-field-kit", fieldKitZip(t, "1.1.14", "release"), map[string]string{"terms": "on", "changelog": "First."})
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/p/bezgelor-field-kit/v/1.1.14" {
+		t.Fatalf("upload with the terms: %d %s", resp.StatusCode, body)
+	}
+	v114, _ := catalog.ParseVersion("1.1.14")
+	rel, err := a.store.Release(ctx, "bezgelor-field-kit", v114)
+	if err != nil || rel.State != catalog.ReleaseHeld || !strings.Contains(rel.HoldReason, "first release") || !strings.Contains(rel.HoldReason, "new author") || !rel.PublishedAt.IsZero() {
+		t.Fatalf("first release: %+v %v", rel, err)
+	}
+	if _, body := player.get("/p/bezgelor-field-kit/upload"); strings.Contains(body, `name="terms"`) {
+		t.Errorf("the terms box shows again after they were accepted")
+	}
+
+	// Held: the owner sees it, nobody else does, and it cannot be downloaded.
+	if _, body := player.get("/p/bezgelor-field-kit/v/1.1.14"); !strings.Contains(body, `id="held"`) || !strings.Contains(body, "first release") {
+		t.Errorf("owner's view of a held release:\n%s", body)
+	}
+	for _, path := range []string{"/p/bezgelor-field-kit/v/1.1.14", "/p/bezgelor-field-kit/v/1.1.14/download", "/api/v1/projects/bezgelor-field-kit/releases/1.1.14"} {
+		if resp, _ := anon.get(path); resp.StatusCode != http.StatusNotFound {
+			t.Errorf("anonymous %s: %d", path, resp.StatusCode)
+		}
+	}
+	if _, body := anon.get("/p/bezgelor-field-kit"); strings.Contains(body, "1.1.14") {
+		t.Errorf("a held release shows on the public project page")
+	}
+
+	// Someone else's project is not theirs to upload to.
+	other.signIn("other", a.other, "o-2")
+	other.enrol("o-2")
+	if resp, body := other.upload("bezgelor-field-kit", fieldKitZip(t, "1.9.0", "release"), map[string]string{"terms": "on"}); resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "Not your project") {
+		t.Errorf("upload to another's project: %d", resp.StatusCode)
+	}
+	if resp, _ := other.get("/p/bezgelor-field-kit/import"); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("import page of another's project: %d", resp.StatusCode)
+	}
+	// The import page asks for the terms with a form of its own.
+	if resp, _ := other.post("/projects", url.Values{"id": {"second"}, "name": {"Second"}, "kind": {"addon"}, "license": {"MIT"}, "state": {"listed"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("second project: %d", resp.StatusCode)
+	}
+	if _, body := other.get("/p/second/import"); !strings.Contains(body, `id="terms-form"`) {
+		t.Errorf("import page lacks the terms form")
+	}
+	if resp, _ := other.post("/account/terms", url.Values{"terms": {"on"}, "return": {"/p/second/import"}}); resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/p/second/import" {
+		t.Errorf("accepting the terms: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if _, body := other.get("/p/second/import"); strings.Contains(body, `id="terms-form"`) {
+		t.Errorf("terms form shows after accepting")
+	}
+
+	// The moderator's queue.
+	_, body = staff.get("/staff/queue")
+	for _, want := range []string{"Bezgelor Field Kit", "1.1.14", "Player Seven", "the project&#39;s first release", "1 waiting"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("queue lacks %q:\n%s", want, body)
+		}
+	}
+	decide := func(id int64, action, reason string) (*http.Response, string) {
+		return staff.post("/staff/queue/"+strconv.FormatInt(id, 10), url.Values{"action": {action}, "reason": {reason}})
+	}
+	if resp, _ := decide(rel.ID, "reject", ""); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("reject without a reason: %d", resp.StatusCode)
+	}
+	if resp, _ := player.post("/staff/queue/"+strconv.FormatInt(rel.ID, 10), url.Values{"action": {"approve"}}); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("player approving their own release: %d", resp.StatusCode)
+	}
+	if resp, _ := decide(rel.ID, "approve", ""); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("approve: %d", resp.StatusCode)
+	}
+	if resp, _ := decide(rel.ID, "approve", ""); resp.StatusCode != http.StatusConflict {
+		t.Errorf("approving twice: %d", resp.StatusCode)
+	}
+	rel, _ = a.store.Release(ctx, "bezgelor-field-kit", v114)
+	if rel.State != catalog.ReleasePublished || rel.PublishedAt.IsZero() {
+		t.Fatalf("approved: %+v", rel)
+	}
+	if resp, _ := anon.get("/p/bezgelor-field-kit/v/1.1.14/download"); resp.StatusCode != http.StatusOK {
+		t.Errorf("download after approval: %d", resp.StatusCode)
+	}
+
+	// A second release is held only as a new author's.
+	if resp, _ := player.upload("bezgelor-field-kit", fieldKitZip(t, "1.2.0", "beta"), nil); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("second upload: %d", resp.StatusCode)
+	}
+	v120, _ := catalog.ParseVersion("1.2.0")
+	rel2, _ := a.store.Release(ctx, "bezgelor-field-kit", v120)
+	if rel2.State != catalog.ReleaseHeld || strings.Contains(rel2.HoldReason, "first release") || !strings.Contains(rel2.HoldReason, "new author") {
+		t.Fatalf("second release: %+v", rel2)
+	}
+	if resp, _ := decide(rel2.ID, "reject", "ships a binary"); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("reject: %d", resp.StatusCode)
+	}
+	rel2, _ = a.store.Release(ctx, "bezgelor-field-kit", v120)
+	if rel2.State != catalog.ReleaseWithdrawn || rel2.WithdrawnReason != "ships a binary" {
+		t.Fatalf("rejected: %+v", rel2)
+	}
+	if resp, _ := anon.get("/p/bezgelor-field-kit/v/1.2.0"); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("a rejected release is public: %d", resp.StatusCode)
+	}
+	if _, body := player.get("/p/bezgelor-field-kit/v/1.2.0"); !strings.Contains(body, "Rejected: ships a binary") {
+		t.Errorf("author does not see the rejection")
+	}
+	if _, body := anon.get("/p/bezgelor-field-kit"); strings.Contains(body, "1.2.0") {
+		t.Errorf("a rejected release shows on the public project page")
+	}
+
+	// An established author (three approved) is held only for a new address.
+	for _, v := range []string{"1.5.0", "1.6.0"} {
+		ver, _ := catalog.ParseVersion(v)
+		if _, err := a.store.CreateRelease(ctx, catalog.Release{ProjectID: "bezgelor-field-kit", Version: ver, Channel: catalog.ChannelRelease, FileSHA256: "00", FileSize: 1,
+			FileName: "x.zip", State: catalog.ReleasePublished, UploadedBy: rel.UploadedBy, UploadAddr: "127.0.0.1", CreatedAt: a.now(), PublishedAt: a.now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, _ := a.store.Project(ctx, "bezgelor-field-kit")
+	if why, err := a.srvr.holdReasons(ctx, p, rel.UploadedBy, "127.0.0.1", false); err != nil || len(why) != 0 {
+		t.Errorf("established author, known address: %v %v", why, err)
+	}
+	if why, _ := a.srvr.holdReasons(ctx, p, rel.UploadedBy, "203.0.113.5", false); len(why) != 1 || !strings.Contains(why[0], "new address") {
+		t.Errorf("established author, new address: %v", why)
+	}
+	if why, _ := a.srvr.holdReasons(ctx, p, rel.UploadedBy, "203.0.113.5", true); len(why) != 0 {
+		t.Errorf("staff are never held: %v", why)
+	}
+	if resp, _ := player.upload("bezgelor-field-kit", fieldKitZip(t, "1.7.0", "release"), nil); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("established upload: %d", resp.StatusCode)
+	}
+	v170, _ := catalog.ParseVersion("1.7.0")
+	if r, _ := a.store.Release(ctx, "bezgelor-field-kit", v170); r.State != catalog.ReleasePublished {
+		t.Errorf("established author's release: %+v", r)
+	}
+
+	// Withdrawing a published release: staff only, with a reason everyone sees.
+	if resp, _ := player.post("/p/bezgelor-field-kit/v/1.7.0/withdraw", url.Values{"reason": {"x"}}); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("owner withdrawing: %d", resp.StatusCode)
+	}
+	if resp, _ := staff.post("/p/bezgelor-field-kit/v/1.7.0/withdraw", url.Values{"reason": {""}}); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("withdraw without a reason: %d", resp.StatusCode)
+	}
+	if resp, _ := staff.post("/p/bezgelor-field-kit/v/1.7.0/withdraw", url.Values{"reason": {"crashes on load"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("withdraw: %d", resp.StatusCode)
+	}
+	if _, body := anon.get("/p/bezgelor-field-kit/v/1.7.0"); !strings.Contains(body, "Withdrawn: crashes on load") {
+		t.Errorf("withdrawn release page:\n%s", body)
+	}
+	if resp, _ := anon.get("/p/bezgelor-field-kit/v/1.7.0/download"); resp.StatusCode != http.StatusGone {
+		t.Errorf("download of a withdrawn release: %d", resp.StatusCode)
+	}
+	log, _ := a.store.AuditLog(ctx, 100, 0)
+	seen := map[string]bool{}
+	for _, e := range log {
+		seen[e.Action] = true
+	}
+	for _, want := range []string{"terms.accept", "release.hold", "release.approve", "release.reject", "release.publish", "release.withdraw"} {
+		if !seen[want] {
+			t.Errorf("audit log lacks %s", want)
+		}
+	}
+}
+
+func TestUploadsClosedByDefault(t *testing.T) {
+	a := newApp(t, nil)
+	player := a.browser()
+	player.signIn("stub", a.stub, "player-7")
+	player.enrol("player-7")
+	if resp, body := player.get("/projects/new"); resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "Uploads are closed") {
+		t.Errorf("closed: %d", resp.StatusCode)
+	}
+	if _, body := player.get("/"); strings.Contains(body, `href="/projects/new"`) || !strings.Contains(body, "Uploads are staff only") {
+		t.Errorf("closed uploads: nav and footer should say so")
 	}
 }

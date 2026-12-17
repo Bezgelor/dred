@@ -183,6 +183,7 @@ func (s *Server) checkProject(w http.ResponseWriter, r *http.Request) {
 
 type uploadData struct {
 	P         catalog.Project
+	NeedTerms bool // the author has not yet accepted the upload terms
 	Channel   string
 	Changelog string
 	Error     string
@@ -197,6 +198,10 @@ func (s *Server) uploadProject(w http.ResponseWriter, r *http.Request) (catalog.
 	}
 	if !ok {
 		s.notFound(w, r)
+		return p, false
+	}
+	if !s.privileged(r, p) {
+		s.errorPage(w, r, http.StatusForbidden, "Not your project", "Only a project's owners and DRED staff can upload releases to it.")
 		return p, false
 	}
 	if p.Kind == catalog.KindNative {
@@ -215,13 +220,12 @@ func (s *Server) uploadForm(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.render(w, r, http.StatusOK, "upload", "Upload a release", uploadData{P: p, Channel: string(catalog.ChannelRelease), MaxMB: s.cfg.MaxUploadMB})
+	s.render(w, r, http.StatusOK, "upload", "Upload a release", uploadData{P: p, Channel: string(catalog.ChannelRelease), MaxMB: s.cfg.MaxUploadMB, NeedTerms: s.needsTerms(r)})
 }
 
 // uploadRelease takes a staff upload of an addon zip: the version, API
 // versions and dependencies are read from its toc.xml and dred.json, the file
-// is stored under its SHA-256, and the release is published. Open uploads,
-// the check pipeline and signed records are phase 1b.
+// is stored under its SHA-256, and the release is published or held for review.
 func (s *Server) uploadRelease(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.uploadProject(w, r)
 	if !ok {
@@ -245,7 +249,9 @@ func (s *Server) uploadRelease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := uploadData{P: p, Channel: r.PostFormValue("channel"), Changelog: strings.TrimSpace(r.PostFormValue("changelog")), MaxMB: s.cfg.MaxUploadMB}
+	s.takeTerms(r)
 	fail := func(status int, msg string) {
+		d.NeedTerms = s.needsTerms(r)
 		d.Error = msg
 		s.render(w, r, status, "upload", "Upload a release", d)
 	}
@@ -278,8 +284,22 @@ func (s *Server) uploadRelease(w http.ResponseWriter, r *http.Request) {
 		fail(refused.Status, refused.Msg)
 		return
 	}
-	s.audit(r, viewerFrom(r).User.ID, "release.publish", "project:"+p.ID+"@"+rel.Version.String(), "sha256 "+rel.FileSHA256)
+	s.audit(r, viewerFrom(r).User.ID, "release."+releaseAction(rel), "project:"+p.ID+"@"+rel.Version.String(), "sha256 "+rel.FileSHA256+holdNote(rel))
 	http.Redirect(w, r, "/p/"+p.ID+"/v/"+rel.Version.String(), http.StatusSeeOther)
+}
+
+func releaseAction(r catalog.Release) string {
+	if r.State == catalog.ReleaseHeld {
+		return "hold"
+	}
+	return "publish"
+}
+
+func holdNote(r catalog.Release) string {
+	if r.State == catalog.ReleaseHeld {
+		return "; held: " + r.HoldReason
+	}
+	return ""
 }
 
 // publishInput is an addon zip and what came with it.
@@ -299,8 +319,8 @@ type refusal struct {
 }
 
 // publish checks an addon zip against the project, stores it under its
-// SHA-256 and publishes the release as actor, from addr. Open uploads, the
-// check pipeline and signed records are phase 1b.
+// SHA-256 and publishes the release as actor, from addr, or holds it for a
+// moderator (holdReasons). The scanner and signed records are still to come.
 func (s *Server) publish(ctx context.Context, p catalog.Project, actor int64, addr string, in publishInput) (catalog.Release, *refusal, error) {
 	m, err := addonzip.Inspect(in.Data)
 	if err != nil {
@@ -317,19 +337,41 @@ func (s *Server) publish(ctx context.Context, p catalog.Project, actor int64, ad
 		}
 		return catalog.Release{}, &refusal{http.StatusUnprocessableEntity, fmt.Sprintf("%s version %s but toc.xml says %s.", who, in.WantVersion, m.Version)}, nil
 	}
+	staff, err := s.isStaff(ctx, actor)
+	if err != nil {
+		return catalog.Release{}, nil, err
+	}
+	if !staff {
+		if v, err := s.store.TermsAccepted(ctx, actor); err != nil {
+			return catalog.Release{}, nil, err
+		} else if v != termsVersion {
+			return catalog.Release{}, &refusal{http.StatusForbidden, "Accept the upload terms first: tick the box on the upload or import page, or read them at /terms."}, nil
+		}
+	}
+	reasons, err := s.holdReasons(ctx, p, actor, addr, staff)
+	if err != nil {
+		return catalog.Release{}, nil, err
+	}
 	sum, size, err := s.blobs.Put(bytes.NewReader(in.Data), ".zip")
 	if err != nil {
 		return catalog.Release{}, nil, err
 	}
 	now := s.now()
 	rel.Changelog, rel.FileSHA256, rel.FileSize, rel.SourceURL = in.Changelog, sum, size, in.SourceURL
-	rel.State, rel.UploadedBy, rel.UploadAddr, rel.CreatedAt, rel.PublishedAt = catalog.ReleasePublished, actor, addr, now, now
+	rel.UploadedBy, rel.UploadAddr, rel.CreatedAt = actor, addr, now
+	if len(reasons) > 0 {
+		rel.State, rel.HoldReason = catalog.ReleaseHeld, strings.Join(reasons, "; ")
+	} else {
+		rel.State, rel.PublishedAt = catalog.ReleasePublished, now
+	}
 	if rel, err = s.store.CreateRelease(ctx, rel); errors.Is(err, catalog.ErrConflict) {
 		return catalog.Release{}, &refusal{http.StatusConflict, "Version " + m.Version.String() + " already exists. Versions are never replaced: raise the version."}, nil
 	} else if err != nil {
 		return catalog.Release{}, nil, err
 	}
-	s.announceRelease(p, rel)
+	if rel.State == catalog.ReleasePublished {
+		s.announceRelease(p, rel)
+	}
 	return rel, nil, nil
 }
 

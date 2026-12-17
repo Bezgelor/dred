@@ -321,6 +321,7 @@ type Release struct {
 	FileName        string
 	State           ReleaseState
 	WithdrawnReason string
+	HoldReason      string // why a person must look at it before it is published (spec 3.4)
 	UploadedBy      int64
 	UploadAddr      string
 	SourceURL       string // the page it was imported from (a GitHub release), if any
@@ -433,6 +434,22 @@ type Store interface {
 	Release(ctx context.Context, projectID string, v Version) (Release, error)
 	Dependents(ctx context.Context, projectID string) ([]string, error)
 	CountDownload(ctx context.Context, releaseID int64, day time.Time) error
+
+	// Moderation (spec 3.4, 3.7).
+	// ReleasesInState lists releases in a state, oldest first, with the total.
+	ReleasesInState(ctx context.Context, state ReleaseState, limit, offset int) ([]Release, int, error)
+	// SetReleaseState moves a release from one state to another: ErrNotFound
+	// when it is not in from. Publishing stamps its time and the project's
+	// updated time; a withdrawal keeps reason.
+	SetReleaseState(ctx context.Context, id int64, from, to ReleaseState, reason string, at time.Time) error
+	// PublishedBy counts the published releases an account uploaded.
+	PublishedBy(ctx context.Context, userID int64) (int, error)
+	// UploadAddrSeen reports whether an account has uploaded from addr before.
+	UploadAddrSeen(ctx context.Context, userID int64, addr string) (bool, error)
+	// AcceptTerms records that an account accepted the upload terms of a version.
+	AcceptTerms(ctx context.Context, userID int64, version string, at time.Time) error
+	// TermsAccepted returns the version of the terms the account accepted, "" if none.
+	TermsAccepted(ctx context.Context, userID int64) (string, error)
 
 	// Audit log.
 	Audit(ctx context.Context, e AuditEntry) error

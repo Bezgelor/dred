@@ -139,13 +139,13 @@ func (s *Server) githubHook(w http.ResponseWriter, r *http.Request) {
 		writeHookReply(w, http.StatusConflict, hookReply{Error: "only addon releases are imported"})
 		return
 	}
-	// The account that set the hook up must still be staff, as an import by hand would need.
+	// The account that set the hook up must still be allowed to publish this project, as an import by hand would need.
 	actor := s.loadActor(r, h.CreatedBy)
 	on := false
 	if actor != nil {
 		on, _ = s.twoStepOn(ctx, actor.User.ID)
 	}
-	if actor == nil || !actor.Staff || !on {
+	if actor == nil || !actor.Publisher || !on || !(actor.Staff || ownsProject(p, actor.User.ID)) {
 		writeHookReply(w, http.StatusForbidden, hookReply{Error: "the account that set up this webhook can no longer publish; set it up again"})
 		return
 	}
@@ -206,5 +206,5 @@ func (s *Server) loadActor(r *http.Request, userID int64) *viewer {
 	if err != nil {
 		return nil
 	}
-	return &viewer{User: u, Roles: roles, Staff: catalog.IsStaff(roles), Admin: catalog.HasRole(roles, catalog.RoleAdmin)}
+	return &viewer{User: u, Roles: roles, Staff: catalog.IsStaff(roles), Admin: catalog.HasRole(roles, catalog.RoleAdmin), Publisher: catalog.IsStaff(roles) || s.cfg.OpenUploads}
 }

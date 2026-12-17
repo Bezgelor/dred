@@ -17,7 +17,7 @@
   <p style="margin-top:12px"><button class="btn ghost" type="submit">Turn off</button></p>
 </form>
 {{else}}
-<p class="by" style="margin-top:4px">After your provider's sign-in, DRED asks for a code from an authenticator app (any app that takes TOTP codes). Staff need it to create projects and upload.</p>
+<p class="by" style="margin-top:4px">After your provider's sign-in, DRED asks for a code from an authenticator app (any app that takes TOTP codes). Anyone who creates projects or uploads needs it, and so does all staff work.</p>
 <h2>1. Add DRED to your app</h2>
 <p>Enter this key in the app, or <a href="{{.D.URI}}">open it in the app</a> on this device.</p>
 <p class="mono secret" id="secret" data-secret="{{.D.Secret}}">{{.D.Grouped}}</p>

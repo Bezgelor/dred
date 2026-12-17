@@ -26,7 +26,7 @@
       return;
     }
     show(nameChk, n ? "busy" : "", ""); show(idChk, "busy", "");
-    fetch("/staff/projects/check?name=" + encodeURIComponent(n) + "&id=" + encodeURIComponent(i),
+    fetch("/projects/check?name=" + encodeURIComponent(n) + "&id=" + encodeURIComponent(i),
       { credentials: "same-origin", headers: { "Accept": "application/json" } })
       .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
       .then(function (c) {

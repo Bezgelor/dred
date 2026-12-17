@@ -16,7 +16,7 @@
   </form>
   <nav>
     <a href="/projects">Browse</a>
-    {{with .Viewer}}{{if .Staff}}<a href="/staff/projects/new">New project</a><a href="/staff/audit">Audit</a>{{end}}<a href="/account">{{.User.DisplayName}}</a>
+    {{with .Viewer}}{{if .Publisher}}<a href="/projects/new">New project</a>{{end}}{{if .Staff}}<a href="/staff/queue">Queue</a><a href="/staff/audit">Audit</a>{{end}}<a href="/account">{{.User.DisplayName}}</a>
     {{else}}<a href="/signin">Sign in</a>{{end}}
   </nav>
 </header>
@@ -26,7 +26,7 @@
 <footer>
   <span>{{.Site}}: addons for WildStar</span>
   <a href="/api/v1/projects">Open API (JSON, no key)</a>
-  <span>Uploads are staff only for now</span>
+  {{if not .Open}}<span>Uploads are staff only for now</span>{{end}}<a href="/terms">Upload terms</a>
 </footer>
 </body>
 </html>{{end}}

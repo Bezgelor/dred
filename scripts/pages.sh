@@ -55,7 +55,7 @@ CSRF=$(awk '$6 == "dred_csrf" {print $7}' "$JAR")
 KEY=$(c "$DRED/account/2fa" | sed -n 's/.*data-secret="\([A-Z2-7]*\)".*/\1/p')
 c -X POST "$DRED/account/2fa" --data-urlencode "csrf=$CSRF" -d action=on -d code="$("$BIN/oidcstub" -totp "$KEY")" > "$OUT/account-2fa-on.html"
 get account-2fa-manage /account/2fa
-get staff-new /staff/projects/new
+get staff-new /projects/new
 get upload /p/bezgelor-field-kit/upload
 get audit /staff/audit
 get home-staff /

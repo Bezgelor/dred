@@ -1,0 +1,265 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"dred/internal/catalog"
+)
+
+// termsVersion names the upload terms an author accepts (spec 3.7). Change it
+// when the terms change and every author is asked again.
+const termsVersion = "2026-12-17"
+
+// newAuthorReleases is how many approved releases make an author established.
+const newAuthorReleases = 3
+
+func ownsProject(p catalog.Project, userID int64) bool {
+	for _, o := range p.Owners {
+		if o.ID == userID {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) isStaff(ctx context.Context, userID int64) (bool, error) {
+	roles, err := s.store.Roles(ctx, userID)
+	return catalog.IsStaff(roles), err
+}
+
+// holdReasons says why a release must be looked at by a moderator before it
+// is published (spec 3.4). Staff publish at once. Everyone else is held for
+// a project's first release, until three of their releases have been
+// approved, and when they upload from an address they have not used before.
+func (s *Server) holdReasons(ctx context.Context, p catalog.Project, actor int64, addr string, staff bool) ([]string, error) {
+	if staff {
+		return nil, nil
+	}
+	var why []string
+	have, err := s.store.Releases(ctx, p.ID, false)
+	if err != nil {
+		return nil, err
+	}
+	if len(have) == 0 {
+		why = append(why, "the project's first release")
+	}
+	n, err := s.store.PublishedBy(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	if n < newAuthorReleases {
+		why = append(why, "a new author (fewer than "+strconv.Itoa(newAuthorReleases)+" approved releases)")
+	} else if seen, err := s.store.UploadAddrSeen(ctx, actor, addr); err != nil {
+		return nil, err
+	} else if !seen {
+		why = append(why, "uploaded from a new address")
+	}
+	return why, nil
+}
+
+// needsTerms reports whether the viewer must still accept the upload terms to publish.
+func (s *Server) needsTerms(r *http.Request) bool {
+	v := viewerFrom(r)
+	if v == nil || v.Staff {
+		return false
+	}
+	got, err := s.store.TermsAccepted(r.Context(), v.User.ID)
+	return err != nil || got != termsVersion
+}
+
+// takeTerms records the terms as accepted when the form's box is ticked.
+func (s *Server) takeTerms(r *http.Request) {
+	v := viewerFrom(r)
+	if v == nil || r.PostFormValue("terms") != "on" || !s.needsTerms(r) {
+		return
+	}
+	if err := s.store.AcceptTerms(r.Context(), v.User.ID, termsVersion, s.now()); err != nil {
+		s.log.Error("accept terms", "err", err)
+		return
+	}
+	s.audit(r, v.User.ID, "terms.accept", "user:"+strconv.FormatInt(v.User.ID, 10), termsVersion)
+}
+
+func (s *Server) termsPage(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, http.StatusOK, "terms", "Upload terms", map[string]any{"Version": termsVersion})
+}
+
+// acceptTerms records the upload terms as accepted, from the import page's
+// box, and goes back to where the author came from.
+func (s *Server) acceptTerms(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	if err := r.ParseForm(); err != nil || !s.checkPost(r) {
+		s.errorPage(w, r, http.StatusForbidden, "Form expired", "Reload the page and try again.")
+		return
+	}
+	s.takeTerms(r)
+	http.Redirect(w, r, safeReturn(r.PostFormValue("return")), http.StatusSeeOther)
+}
+
+type queueItem struct {
+	P        catalog.Project
+	R        catalog.Release
+	Uploader string
+}
+
+type queueData struct {
+	Items []queueItem
+	Total int
+	Error string
+}
+
+const queueLimit = 50
+
+func (s *Server) queueItems(ctx context.Context) (queueData, error) {
+	rels, total, err := s.store.ReleasesInState(ctx, catalog.ReleaseHeld, queueLimit, 0)
+	if err != nil {
+		return queueData{}, err
+	}
+	d := queueData{Total: total}
+	for _, rel := range rels {
+		p, err := s.store.Project(ctx, rel.ProjectID)
+		if err != nil {
+			return queueData{}, err
+		}
+		it := queueItem{P: p, R: rel}
+		if u, err := s.store.User(ctx, rel.UploadedBy); err == nil {
+			it.Uploader = u.DisplayName
+		}
+		d.Items = append(d.Items, it)
+	}
+	return d, nil
+}
+
+// queue lists the releases waiting for a moderator, oldest first.
+func (s *Server) queue(w http.ResponseWriter, r *http.Request) {
+	d, err := s.queueItems(r.Context())
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "queue", "Review queue", d)
+}
+
+const maxReason = 500
+
+// reasonFrom reads the moderator's reason, required for rejecting and withdrawing.
+func reasonFrom(r *http.Request) (string, string) {
+	reason := strings.TrimSpace(r.PostFormValue("reason"))
+	switch {
+	case reason == "":
+		return "", "Give a reason: the author sees it."
+	case utf8.RuneCountInString(reason) > maxReason:
+		return "", "The reason is at most 500 characters."
+	}
+	return reason, ""
+}
+
+// decide approves or rejects a held release.
+func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	if err := r.ParseForm(); err != nil || !s.checkPost(r) {
+		s.errorPage(w, r, http.StatusForbidden, "Form expired", "Reload the page and try again.")
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		s.notFound(w, r)
+		return
+	}
+	held, _, err := s.store.ReleasesInState(r.Context(), catalog.ReleaseHeld, 100000, 0)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	var rel *catalog.Release
+	for i := range held {
+		if held[i].ID == id {
+			rel = &held[i]
+		}
+	}
+	if rel == nil {
+		s.errorPage(w, r, http.StatusConflict, "Already decided", "That release is no longer waiting: someone else decided it, or it was never held.")
+		return
+	}
+	p, err := s.store.Project(r.Context(), rel.ProjectID)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	target := "project:" + p.ID + "@" + rel.Version.String()
+	actor := viewerFrom(r).User.ID
+	switch r.PostFormValue("action") {
+	case "approve":
+		err = s.store.SetReleaseState(r.Context(), rel.ID, catalog.ReleaseHeld, catalog.ReleasePublished, "", s.now())
+		if err == nil {
+			s.audit(r, actor, "release.approve", target, "held for: "+rel.HoldReason)
+			rel.State, rel.PublishedAt = catalog.ReleasePublished, s.now()
+			s.announceRelease(p, *rel)
+		}
+	case "reject":
+		reason, msg := reasonFrom(r)
+		if msg != "" {
+			d, derr := s.queueItems(r.Context())
+			if derr != nil {
+				s.serverError(w, r, derr)
+				return
+			}
+			d.Error = msg
+			s.render(w, r, http.StatusUnprocessableEntity, "queue", "Review queue", d)
+			return
+		}
+		err = s.store.SetReleaseState(r.Context(), rel.ID, catalog.ReleaseHeld, catalog.ReleaseWithdrawn, reason, s.now())
+		if err == nil {
+			s.audit(r, actor, "release.reject", target, reason)
+		}
+	default:
+		s.errorPage(w, r, http.StatusBadRequest, "Bad request", "Choose approve or reject.")
+		return
+	}
+	if errors.Is(err, catalog.ErrNotFound) {
+		s.errorPage(w, r, http.StatusConflict, "Already decided", "That release is no longer waiting.")
+		return
+	}
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/staff/queue", http.StatusSeeOther)
+}
+
+// withdrawRelease takes a published release back, with a reason the public sees (spec 3.2).
+func (s *Server) withdrawRelease(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	if err := r.ParseForm(); err != nil || !s.checkPost(r) {
+		s.errorPage(w, r, http.StatusForbidden, "Form expired", "Reload the page and try again.")
+		return
+	}
+	p, rel, ok, err := s.loadRelease(r)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	reason, msg := reasonFrom(r)
+	if msg != "" {
+		s.errorPage(w, r, http.StatusUnprocessableEntity, "Reason needed", msg)
+		return
+	}
+	if err := s.store.SetReleaseState(r.Context(), rel.ID, catalog.ReleasePublished, catalog.ReleaseWithdrawn, reason, s.now()); errors.Is(err, catalog.ErrNotFound) {
+		s.errorPage(w, r, http.StatusConflict, "Not published", "Only a published release can be withdrawn.")
+		return
+	} else if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.audit(r, viewerFrom(r).User.ID, "release.withdraw", "project:"+p.ID+"@"+rel.Version.String(), reason)
+	http.Redirect(w, r, "/p/"+p.ID+"/v/"+rel.Version.String(), http.StatusSeeOther)
+}

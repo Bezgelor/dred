@@ -149,15 +149,20 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /signin/2fa", s.twoStepPage)
 	mux.HandleFunc("POST /signin/2fa", s.twoStepSignin)
 
-	mux.HandleFunc("GET /staff/projects/new", s.staff(s.newProjectForm))
-	mux.HandleFunc("POST /staff/projects", s.staff(s.createProject))
-	mux.HandleFunc("GET /staff/projects/check", s.staff(s.checkProject))
-	mux.HandleFunc("GET /p/{id}/upload", s.staff(s.uploadForm))
-	mux.HandleFunc("POST /p/{id}/releases", s.staff(s.uploadRelease))
-	mux.HandleFunc("GET /p/{id}/import", s.staff(s.importPage))
-	mux.HandleFunc("POST /p/{id}/import", s.staff(s.importRelease))
-	mux.HandleFunc("POST /p/{id}/repo", s.staff(s.linkRepo))
-	mux.HandleFunc("POST /p/{id}/hook", s.staff(s.hookSetup))
+	mux.HandleFunc("GET /projects/new", s.publisher(s.newProjectForm))
+	mux.HandleFunc("POST /projects", s.publisher(s.createProject))
+	mux.HandleFunc("GET /projects/check", s.publisher(s.checkProject))
+	mux.HandleFunc("GET /p/{id}/upload", s.publisher(s.uploadForm))
+	mux.HandleFunc("POST /p/{id}/releases", s.publisher(s.uploadRelease))
+	mux.HandleFunc("GET /p/{id}/import", s.publisher(s.importPage))
+	mux.HandleFunc("POST /p/{id}/import", s.publisher(s.importRelease))
+	mux.HandleFunc("POST /p/{id}/repo", s.publisher(s.linkRepo))
+	mux.HandleFunc("POST /p/{id}/hook", s.publisher(s.hookSetup))
+	mux.HandleFunc("POST /p/{id}/v/{version}/withdraw", s.staff(s.withdrawRelease))
+	mux.HandleFunc("GET /staff/queue", s.staff(s.queue))
+	mux.HandleFunc("POST /staff/queue/{id}", s.staff(s.decide))
+	mux.HandleFunc("GET /terms", s.termsPage)
+	mux.HandleFunc("POST /account/terms", s.publisher(s.acceptTerms))
 	mux.HandleFunc("POST /hooks/github/{id}", s.limited(s.githubHook))
 	mux.HandleFunc("GET /staff/audit", s.staff(s.auditLog))
 
@@ -188,6 +193,7 @@ type viewer struct {
 	Roles     []catalog.Role
 	Staff     bool
 	Admin     bool
+	Publisher bool // may create projects and upload: staff always, anyone with 2-step verification when uploads are open
 	TokenHash string
 	Pending   bool // waits for a 2-step code: put under pendingKey, never viewerKey
 }
@@ -225,7 +231,7 @@ func (s *Server) loadViewer(ctx context.Context, hash string) *viewer {
 	if err != nil {
 		return nil
 	}
-	return &viewer{User: u, Roles: roles, Staff: catalog.IsStaff(roles), Admin: catalog.HasRole(roles, catalog.RoleAdmin), TokenHash: hash, Pending: se.Pending}
+	return &viewer{User: u, Roles: roles, Staff: catalog.IsStaff(roles), Admin: catalog.HasRole(roles, catalog.RoleAdmin), Publisher: catalog.IsStaff(roles) || s.cfg.OpenUploads, TokenHash: hash, Pending: se.Pending}
 }
 
 func (s *Server) securityHeaders(next http.Handler) http.Handler {
@@ -242,14 +248,24 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 // staff wraps a handler that only moderators and administrators may use, and
 // only with 2-step verification turned on (publishing requires it, spec 3.1).
 func (s *Server) staff(h http.HandlerFunc) http.HandlerFunc {
+	return s.gate(func(v *viewer) bool { return v.Staff }, "Staff only", "Only DRED staff (the dred.moderate or dred.admin role) can do this.", h)
+}
+
+// publisher guards the pages that create projects and releases: staff always,
+// and every account while uploads are open. Both need 2-step verification.
+func (s *Server) publisher(h http.HandlerFunc) http.HandlerFunc {
+	return s.gate(func(v *viewer) bool { return v.Publisher }, "Uploads are closed", "Only DRED staff can create projects and upload while uploads are closed.", h)
+}
+
+func (s *Server) gate(allow func(*viewer) bool, heading, msg string, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		v := viewerFrom(r)
 		if v == nil {
 			http.Redirect(w, r, "/signin?return="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
 			return
 		}
-		if !v.Staff {
-			s.errorPage(w, r, http.StatusForbidden, "Staff only", "Only DRED staff (the dred.moderate or dred.admin role) can do this while uploads are closed.")
+		if !allow(v) {
+			s.errorPage(w, r, http.StatusForbidden, heading, msg)
 			return
 		}
 		on, err := s.twoStepOn(r.Context(), v.User.ID)
@@ -369,6 +385,7 @@ type page struct {
 	CSRF      string
 	Query     string
 	Bezgelor  bool
+	Open      bool // uploads are open to every account with 2-step verification
 	Providers []auth.Provider
 	D         any
 }
@@ -379,7 +396,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 		panic("no template " + name)
 	}
 	p := page{Site: s.cfg.SiteName, Title: title, Viewer: viewerFrom(r), CSRF: s.csrfToken(w, r), Query: r.URL.Query().Get("q"),
-		Bezgelor: s.cfg.Bezgelor.Enabled, Providers: s.providers, D: data}
+		Bezgelor: s.cfg.Bezgelor.Enabled, Open: s.cfg.OpenUploads, Providers: s.providers, D: data}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(status)

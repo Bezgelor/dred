@@ -29,11 +29,12 @@ type importRow struct {
 }
 
 type importData struct {
-	P     catalog.Project
-	Repo  string // owner/name
-	Rows  []importRow
-	MaxMB int
-	Error string
+	P         catalog.Project
+	Repo      string // owner/name
+	Rows      []importRow
+	MaxMB     int
+	Error     string
+	NeedTerms bool
 
 	Hook    *catalog.ProjectHook
 	HookBy  string // display name of the account its imports publish as
@@ -79,7 +80,7 @@ func (s *Server) importRows(r *http.Request, p catalog.Project, repo github.Repo
 }
 
 func (s *Server) renderImport(w http.ResponseWriter, r *http.Request, status int, p catalog.Project, d importData) {
-	d.P, d.MaxMB, d.HookURL = p, s.cfg.MaxUploadMB, s.hookURL(p.ID)
+	d.P, d.MaxMB, d.HookURL, d.NeedTerms = p, s.cfg.MaxUploadMB, s.hookURL(p.ID), s.needsTerms(r)
 	if h, err := s.store.ProjectHook(r.Context(), p.ID); err == nil {
 		d.Hook = &h
 		if u, err := s.store.User(r.Context(), h.CreatedBy); err == nil {

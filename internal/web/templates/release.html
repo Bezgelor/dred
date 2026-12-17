@@ -1,7 +1,8 @@
 {{define "content"}}{{$p := .D.P}}{{$r := .D.R}}
 <p class="by"><a href="/p/{{$p.ID}}">{{$p.Name}}</a> / <a href="/p/{{$p.ID}}#versions">versions</a></p>
 <h1 style="margin:4px 0 10px">{{$p.Name}} {{$r.Version}}</h1>
-{{if eq $r.State "withdrawn"}}<p class="banner bad">Withdrawn{{with $r.WithdrawnReason}}: {{.}}{{end}}. Use another version.</p>
+{{if eq $r.State "withdrawn"}}<p class="banner bad">{{if $r.PublishedAt.IsZero}}Rejected{{else}}Withdrawn{{end}}{{with $r.WithdrawnReason}}: {{.}}{{end}}. Use another version.</p>
+{{else if eq $r.State "held"}}<p class="banner" id="held">Waiting for a moderator before it is public{{with $r.HoldReason}}: {{.}}{{end}}.</p>
 {{else if ne $r.State "published"}}<p class="banner">This release is {{$r.State}} and not public.</p>{{end}}
 <div class="cols">
 <div>
@@ -28,6 +29,10 @@
     <div class="kv">Size<b>{{bytes $r.FileSize}}</b></div>
     <div style="margin-top:6px;color:var(--dim)">SHA-256</div><code>{{$r.FileSHA256}}</code>
   </div>
+  {{if and .Viewer .Viewer.Staff (eq $r.State "published")}}<h3>Moderate</h3>
+  <form method="post" action="/p/{{$p.ID}}/v/{{$r.Version}}/withdraw" class="card" id="withdraw"><input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label for="reason">Reason <small>shown to everyone</small></label><input id="reason" name="reason" maxlength="500" required>
+    <p style="margin-top:8px"><button class="btn ghost" type="submit">Withdraw</button></p></form>{{end}}
   <p class="by">Signed release records come with phase 1b; check the SHA-256 meanwhile.</p>
 </aside>
 </div>

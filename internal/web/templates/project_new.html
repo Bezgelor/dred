@@ -2,7 +2,7 @@
 <h1>New project</h1>
 {{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
 <div class="formcols">
-<form method="post" action="/staff/projects" class="rivet card" id="new-project">
+<form method="post" action="/projects" class="rivet card" id="new-project">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <label for="name">Name <small>unique, ignoring case and spacing</small></label><div class="withchk"><input id="name" name="name" value="{{.D.Name}}" required maxlength="80" autocomplete="off"><span class="chk" id="name-chk" aria-live="polite"></span></div>
   <label for="id">Id <small>made from the name; edit it if you like; it never changes once created</small></label><div class="withchk"><input id="id" name="id" value="{{.D.ID}}" pattern="[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?" maxlength="64" autocomplete="off" placeholder="made from the name"><span class="chk" id="id-chk" aria-live="polite"></span></div>

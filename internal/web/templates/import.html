@@ -9,6 +9,8 @@
   <label for="repo">GitHub repository <small>public; leave empty to unlink</small></label>
   <div class="withchk"><input id="repo" name="repo" value="{{.D.P.Repo}}" placeholder="https://github.com/owner/name"><button class="btn ghost" type="submit">{{if .D.P.Repo}}Change{{else}}Link{{end}}</button></div>
 </form>
+{{if .D.NeedTerms}}<form method="post" action="/account/terms" class="rivet card" id="terms-form" style="margin-top:14px"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="return" value="/p/{{.D.P.ID}}/import">
+  <label class="check"><input type="checkbox" name="terms" value="on" required> I have the right to publish what I import and accept the <a href="/terms" target="_blank" rel="noopener">upload terms</a></label> <button class="btn" type="submit">Accept</button></form>{{end}}
 {{if .D.Repo}}<h2>Releases on {{.D.Repo}}</h2>
 {{if .D.Rows}}<table id="gh-releases">
 <tr><th>Tag</th><th>Published</th><th>Channel</th><th></th></tr>

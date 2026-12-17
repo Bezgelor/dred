@@ -60,7 +60,8 @@ type Config struct {
 	LocalPasswords bool       `json:"local_passwords"`
 	Admins         []string   `json:"admins,omitempty"` // "provider:subject", granted dred.admin at sign-in
 	Bezgelor       Bezgelor   `json:"bezgelor"`
-	TrustProxy     bool       `json:"trust_proxy"` // take the client address from X-Forwarded-For
+	OpenUploads    bool       `json:"open_uploads"` // any account with 2-step verification may create projects and upload (held for review as spec 3.4 says); off: staff only
+	TrustProxy     bool       `json:"trust_proxy"`  // take the client address from X-Forwarded-For
 	RatePerMinute  int        `json:"rate_per_minute"`
 	MaxUploadMB    int        `json:"max_upload_mb"`
 	GitHub         GitHub     `json:"github"`
@@ -131,7 +132,7 @@ func (c *Config) applyEnv(getenv func(string) string) error {
 			*p = n
 		}
 	}
-	bools := map[string]*bool{"DRED_LOCAL_PASSWORDS": &c.LocalPasswords, "DRED_TRUST_PROXY": &c.TrustProxy, "DRED_BEZGELOR": &c.Bezgelor.Enabled}
+	bools := map[string]*bool{"DRED_LOCAL_PASSWORDS": &c.LocalPasswords, "DRED_TRUST_PROXY": &c.TrustProxy, "DRED_OPEN_UPLOADS": &c.OpenUploads, "DRED_BEZGELOR": &c.Bezgelor.Enabled}
 	for k, p := range bools {
 		if v := getenv(k); v != "" {
 			b, err := strconv.ParseBool(v)

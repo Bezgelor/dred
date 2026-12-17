@@ -128,11 +128,12 @@ func (s *Server) privileged(r *http.Request, p catalog.Project) bool {
 	return false
 }
 
-// releaseVisible: published and withdrawn releases are public (withdrawn ones
-// stay listed with their reason, spec 3.2); checking and held only for staff
-// and owners.
+// releaseVisible: published releases and withdrawn ones that were published
+// are public (withdrawn ones stay listed with their reason, spec 3.2);
+// checking, held and rejected ones only for staff and owners.
 func releaseVisible(r catalog.Release, privileged bool) bool {
-	return privileged || r.State == catalog.ReleasePublished || r.State == catalog.ReleaseWithdrawn
+	// A release rejected before it was ever published was never public.
+	return privileged || r.State == catalog.ReleasePublished || (r.State == catalog.ReleaseWithdrawn && !r.PublishedAt.IsZero())
 }
 
 type channelLatest struct {
@@ -203,7 +204,7 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 	if len(d.Latest) > 0 {
 		d.Current = &d.Latest[0].Release
 	}
-	if v := viewerFrom(r); v != nil && v.Staff && p.Kind == catalog.KindAddon {
+	if v := viewerFrom(r); v != nil && v.Publisher && s.privileged(r, p) && p.Kind == catalog.KindAddon {
 		d.CanUpload = true
 	}
 	s.render(w, r, http.StatusOK, "project", p.Name, d)

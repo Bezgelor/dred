@@ -1,6 +1,6 @@
 {{define "content"}}<div class="narrow">
 <h1>Sign in</h1>
-<p class="by" style="margin-top:4px">Reading and downloading need no account. Signing in is for staff while uploads are closed.</p>
+<p class="by" style="margin-top:4px">Reading and downloading need no account. Sign in to publish: any account with 2-step verification can once uploads are open, and staff always can.</p>
 {{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
 {{if .Providers}}<div class="providers">{{range .Providers}}<a class="btn big" href="/auth/{{.Name}}/login?return={{$.D.Return}}">Sign in with {{.Label}}</a>{{end}}</div>{{end}}
 {{if .D.Local}}<h2>DRED password</h2>
