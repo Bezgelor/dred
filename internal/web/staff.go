@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -47,7 +48,7 @@ func (f *projectForm) validate(bezgelor bool) (catalog.Project, error) {
 	}
 	switch {
 	case !catalog.ValidProjectID(p.ID):
-		return p, errors.New("Id: lower case letters, digits and dashes, up to 64, no dash at either end. It never changes.")
+		return p, errors.New(idRuleMsg)
 	case !p.Kind.Valid():
 		return p, errors.New("Kind: addon or module.")
 	case p.Kind == catalog.KindModule && !bezgelor:
@@ -89,6 +90,9 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	g := r.PostFormValue
+	if strings.TrimSpace(g("id")) == "" {
+		r.PostForm.Set("id", catalog.Slugify(g("name")))
+	}
 	f := projectForm{ID: g("id"), Kind: g("kind"), Name: g("name"), Summary: g("summary"), Description: g("description"), License: g("license"),
 		Author: g("author"), SourceURL: g("source_url"), IssuesURL: g("issues_url"), DiscordURL: g("discord_url"), Categories: g("categories"), State: g("state")}
 	p, err := f.validate(s.cfg.Bezgelor.Enabled)
@@ -98,6 +102,8 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 		err = s.store.CreateProject(r.Context(), p, []int64{v.User.ID})
 		if errors.Is(err, catalog.ErrConflict) {
 			err = errors.New("A project with this id already exists.")
+		} else if errors.Is(err, catalog.ErrNameTaken) {
+			err = errors.New(nameTakenMsg)
 		} else if err != nil {
 			s.serverError(w, r, err)
 			return
@@ -109,6 +115,62 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 	}
 	f.Error = err.Error()
 	s.render(w, r, http.StatusUnprocessableEntity, "project_new", "New project", f)
+}
+
+const (
+	nameTakenMsg = "Name: another project already uses this name."
+	idRuleMsg    = "Id: lower case letters, digits and dashes, up to 64, no dash at either end. It never changes."
+)
+
+type checkField struct {
+	OK      bool   `json:"ok"`
+	Message string `json:"message,omitempty"`
+}
+
+// checkProject answers the new-project form as it is filled in: is the id (or,
+// when none is given, the id made from the name) free and valid, and is the
+// name free. The form posts again and the server checks again on submit.
+func (s *Server) checkProject(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	name := strings.TrimSpace(q.Get("name"))
+	suggested := catalog.Slugify(name)
+	id := strings.TrimSpace(q.Get("id"))
+	if id == "" {
+		id = suggested
+	}
+	var out struct {
+		ID        checkField `json:"id"`
+		Name      checkField `json:"name"`
+		Suggested string     `json:"suggested_id"`
+	}
+	out.Suggested = suggested
+	idFree, nameFree, err := s.store.ProjectAvailable(r.Context(), id, name)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "check failed")
+		return
+	}
+	switch {
+	case id == "":
+	case !catalog.ValidProjectID(id):
+		out.ID.Message = idRuleMsg
+	case !idFree:
+		out.ID.Message = "That id is taken."
+	default:
+		out.ID.OK = true
+	}
+	switch {
+	case name == "":
+	case utf8.RuneCountInString(name) > 80:
+		out.Name.Message = "Name: 1 to 80 characters."
+	case !nameFree:
+		out.Name.Message = nameTakenMsg
+	default:
+		out.Name.OK = true
+	}
+	// Not writeJSON: this answer is private to staff, so no CORS and no caching.
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	json.NewEncoder(w).Encode(out)
 }
 
 type uploadData struct {

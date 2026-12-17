@@ -343,10 +343,13 @@ func (s *Store) CreateProject(ctx context.Context, p catalog.Project, ownerIDs [
 		return err
 	}
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, `INSERT INTO projects (id, kind, name, author, summary, description, license, source_url, issues_url, discord_url, state, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		p.ID, string(p.Kind), p.Name, p.Author, p.Summary, p.Description, p.License, p.SourceURL, p.IssuesURL, p.DiscordURL, string(p.State), unix(p.CreatedAt), unix(p.UpdatedAt))
+	_, err = tx.ExecContext(ctx, `INSERT INTO projects (id, kind, name, name_key, author, summary, description, license, source_url, issues_url, discord_url, state, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.ID, string(p.Kind), p.Name, catalog.NameKey(p.Name), p.Author, p.Summary, p.Description, p.License, p.SourceURL, p.IssuesURL, p.DiscordURL, string(p.State), unix(p.CreatedAt), unix(p.UpdatedAt))
 	if isConstraint(err) {
+		if strings.Contains(err.Error(), "name_key") {
+			return catalog.ErrNameTaken
+		}
 		return catalog.ErrConflict
 	}
 	if err != nil {
@@ -375,6 +378,24 @@ func scanProject(sc interface{ Scan(...any) error }) (catalog.Project, error) {
 	err := sc.Scan(&p.ID, &kind, &p.Name, &p.Author, &p.Summary, &p.Description, &p.License, &p.SourceURL, &p.IssuesURL, &p.DiscordURL, &state, &c, &u, &p.Downloads)
 	p.Kind, p.State, p.CreatedAt, p.UpdatedAt = catalog.Kind(kind), catalog.ProjectState(state), fromUnix(c), fromUnix(u)
 	return p, err
+}
+
+func (s *Store) ProjectAvailable(ctx context.Context, id, name string) (idFree, nameFree bool, err error) {
+	var n int
+	idFree, nameFree = true, true
+	if id != "" {
+		if err = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM projects WHERE id = ?`, id).Scan(&n); err != nil {
+			return false, false, err
+		}
+		idFree = n == 0
+	}
+	if key := catalog.NameKey(name); key != "" {
+		if err = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM projects WHERE name_key = ?`, key).Scan(&n); err != nil {
+			return false, false, err
+		}
+		nameFree = n == 0
+	}
+	return idFree, nameFree, nil
 }
 
 func (s *Store) Project(ctx context.Context, id string) (catalog.Project, error) {

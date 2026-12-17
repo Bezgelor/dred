@@ -129,6 +129,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /staff/projects/new", s.staff(s.newProjectForm))
 	mux.HandleFunc("POST /staff/projects", s.staff(s.createProject))
+	mux.HandleFunc("GET /staff/projects/check", s.staff(s.checkProject))
 	mux.HandleFunc("GET /p/{id}/upload", s.staff(s.uploadForm))
 	mux.HandleFunc("POST /p/{id}/releases", s.staff(s.uploadRelease))
 	mux.HandleFunc("GET /staff/audit", s.staff(s.auditLog))
@@ -195,7 +196,7 @@ func (s *Server) loadViewer(ctx context.Context, hash string) *viewer {
 func (s *Server) securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'none'; frame-ancestors 'none'; form-action 'self'")
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("X-Frame-Options", "DENY")

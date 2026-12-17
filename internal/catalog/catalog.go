@@ -16,6 +16,8 @@ import (
 var (
 	ErrNotFound = errors.New("not found")
 	ErrConflict = errors.New("already exists")
+	// ErrNameTaken: another project already has this name, ignoring case and spacing.
+	ErrNameTaken = errors.New("name already used")
 )
 
 // Version is a strict MAJOR.MINOR.PATCH version (spec 1.1): no prerelease or
@@ -70,6 +72,39 @@ var projectIDRe = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$`)
 // ValidProjectID reports whether id is a stable, URL-safe project id: lower
 // case letters, digits and dashes, 1 to 64 characters, no dash at either end.
 func ValidProjectID(id string) bool { return projectIDRe.MatchString(id) }
+
+// Slugify makes a project id from a name: lower case ASCII letters and digits,
+// every other run of characters one dash, at most 64 characters, cut at a dash
+// where it can be. It returns "" when the name has no ASCII letter or digit.
+func Slugify(name string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(name) {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			if dash && b.Len() > 0 {
+				b.WriteByte('-')
+			}
+			b.WriteRune(r)
+			dash = false
+		} else {
+			dash = true
+		}
+	}
+	s := b.String()
+	if len(s) > 64 {
+		s = s[:65]
+		if i := strings.LastIndexByte(s, '-'); i > 0 {
+			s = s[:i]
+		} else {
+			s = s[:64]
+		}
+	}
+	return strings.Trim(s, "-")
+}
+
+// NameKey is the form of a project name that must be unique: lower case, with
+// runs of white space as one space and none at the ends.
+func NameKey(name string) string { return strings.ToLower(strings.Join(strings.Fields(name), " ")) }
 
 // Kind is what a project carries.
 type Kind string
@@ -329,7 +364,11 @@ type Store interface {
 	TakeLoginState(ctx context.Context, state string, notBefore time.Time) (LoginState, error)
 
 	// Catalogue.
+	// CreateProject returns ErrConflict for a taken id, ErrNameTaken for a taken name.
 	CreateProject(ctx context.Context, p Project, ownerIDs []int64) error
+	// ProjectAvailable reports whether an id and a name are free, counting every
+	// project whatever its state. An empty id or name counts as free.
+	ProjectAvailable(ctx context.Context, id, name string) (idFree, nameFree bool, err error)
 	Project(ctx context.Context, id string) (Project, error)
 	SearchProjects(ctx context.Context, q SearchQuery) ([]Project, int, error)
 	CreateRelease(ctx context.Context, r Release) (Release, error)

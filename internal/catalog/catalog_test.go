@@ -138,7 +138,7 @@ func TestSlugify(t *testing.T) {
 		{"Café — Déjà Vu!", "caf-d-j-vu"},
 		{"___", ""},
 		{"Trailing-", "trailing"},
-		{strings.Repeat("ab ", 40), strings.TrimSuffix(strings.Repeat("ab-", 22), "-")},
+		{strings.Repeat("ab ", 40), strings.TrimSuffix(strings.Repeat("ab-", 21), "-")},
 	}
 	for _, tt := range tests {
 		got := Slugify(tt.name)

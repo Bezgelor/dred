@@ -1,10 +1,10 @@
 {{define "content"}}<div class="narrow">
 <h1>New project</h1>
 {{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
-<form method="post" action="/staff/projects" class="rivet card" style="margin-top:14px">
+<form method="post" action="/staff/projects" class="rivet card" style="margin-top:14px" id="new-project">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <label for="id">Id <small>stable forever: lower case, digits, dashes</small></label><input id="id" name="id" value="{{.D.ID}}" required pattern="[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?">
-  <label for="name">Name</label><input id="name" name="name" value="{{.D.Name}}" required maxlength="80">
+  <label for="name">Name <small>unique, ignoring case and spacing</small> <span class="chk" id="name-chk" aria-live="polite"></span></label><input id="name" name="name" value="{{.D.Name}}" required maxlength="80" autocomplete="off">
+  <label for="id">Id <small>made from the name; edit it if you like; it never changes once created</small> <span class="chk" id="id-chk" aria-live="polite"></span></label><input id="id" name="id" value="{{.D.ID}}" pattern="[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?" maxlength="64" autocomplete="off" placeholder="made from the name">
   {{if .Bezgelor}}<label for="kind">Kind</label><select id="kind" name="kind"><option value="addon"{{if eq .D.Kind "addon"}} selected{{end}}>addon</option><option value="module"{{if eq .D.Kind "module"}} selected{{end}}>server module</option></select>
   {{else}}<input type="hidden" name="kind" value="addon">{{end}}
   <label for="author">Author <small>optional: the team or person credited; empty shows the owner accounts</small></label><input id="author" name="author" value="{{.D.Author}}" maxlength="80">
@@ -18,4 +18,5 @@
   <label for="state">State</label><select id="state" name="state">{{range $s := (list "listed" "draft" "hidden" "archived")}}<option value="{{$s}}"{{if eq $.D.State $s}} selected{{end}}>{{$s}}</option>{{end}}</select>
   <p style="margin-top:14px"><button class="btn" type="submit">Create</button></p>
 </form>
+<script src="/static/newproject.js" defer></script>
 </div>{{end}}
