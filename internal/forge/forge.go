@@ -6,6 +6,7 @@ package forge
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -90,13 +91,17 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 
 // EnsureOrg makes the projects' organisation if it is not there yet.
 func (c *Client) EnsureOrg(ctx context.Context) error {
-	err := c.do(ctx, http.MethodGet, "/orgs/"+url.PathEscape(c.Org), nil, nil)
+	return c.ensureOrg(ctx, c.Org, "public", "Source of the projects on DRED")
+}
+
+func (c *Client) ensureOrg(ctx context.Context, org, visibility, description string) error {
+	err := c.do(ctx, http.MethodGet, "/orgs/"+url.PathEscape(org), nil, nil)
 	if !errors.Is(err, ErrNotFound) {
 		return err
 	}
 	err = c.do(ctx, http.MethodPost, "/orgs", map[string]any{
-		"username": c.Org, "visibility": "public", "repo_admin_change_team_access": false,
-		"description": "Source of the projects on DRED",
+		"username": org, "visibility": visibility, "repo_admin_change_team_access": false,
+		"description": description,
 	}, nil)
 	if errors.Is(err, ErrExists) {
 		return nil
@@ -196,4 +201,176 @@ func (c *Client) Version(ctx context.Context) (string, error) {
 	}
 	err := c.do(ctx, http.MethodGet, "/version", nil, &v)
 	return v.Version, err
+}
+
+// --- Builds (spec 7) ----------------------------------------------------------
+
+// BuilderRepo is the repository in the build organisation that holds DRED's
+// build workflow. Only the forge's administrators can change it, so what a
+// build runs is DRED's, never an author's.
+const BuilderRepo = "builder"
+
+// BuildWorkflow is the workflow file's name in BuilderRepo.
+const BuildWorkflow = "build.yml"
+
+// EnsureBuilder makes the private build organisation, its builder repository
+// and the workflow file, and brings the file up to date with workflow.
+func (c *Client) EnsureBuilder(ctx context.Context, org, workflow string) error {
+	if err := c.ensureOrg(ctx, org, "private", "DRED's builds"); err != nil {
+		return err
+	}
+	base := "/repos/" + url.PathEscape(org) + "/" + BuilderRepo
+	err := c.do(ctx, http.MethodGet, base, nil, nil)
+	if errors.Is(err, ErrNotFound) {
+		err = c.do(ctx, http.MethodPost, "/orgs/"+url.PathEscape(org)+"/repos", map[string]any{
+			"name": BuilderRepo, "description": "DRED's build workflow", "private": true, "auto_init": true, "default_branch": "main",
+		}, nil)
+	}
+	if err != nil {
+		return err
+	}
+	path := base + "/contents/.forgejo/workflows/" + BuildWorkflow
+	var cur struct {
+		SHA     string `json:"sha"`
+		Content string `json:"content"`
+	}
+	content := base64.StdEncoding.EncodeToString([]byte(workflow))
+	switch err := c.do(ctx, http.MethodGet, path, nil, &cur); {
+	case errors.Is(err, ErrNotFound):
+		return c.do(ctx, http.MethodPost, path, map[string]any{"content": content, "message": "DRED's build workflow"}, nil)
+	case err != nil:
+		return err
+	}
+	if old, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(cur.Content, "\n", "")); err == nil && string(old) == workflow {
+		return nil
+	}
+	return c.do(ctx, http.MethodPut, path, map[string]any{"content": content, "sha": cur.SHA, "message": "Update DRED's build workflow"}, nil)
+}
+
+// EnsureHook points the projects' organisation's push webhook at hookURL,
+// signed with secret, making or updating it.
+func (c *Client) EnsureHook(ctx context.Context, hookURL, secret string) error {
+	base := "/orgs/" + url.PathEscape(c.Org) + "/hooks"
+	var hooks []struct {
+		ID     int64 `json:"id"`
+		Config struct {
+			URL string `json:"url"`
+		} `json:"config"`
+	}
+	if err := c.do(ctx, http.MethodGet, base, nil, &hooks); err != nil {
+		return err
+	}
+	body := map[string]any{"type": "forgejo", "active": true, "events": []string{"push"},
+		"config": map[string]string{"url": hookURL, "content_type": "json", "secret": secret}}
+	for _, h := range hooks {
+		if h.Config.URL == hookURL {
+			return c.do(ctx, http.MethodPatch, base+"/"+strconv.FormatInt(h.ID, 10), body, nil)
+		}
+	}
+	return c.do(ctx, http.MethodPost, base, body, nil)
+}
+
+// Tag is a tag of a project's repository, as the build needs it.
+type Tag struct {
+	Name      string
+	CommitSHA string
+	Signed    bool   // an annotated tag whose signature the forge verified
+	Reason    string // why it is not, in the forge's words
+	Annotated bool
+}
+
+// Tag reads a tag of a project's repository and whether its signature verifies.
+func (c *Client) Tag(ctx context.Context, repo, name string) (Tag, error) {
+	base := "/repos/" + url.PathEscape(c.Org) + "/" + url.PathEscape(repo)
+	var t struct {
+		Name   string `json:"name"`
+		ID     string `json:"id"`
+		Commit struct {
+			SHA string `json:"sha"`
+		} `json:"commit"`
+	}
+	if err := c.do(ctx, http.MethodGet, base+"/tags/"+url.PathEscape(name), nil, &t); err != nil {
+		return Tag{}, err
+	}
+	out := Tag{Name: t.Name, CommitSHA: t.Commit.SHA}
+	if t.ID == "" || t.ID == t.Commit.SHA {
+		out.Reason = "a lightweight tag"
+		return out, nil
+	}
+	var a struct {
+		Verification struct {
+			Verified bool   `json:"verified"`
+			Reason   string `json:"reason"`
+		} `json:"verification"`
+	}
+	if err := c.do(ctx, http.MethodGet, base+"/git/tags/"+url.PathEscape(t.ID), nil, &a); err != nil {
+		return Tag{}, err
+	}
+	out.Annotated, out.Signed, out.Reason = true, a.Verification.Verified, a.Verification.Reason
+	return out, nil
+}
+
+// OnBranch reports whether commit is on branch: comparing branch with it
+// finds no commit that branch lacks.
+func (c *Client) OnBranch(ctx context.Context, repo, branch, commit string) (bool, error) {
+	var cmp struct {
+		TotalCommits int `json:"total_commits"`
+	}
+	err := c.do(ctx, http.MethodGet, "/repos/"+url.PathEscape(c.Org)+"/"+url.PathEscape(repo)+"/compare/"+url.PathEscape(branch)+"..."+url.PathEscape(commit), nil, &cmp)
+	return err == nil && cmp.TotalCommits == 0, err
+}
+
+// Archive streams the .tar.gz of a commit of a project's repository. The caller closes it.
+func (c *Client) Archive(ctx context.Context, repo, commit string) (io.ReadCloser, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.URL+"/api/v1/repos/"+url.PathEscape(c.Org)+"/"+url.PathEscape(repo)+"/archive/"+url.PathEscape(commit)+".tar.gz", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "DRED")
+	req.Header.Set("Authorization", "token "+c.Token)
+	resp, err := c.client().Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("forge: archive: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		if resp.StatusCode == http.StatusNotFound {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("forge: archive: %s", resp.Status)
+	}
+	return resp.Body, nil
+}
+
+// Dispatch starts DRED's build workflow in org's builder repository with
+// inputs, and returns the forge's run id.
+func (c *Client) Dispatch(ctx context.Context, org string, inputs map[string]string) (int64, error) {
+	var run struct {
+		ID int64 `json:"id"`
+	}
+	err := c.do(ctx, http.MethodPost, "/repos/"+url.PathEscape(org)+"/"+BuilderRepo+"/actions/workflows/"+BuildWorkflow+"/dispatches",
+		map[string]any{"ref": "main", "inputs": inputs, "return_run_info": true}, &run)
+	return run.ID, err
+}
+
+// File reads a small file of a project's repository at a commit. ErrNotFound: no such file.
+func (c *Client) File(ctx context.Context, repo, path, commit string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.URL+"/api/v1/repos/"+url.PathEscape(c.Org)+"/"+url.PathEscape(repo)+"/raw/"+path+"?ref="+url.QueryEscape(commit), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "DRED")
+	req.Header.Set("Authorization", "token "+c.Token)
+	resp, err := c.client().Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("forge: file: %w", err)
+	}
+	defer resp.Body.Close()
+	switch {
+	case resp.StatusCode == http.StatusNotFound:
+		return nil, ErrNotFound
+	case resp.StatusCode != http.StatusOK:
+		return nil, fmt.Errorf("forge: file: %s", resp.Status)
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 }

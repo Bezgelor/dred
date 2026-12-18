@@ -50,6 +50,8 @@ type Server struct {
 	cfg         config.Config
 	store       catalog.Store
 	blobs       *blob.Store
+	buildsMu    sync.Mutex // guards buildsReady
+	buildsReady bool       // the forge has DRED's build workflow and webhook
 	providers   []auth.Provider
 	byName      map[string]auth.Provider
 	pages       map[string]*template.Template
@@ -217,6 +219,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /p/{id}/state", s.staff(s.setProjectState))
 	mux.HandleFunc("POST /account/terms", s.publisher(s.acceptTerms))
 	mux.HandleFunc("POST /hooks/github/{id}", s.limited(s.githubHook))
+	mux.HandleFunc("POST /hooks/forge", s.limited(s.forgeHook))
+	mux.HandleFunc("GET /forge/builds/{id}/source", s.limited(s.buildSource))
+	mux.HandleFunc("POST /forge/builds/{id}/result", s.limited(s.buildResult))
 	mux.HandleFunc("GET /staff/audit", s.staff(s.auditLog))
 
 	mux.HandleFunc("GET /api/v1/key", s.limited(s.apiKey))

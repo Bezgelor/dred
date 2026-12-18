@@ -628,6 +628,7 @@ func (s *Server) makeForgeRepo(ctx context.Context, p *catalog.Project) error {
 		return errors.New("The forge is not answering, so the repository could not be made. Try again shortly, or create the project without it.")
 	}
 	p.ForgeRepo = repo.FullName
+	s.ensureBuilds(ctx)
 	return nil
 }
 

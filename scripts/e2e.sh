@@ -49,6 +49,10 @@ DISABLE_REGISTRATION = true
 [oauth2_client]
 ENABLE_AUTO_REGISTRATION = false
 ACCOUNT_LINKING = disabled
+[webhook]
+ALLOWED_HOST_LIST = loopback
+[actions]
+ENABLED = true
 [openid]
 ENABLE_OPENID_SIGNIN = false
 ENABLE_OPENID_SIGNUP = false
@@ -68,11 +72,13 @@ case "$FORGE_TOKEN" in *[!0-9a-f]* | "") fail "forgejo token: not a token";; esa
 # then). A fresh forge numbers its first authentication source 1.
 FORGE_SECRET=e2e-forge-client-secret-0123456789abcdef
 FORGE_SOURCE=1
+FORGE_HOOK_SECRET=e2e-forge-hook-secret-0123456789abcdef
 
 cat > "$WORK/dred.json" <<EOF
 {"listen": "127.0.0.1:18080", "base_url": "$DRED", "data_dir": "$WORK/data", "local_passwords": true,
  "admins": ["stub:1001"], "bezgelor": {"enabled": true}, "signer_socket": "$WORK/signer.sock",
- "forge": {"url": "$FORGE", "token": "$FORGE_TOKEN", "client_secret": "$FORGE_SECRET", "source_id": $FORGE_SOURCE},
+ "forge": {"url": "$FORGE", "token": "$FORGE_TOKEN", "client_secret": "$FORGE_SECRET", "source_id": $FORGE_SOURCE,
+   "hook_secret": "$FORGE_HOOK_SECRET", "unsigned_tags": true},
  "providers": [{"name": "stub", "label": "Bezgelor", "type": "oidc", "issuer": "$STUB", "client_id": "dred", "client_secret": "dev-secret"}]}
 EOF
 
@@ -85,8 +91,8 @@ PIDS="$PIDS $!"
 for i in $(seq 50); do [ -S "$WORK/signer.sock" ] && break; sleep 0.1; done
 [ -S "$WORK/signer.sock" ] || fail "the signing service did not start: $(cat "$WORK/signer.log")"
 ok "signer: key made once, service listening on its socket"
-"$BIN/dred" migrate -config "$WORK/dred.json" >"$WORK/migrate.log" 2>&1; grep -q "schema at version 13" "$WORK/migrate.log" || fail "migrate: $(cat "$WORK/migrate.log")"
-ok "migrate: schema at version 13"
+"$BIN/dred" migrate -config "$WORK/dred.json" >"$WORK/migrate.log" 2>&1; grep -q "schema at version 14" "$WORK/migrate.log" || fail "migrate: $(cat "$WORK/migrate.log")"
+ok "migrate: schema at version 14"
 "$BIN/dred" seed-fieldkit -config "$WORK/dred.json" | grep -q "listed bezgelor-field-kit" || fail "seed"
 "$BIN/dred" seed-fieldkit -config "$WORK/dred.json" | grep -q "nothing to do" || fail "seed is not idempotent"
 ok "seed-fieldkit: listed, and a second run changes nothing"
@@ -176,6 +182,53 @@ fc "$FORGE/" | grep -q 'kaihanga' || fail "not signed in to the forge: $(tail -5
 ok "forge: signed in with DRED as kaihanga (handle chosen once, 2-step from DRED)"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: token $FORGE_TOKEN" "$FORGE/api/v1/repos/projects/e2e-forged/collaborators/kaihanga")" = 204 ] || fail "the owner is not a collaborator"
 ok "forge: the project's owner is a collaborator with write access"
+
+# A tag pushed by the owner builds the release: the forge's webhook reaches DRED,
+# DRED starts its own workflow, and the job (played here: the test run has no
+# runner yet) fetches the source with its one-time token and sends the zip back.
+# The tag is not signed: this run sets unsigned_tags, the unit tests cover the check.
+api() { curl -fs -H "Authorization: token $FORGE_TOKEN" "$FORGE/api/v1$1"; }
+api /repos/dred-ci/builder/contents/.forgejo/workflows/build.yml | grep -q '"name":"build.yml"' || fail "DRED did not put its build workflow on the forge"
+api /orgs/projects/hooks | grep -q "\"url\":\"$DRED/hooks/forge\"" || fail "DRED did not set the forge's webhook"
+ok "forge: DRED's build workflow and tag webhook are in place"
+PUSH_TOKEN=$(fj admin user generate-access-token --username kaihanga --token-name e2e-push --scopes write:repository --raw 2>/dev/null | tail -n 1)
+case "$PUSH_TOKEN" in *[!0-9a-f]* | "") fail "push token";; esac
+SRC=$WORK/forged
+git clone -q "http://kaihanga:$PUSH_TOKEN@localhost:13000/projects/e2e-forged.git" "$SRC" 2>"$WORK/clone.log" || fail "clone as the owner: $(cat "$WORK/clone.log")"
+printf '<Addon Name="E2EForged" Version="1.0.0" APIVersion="16" Author="Kaihanga"/>\n' >"$SRC/toc.xml"
+printf -- '-- built on the forge\n' >"$SRC/E2EForged.lua"
+g() { git -C "$SRC" -c user.name=kaihanga -c user.email=kaihanga@example.invalid "$@"; }
+g add toc.xml E2EForged.lua && g commit -q -m "First release" && g tag -a v1.0.0 -m "1.0.0" || fail "commit and tag"
+g push -q origin main v1.0.0 2>"$WORK/push.log" || fail "push: $(cat "$WORK/push.log")"
+RUN=""
+for i in $(seq 50); do RUN=$(api "/repos/dred-ci/builder/actions/runs" | python3 -c 'import json,sys; r=json.load(sys.stdin)["workflow_runs"]; print(r[0]["event_payload"] if r else "")'); [ -n "$RUN" ] && break; sleep 0.2; done
+[ -n "$RUN" ] || fail "no build started on the forge: $(grep -i build "$WORK/dred.log" | tail -3)"
+BUILD=$(echo "$RUN" | python3 -c 'import json,sys; print(json.load(sys.stdin)["inputs"]["build"])')
+JOBTOKEN=$(echo "$RUN" | python3 -c 'import json,sys; print(json.load(sys.stdin)["inputs"]["token"])')
+FOLDER=$(echo "$RUN" | python3 -c 'import json,sys; print(json.load(sys.stdin)["inputs"]["folder"])')
+[ "$FOLDER" = E2EForged ] || fail "the build's folder is $FOLDER"
+ok "forge: tag v1.0.0 pushed by the owner started DRED's build $BUILD on the forge"
+JOB=$WORK/job
+mkdir -p "$JOB/src"
+curl -fs -H "Authorization: Bearer $JOBTOKEN" -o "$JOB/src.tar.gz" "$DRED/forge/builds/$BUILD/source" || fail "the job could not fetch the source"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer wrong" "$DRED/forge/builds/$BUILD/source")" = 401 ] || fail "the source without the build's token"
+tar -xzf "$JOB/src.tar.gz" -C "$JOB/src" --strip-components=1 || fail "the source archive"
+[ -f "$JOB/src/toc.xml" ] || fail "the source has no toc.xml"
+python3 - "$JOB/src" "$FOLDER" "$JOB/release.zip" <<'PY' || fail "zip the build"
+import os, sys, zipfile
+src, folder, out = sys.argv[1:]
+with zipfile.ZipFile(out, "w") as z:
+    for root, dirs, files in os.walk(src):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for f in files:
+            if not f.startswith("."):
+                p = os.path.join(root, f)
+                z.write(p, os.path.join(folder, os.path.relpath(p, src)))
+PY
+curl -s -H "Authorization: Bearer $JOBTOKEN" -F "file=@$JOB/release.zip" -F "log=built by the e2e run" "$DRED/forge/builds/$BUILD/result" | grep -q '"state":"succeeded"' || fail "the build's result was not taken: $(tail -3 "$WORK/dred.log")"
+c "$DRED/api/v1/projects/e2e-forged/releases/1.0.0" | grep -q '"signature": "' || fail "the built release is not published and signed"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $JOBTOKEN" "$DRED/forge/builds/$BUILD/source")" = 410 ] || fail "the job's token works after the build"
+ok "forge: the build's result became release 1.0.0 of e2e-forged, signed; its token is spent"
 
 # Upload: the fixture zip names bezgelor-field-kit in dred.json, so it is refused for e2e-addon...
 ZIP=$WORK/fk.zip

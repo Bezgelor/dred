@@ -40,6 +40,7 @@ func Run(t *testing.T, open func(t *testing.T) catalog.Store) {
 		{"BansAndOwners", testBansAndOwners},
 		{"ForgeRepos", testForgeRepos},
 		{"Handles", testHandles},
+		{"Builds", testBuilds},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, open(t)) })
@@ -851,5 +852,46 @@ func testHandles(t *testing.T, s catalog.Store) {
 	ps, _, _ := s.SearchProjects(ctx, catalog.SearchQuery{Text: "field kit", Limit: 1})
 	if len(ps) != 1 || len(ps[0].Owners) != 1 || ps[0].Owners[0].Handle != "kaihanga" {
 		t.Errorf("owners carry their handle: %+v", ps)
+	}
+}
+
+func testBuilds(t *testing.T, s catalog.Store) {
+	owner := seedCatalogue(t, s)
+	now := time.Unix(1_800_000_000, 0).UTC()
+	b, err := s.CreateBuild(ctx, catalog.Build{ProjectID: "gemini-lib", Tag: "v1.2.0", CommitSHA: "abc", Version: "1.2.0", ActorID: owner.ID, State: catalog.BuildQueued, CreatedAt: now}, "hash-1")
+	if err != nil || b.ID == 0 {
+		t.Fatalf("create: %+v %v", b, err)
+	}
+	if _, err := s.CreateBuild(ctx, catalog.Build{ProjectID: "gemini-lib", Tag: "v1.2.0", CommitSHA: "def", Version: "1.2.0", ActorID: owner.ID, State: catalog.BuildQueued, CreatedAt: now}, "hash-2"); !errors.Is(err, catalog.ErrConflict) {
+		t.Errorf("a second build of a tag: %v", err)
+	}
+	if got, err := s.BuildByToken(ctx, "hash-1"); err != nil || got.ID != b.ID || got.State != catalog.BuildQueued || !got.CreatedAt.Equal(now) {
+		t.Errorf("by token: %+v %v", got, err)
+	}
+	for _, h := range []string{"", "hash-2"} {
+		if _, err := s.BuildByToken(ctx, h); !errors.Is(err, catalog.ErrNotFound) {
+			t.Errorf("by token %q: %v", h, err)
+		}
+	}
+	b.State, b.RunID, b.SourceSHA256 = catalog.BuildRunning, 7, "src"
+	if err := s.UpdateBuild(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	b.State, b.LogSHA256, b.ReleaseID, b.FinishedAt, b.Message = catalog.BuildSucceeded, "log", 3, now.Add(time.Minute), "published"
+	if err := s.UpdateBuild(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Build(ctx, b.ID); got != b {
+		t.Errorf("after updates: %+v, want %+v", got, b)
+	}
+	b.State = catalog.BuildFailed
+	if err := s.UpdateBuild(ctx, b); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("a finished build changed: %v", err)
+	}
+	if _, err := s.Build(ctx, 9999); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("no such build: %v", err)
+	}
+	if bs, err := s.Builds(ctx, "gemini-lib", 10); err != nil || len(bs) != 1 || bs[0].ID != b.ID {
+		t.Errorf("list: %+v %v", bs, err)
 	}
 }

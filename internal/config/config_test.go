@@ -150,7 +150,8 @@ func TestForge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Forge.URL != "https://git.dred.example.org" || c.Forge.Org != "projects" || c.Forge.Token != "t0ken" || c.Forge.SourceName != "DRED" {
+	if c.Forge.URL != "https://git.dred.example.org" || c.Forge.Org != "projects" || c.Forge.Token != "t0ken" || c.Forge.SourceName != "DRED" ||
+		c.Forge.BuildOrg != "dred-ci" || c.Forge.BuildLabel != "dred-build" || c.Forge.HookSecret != "" {
 		t.Fatalf("%+v", c.Forge)
 	}
 	c, err = Load("", env(map[string]string{"DRED_FORGE_URL": "https://git.example.org", "DRED_FORGE_TOKEN": "t", "DRED_FORGE_CLIENT_SECRET": strings.Repeat("s", 40), "DRED_FORGE_SOURCE_ID": "3"}))
@@ -166,6 +167,7 @@ func TestForge(t *testing.T) {
 		"secret alone": {"DRED_FORGE_URL": "https://git.example.org", "DRED_FORGE_TOKEN": "t", "DRED_FORGE_CLIENT_SECRET": strings.Repeat("s", 40)},
 		"short secret": {"DRED_FORGE_URL": "https://git.example.org", "DRED_FORGE_TOKEN": "t", "DRED_FORGE_CLIENT_SECRET": "short", "DRED_FORGE_SOURCE_ID": "1"},
 		"bad source":   {"DRED_FORGE_URL": "https://git.example.org", "DRED_FORGE_TOKEN": "t", "DRED_FORGE_SOURCE_ID": "x"},
+		"short hook":   {"DRED_FORGE_URL": "https://git.example.org", "DRED_FORGE_TOKEN": "t", "DRED_FORGE_HOOK_SECRET": "short"},
 	} {
 		if _, err := Load("", env(e)); err == nil {
 			t.Errorf("%s: accepted", name)

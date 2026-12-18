@@ -1169,3 +1169,60 @@ func (s *Store) AuditLog(ctx context.Context, limit, offset int) ([]catalog.Audi
 	}
 	return out, rows.Err()
 }
+
+// --- Builds -----------------------------------------------------------------
+
+const buildCols = `id, project_id, tag, commit_sha, version, actor_id, state, message, run_id, source_sha256, log_sha256, release_id, created_at, finished_at`
+
+func scanBuild(row interface{ Scan(...any) error }) (catalog.Build, error) {
+	var b catalog.Build
+	var state string
+	var c, f int64
+	err := row.Scan(&b.ID, &b.ProjectID, &b.Tag, &b.CommitSHA, &b.Version, &b.ActorID, &state, &b.Message, &b.RunID, &b.SourceSHA256, &b.LogSHA256, &b.ReleaseID, &c, &f)
+	b.State, b.CreatedAt, b.FinishedAt = catalog.BuildState(state), fromUnix(c), fromUnix(f)
+	return b, notFound(err)
+}
+
+func (s *Store) CreateBuild(ctx context.Context, b catalog.Build, tokenHash string) (catalog.Build, error) {
+	err := s.db.QueryRowContext(ctx, `INSERT INTO builds (project_id, tag, commit_sha, version, actor_id, token_hash, state, message, run_id, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+		b.ProjectID, b.Tag, b.CommitSHA, b.Version, b.ActorID, tokenHash, string(b.State), b.Message, b.RunID, unix(b.CreatedAt)).Scan(&b.ID)
+	if s.d.IsUnique(err) {
+		return catalog.Build{}, catalog.ErrConflict
+	}
+	return b, err
+}
+
+func (s *Store) Build(ctx context.Context, id int64) (catalog.Build, error) {
+	return scanBuild(s.db.QueryRowContext(ctx, `SELECT `+buildCols+` FROM builds WHERE id = ?`, id))
+}
+
+func (s *Store) BuildByToken(ctx context.Context, tokenHash string) (catalog.Build, error) {
+	if tokenHash == "" {
+		return catalog.Build{}, catalog.ErrNotFound
+	}
+	return scanBuild(s.db.QueryRowContext(ctx, `SELECT `+buildCols+` FROM builds WHERE token_hash = ?`, tokenHash))
+}
+
+func (s *Store) UpdateBuild(ctx context.Context, b catalog.Build) error {
+	return oneRow(s.db.ExecContext(ctx, `UPDATE builds SET state = ?, message = ?, run_id = ?, source_sha256 = ?, log_sha256 = ?, release_id = ?, finished_at = ?
+		WHERE id = ? AND state NOT IN ('succeeded', 'failed')`,
+		string(b.State), b.Message, b.RunID, b.SourceSHA256, b.LogSHA256, b.ReleaseID, unix(b.FinishedAt), b.ID))
+}
+
+func (s *Store) Builds(ctx context.Context, projectID string, limit int) ([]catalog.Build, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+buildCols+` FROM builds WHERE project_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`, projectID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.Build
+	for rows.Next() {
+		b, err := scanBuild(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}

@@ -55,6 +55,14 @@ type Forge struct {
 	ClientSecret string `json:"client_secret,omitempty"` // DRED_FORGE_CLIENT_SECRET
 	SourceName   string `json:"source_name,omitempty"`   // default "DRED"
 	SourceID     int64  `json:"source_id,omitempty"`     // DRED_FORGE_SOURCE_ID
+	// Builds (spec 7): a signed tag pushed to a project's repository is built
+	// by DRED's own workflow in the private organisation BuildOrg, on runners
+	// with the label BuildLabel. The forge signs its tag webhooks with HookSecret.
+	HookSecret string `json:"hook_secret,omitempty"` // DRED_FORGE_HOOK_SECRET; empty: no builds
+	BuildOrg   string `json:"build_org,omitempty"`   // default "dred-ci"
+	BuildLabel string `json:"build_label,omitempty"` // default "dred-build"
+	// UnsignedTags builds tags without a verified signature: for tests only.
+	UnsignedTags bool `json:"unsigned_tags,omitempty"`
 }
 
 // ForgeClientID is the client id the forge signs in to DRED with.
@@ -158,6 +166,7 @@ func (c *Config) applyEnv(getenv func(string) string) error {
 		"DRED_FORGE_ORG":           &c.Forge.Org,
 		"DRED_FORGE_CLIENT_SECRET": &c.Forge.ClientSecret,
 		"DRED_FORGE_SOURCE_NAME":   &c.Forge.SourceName,
+		"DRED_FORGE_HOOK_SECRET":   &c.Forge.HookSecret,
 		"DRED_SMTP":                &c.Mail.SMTP,
 		"DRED_MAIL_FROM":           &c.Mail.From,
 		"DRED_SMTP_USER":           &c.Mail.Username,
@@ -338,6 +347,21 @@ func (c *Config) validate() error {
 		}
 		if c.Forge.ClientSecret != "" && len(c.Forge.ClientSecret) < 32 {
 			return errors.New("forge.client_secret: at least 32 characters")
+		}
+		if c.Forge.HookSecret != "" && len(c.Forge.HookSecret) < 32 {
+			return errors.New("forge.hook_secret: at least 32 characters")
+		}
+		if c.Forge.BuildOrg == "" {
+			c.Forge.BuildOrg = "dred-ci"
+		}
+		if !nameRe.MatchString(c.Forge.BuildOrg) || c.Forge.BuildOrg == c.Forge.Org {
+			return fmt.Errorf("forge.build_org %q: lower case letters, digits and dashes, and not forge.org", c.Forge.BuildOrg)
+		}
+		if c.Forge.BuildLabel == "" {
+			c.Forge.BuildLabel = "dred-build"
+		}
+		if !nameRe.MatchString(c.Forge.BuildLabel) {
+			return fmt.Errorf("forge.build_label %q: lower case letters, digits and dashes", c.Forge.BuildLabel)
 		}
 	}
 	if len(c.ScanCommand) > 0 && strings.TrimSpace(c.ScanCommand[0]) == "" {

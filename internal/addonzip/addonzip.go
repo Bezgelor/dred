@@ -67,6 +67,29 @@ type tocRoot struct {
 
 var folderRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 
+// TocName is the folder an addon's toc.xml names, which its zip must hold it
+// in: how a build from source (spec 7) knows what to call the folder.
+func TocName(toc []byte) (string, error) {
+	if len(toc) > maxManifestSize {
+		return "", errors.New("toc.xml is too large")
+	}
+	var root tocRoot
+	if err := xml.Unmarshal(toc, &root); err != nil {
+		return "", fmt.Errorf("toc.xml: %w", err)
+	}
+	name := root.Name
+	if root.XMLName.Local != "Addon" {
+		if len(root.Addons) == 0 {
+			return "", errors.New("toc.xml declares no <Addon>")
+		}
+		name = root.Addons[0].Name
+	}
+	if !folderRe.MatchString(name) {
+		return "", fmt.Errorf("toc.xml Name %q: letters, digits, dot, dash and underscore only", name)
+	}
+	return name, nil
+}
+
 func safeName(name string) bool {
 	if name == "" || strings.HasPrefix(name, "/") || strings.ContainsAny(name, "\\:\x00") {
 		return false

@@ -397,6 +397,37 @@ type Report struct {
 // Open reports whether the report still waits for a moderator.
 func (r Report) Open() bool { return r.ResolvedAt.IsZero() }
 
+// BuildState is where a build on the forge's runners stands (spec 7).
+type BuildState string
+
+const (
+	BuildQueued    BuildState = "queued"    // dispatched, waiting for a runner
+	BuildRunning   BuildState = "running"   // the job has fetched the source
+	BuildSucceeded BuildState = "succeeded" // the result became a release (published or held)
+	BuildFailed    BuildState = "failed"    // see Message
+)
+
+// Done reports whether the build has finished, either way.
+func (s BuildState) Done() bool { return s == BuildSucceeded || s == BuildFailed }
+
+// Build is one build of a project's signed tag on the forge.
+type Build struct {
+	ID           int64
+	ProjectID    string
+	Tag          string
+	CommitSHA    string
+	Version      string
+	ActorID      int64 // the owner who pushed the tag; the release is published as them
+	State        BuildState
+	Message      string
+	RunID        int64  // the forge's Actions run
+	SourceSHA256 string // of the source archive the job was given
+	LogSHA256    string // the job's log, in the blob store
+	ReleaseID    int64
+	CreatedAt    time.Time
+	FinishedAt   time.Time
+}
+
 // AuditEntry is one line of DRED's own audit log. ActorID 0 is the system.
 type AuditEntry struct {
 	ID      int64
@@ -547,6 +578,17 @@ type Store interface {
 	RevokeProjectToken(ctx context.Context, projectID string, id int64, at time.Time) error
 	// ProjectTokenByHash finds an active token and stamps its last use. ErrNotFound: unknown or revoked.
 	ProjectTokenByHash(ctx context.Context, hash string, at time.Time) (ProjectToken, error)
+
+	// Builds (spec 7). CreateBuild: ErrConflict when the project has a build of that tag.
+	CreateBuild(ctx context.Context, b Build, tokenHash string) (Build, error)
+	Build(ctx context.Context, id int64) (Build, error)
+	// BuildByToken finds a build by its job token's hash. ErrNotFound: none.
+	BuildByToken(ctx context.Context, tokenHash string) (Build, error)
+	// UpdateBuild saves a build's progress; only a build that is not done
+	// changes. ErrNotFound: no such build, or it is done.
+	UpdateBuild(ctx context.Context, b Build) error
+	// Builds lists a project's builds, newest first.
+	Builds(ctx context.Context, projectID string, limit int) ([]Build, error)
 
 	// Audit log.
 	Audit(ctx context.Context, e AuditEntry) error

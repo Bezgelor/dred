@@ -2852,3 +2852,261 @@ func TestForgeSignIn(t *testing.T) {
 		t.Errorf("after the ban: %d", resp.StatusCode)
 	}
 }
+
+// buildForge is a fakeForge that also answers what builds need: the builder
+// repository, the webhook, tags, compare, files, archives and dispatch.
+type buildForge struct {
+	*fakeForge
+	workflow string
+	hookURL  string
+	signed   bool
+	onMain   bool
+	inputs   []map[string]string
+}
+
+func (f *buildForge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/api/v1")
+	f.mu.Lock()
+	if r.Header.Get("Authorization") != "token forge-admin" {
+		f.mu.Unlock()
+		http.Error(w, "no", http.StatusUnauthorized)
+		return
+	}
+	var raw map[string]any
+	reply := func(status int, body string) {
+		f.mu.Unlock()
+		w.WriteHeader(status)
+		io.WriteString(w, body)
+	}
+	switch {
+	case path == "/orgs/dred-ci" || path == "/repos/dred-ci/builder":
+		reply(http.StatusOK, `{}`)
+	case strings.HasPrefix(path, "/repos/dred-ci/builder/contents/"):
+		if r.Method == "GET" {
+			if f.workflow == "" {
+				reply(http.StatusNotFound, `{}`)
+				return
+			}
+			reply(http.StatusOK, `{"sha":"s1","content":"`+base64.StdEncoding.EncodeToString([]byte(f.workflow))+`"}`)
+			return
+		}
+		json.NewDecoder(r.Body).Decode(&raw)
+		data, _ := base64.StdEncoding.DecodeString(raw["content"].(string))
+		f.workflow = string(data)
+		reply(http.StatusCreated, `{}`)
+	case path == "/orgs/projects/hooks":
+		if r.Method == "GET" {
+			reply(http.StatusOK, `[]`)
+			return
+		}
+		json.NewDecoder(r.Body).Decode(&raw)
+		f.hookURL = raw["config"].(map[string]any)["url"].(string)
+		reply(http.StatusCreated, `{}`)
+	case strings.HasPrefix(path, "/repos/projects/kit/tags/"):
+		tag := strings.TrimPrefix(path, "/repos/projects/kit/tags/")
+		reply(http.StatusOK, `{"name":"`+tag+`","id":"tagobj-`+tag+`","commit":{"sha":"commit-`+tag+`"}}`)
+	case strings.HasPrefix(path, "/repos/projects/kit/git/tags/"):
+		reply(http.StatusOK, fmt.Sprintf(`{"verification":{"verified":%v,"reason":"gpg.error.not_signed_commit"}}`, f.signed))
+	case strings.HasPrefix(path, "/repos/projects/kit/compare/"):
+		n := 1
+		if f.onMain {
+			n = 0
+		}
+		reply(http.StatusOK, fmt.Sprintf(`{"total_commits":%d}`, n))
+	case path == "/repos/projects/kit/raw/toc.xml":
+		reply(http.StatusOK, `<Addon Name="Kit" Version="1.0.0" APIVersion="16"/>`)
+	case strings.HasPrefix(path, "/repos/projects/kit/archive/"):
+		reply(http.StatusOK, "source of "+strings.TrimPrefix(path, "/repos/projects/kit/archive/"))
+	case path == "/repos/dred-ci/builder/actions/workflows/build.yml/dispatches":
+		var in struct {
+			Inputs map[string]string `json:"inputs"`
+		}
+		json.NewDecoder(r.Body).Decode(&in)
+		f.inputs = append(f.inputs, in.Inputs)
+		reply(http.StatusCreated, fmt.Sprintf(`{"id":%d}`, 40+len(f.inputs)))
+	default:
+		f.mu.Unlock()
+		f.fakeForge.ServeHTTP(w, r)
+	}
+}
+
+func TestForgeBuilds(t *testing.T) {
+	ctx := context.Background()
+	ff := &buildForge{fakeForge: &fakeForge{private: map[string]bool{}}, onMain: true}
+	fs := httptest.NewServer(ff)
+	defer fs.Close()
+	secret := strings.Repeat("h", 40)
+	a := newApp(t, func(c *config.Config) {
+		c.OpenUploads = true
+		c.Forge = config.Forge{URL: fs.URL, Token: "forge-admin", Org: "projects", HookSecret: secret, BuildOrg: "dred-ci", BuildLabel: "dred-build"}
+	})
+	player, anon := a.browser(), a.browser()
+	player.signIn("stub", a.stub, "player-7")
+	player.enrol("player-7")
+	if resp, _ := player.post("/account/handle", url.Values{"handle": {"maker"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("handle: %d", resp.StatusCode)
+	}
+	if resp, _ := player.post("/account/terms", url.Values{"terms": {"on"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("terms: %d", resp.StatusCode)
+	}
+	if resp, body := player.post("/projects", url.Values{"id": {"kit"}, "name": {"Kit"}, "kind": {"addon"}, "license": {"MIT"}, "state": {"draft"}, "host": {"forge"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("create: %d\n%s", resp.StatusCode, body)
+	}
+	ff.mu.Lock()
+	workflow, hookURL := ff.workflow, ff.hookURL
+	ff.mu.Unlock()
+	if !strings.Contains(workflow, "runs-on: dred-build") || !strings.Contains(workflow, "TOKEN: ${{ inputs.token }}") || strings.Contains(workflow, "%!") {
+		t.Errorf("the build workflow:\n%s", workflow)
+	}
+	if hookURL != a.srv.URL+"/hooks/forge" {
+		t.Errorf("hook: %q", hookURL)
+	}
+
+	deliver := func(event, sig string, ev map[string]any) (*http.Response, string) {
+		body, _ := json.Marshal(ev)
+		if sig == "" {
+			m := hmac.New(sha256.New, []byte(secret))
+			m.Write(body)
+			sig = "sha256=" + hex.EncodeToString(m.Sum(nil))
+		}
+		req, _ := http.NewRequest(http.MethodPost, a.srv.URL+"/hooks/forge", bytes.NewReader(body))
+		req.Header.Set("X-Forgejo-Event", event)
+		req.Header.Set("X-Hub-Signature-256", sig)
+		return anon.do(req)
+	}
+	push := func(tag, pusher string) map[string]any {
+		return map[string]any{"ref": "refs/tags/" + tag, "after": "0123abcd", "pusher": map[string]any{"login": pusher},
+			"repository": map[string]any{"full_name": "projects/kit", "name": "kit", "default_branch": "main"}}
+	}
+	type reply struct {
+		Build   int64  `json:"build"`
+		Release string `json:"release"`
+		State   string `json:"state"`
+		Skipped string `json:"skipped"`
+		Error   string `json:"error"`
+	}
+	read := func(body string) (r reply) { json.Unmarshal([]byte(body), &r); return }
+
+	if resp, _ := deliver("push", "sha256=00", push("v1.0.0", "maker")); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("bad signature: %d", resp.StatusCode)
+	}
+	if resp, _ := deliver("issues", "", push("v1.0.0", "maker")); resp.StatusCode != http.StatusAccepted {
+		t.Errorf("another event: %d", resp.StatusCode)
+	}
+	branch := push("v1.0.0", "maker")
+	branch["ref"] = "refs/heads/main"
+	if resp, _ := deliver("push", "", branch); resp.StatusCode != http.StatusAccepted {
+		t.Errorf("a branch push: %d", resp.StatusCode)
+	}
+	if resp, body := deliver("push", "", push("v1.0.0", "maker")); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(read(body).Error, "not signed") {
+		t.Errorf("an unsigned tag: %d %s", resp.StatusCode, body)
+	}
+	ff.mu.Lock()
+	ff.signed = true
+	ff.mu.Unlock()
+	if resp, body := deliver("push", "", push("v1.0.0", "stranger")); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("a tag pushed by someone who cannot publish: %d %s", resp.StatusCode, body)
+	}
+	ff.mu.Lock()
+	ff.onMain = false
+	ff.mu.Unlock()
+	if resp, body := deliver("push", "", push("v1.0.0", "maker")); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(read(body).Error, "not on main") {
+		t.Errorf("a tag off the default branch: %d %s", resp.StatusCode, body)
+	}
+	ff.mu.Lock()
+	ff.onMain = true
+	ff.mu.Unlock()
+	resp, body := deliver("push", "", push("v1.0.0", "maker"))
+	b1 := read(body)
+	if resp.StatusCode != http.StatusCreated || b1.Build == 0 || b1.State != "queued" {
+		t.Fatalf("a signed tag on main: %d %s", resp.StatusCode, body)
+	}
+	if resp, body := deliver("push", "", push("v1.0.0", "maker")); resp.StatusCode != http.StatusOK || read(body).Skipped == "" {
+		t.Errorf("the same tag again: %d %s", resp.StatusCode, body)
+	}
+	ff.mu.Lock()
+	in := ff.inputs[0]
+	ff.mu.Unlock()
+	if in["folder"] != "Kit" || in["dred"] != a.srv.URL || in["build"] != strconv.FormatInt(b1.Build, 10) || len(in["token"]) < 32 {
+		t.Fatalf("dispatch inputs: %v", in)
+	}
+	if b, _ := a.store.Build(ctx, b1.Build); b.RunID != 41 || b.CommitSHA != "commit-v1.0.0" || b.Version != "1.0.0" {
+		t.Errorf("recorded build: %+v", b)
+	}
+
+	job := func(method, path, token string, form map[string]string, file []byte) (*http.Response, string) {
+		var buf bytes.Buffer
+		mw := multipart.NewWriter(&buf)
+		for k, v := range form {
+			mw.WriteField(k, v)
+		}
+		if file != nil {
+			fw, _ := mw.CreateFormFile("file", "release.zip")
+			fw.Write(file)
+		}
+		mw.Close()
+		req, _ := http.NewRequest(method, a.srv.URL+path, &buf)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		return anon.do(req)
+	}
+	src := fmt.Sprintf("/forge/builds/%d/source", b1.Build)
+	res := fmt.Sprintf("/forge/builds/%d/result", b1.Build)
+	zip1 := addonZip(t, zipEntry{"Kit/toc.xml", `<Addon Name="Kit" Version="1.0.0" APIVersion="16"/>`}, zipEntry{"Kit/Kit.lua", "-- kit"})
+	for _, tok := range []string{"", "wrong"} {
+		if resp, _ := job("GET", src, tok, nil, nil); resp.StatusCode != http.StatusUnauthorized {
+			t.Errorf("source with token %q: %d", tok, resp.StatusCode)
+		}
+	}
+	if resp, _ := job("GET", "/forge/builds/999/source", in["token"], nil, nil); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("another build's path: %d", resp.StatusCode)
+	}
+	if resp, _ := job("POST", res, in["token"], nil, zip1); resp.StatusCode != http.StatusConflict {
+		t.Errorf("a result before the source: %d", resp.StatusCode)
+	}
+	resp, body = job("GET", src, in["token"], nil, nil)
+	if resp.StatusCode != http.StatusOK || body != "source of commit-v1.0.0.tar.gz" || resp.Header.Get("X-DRED-Source-SHA256") == "" {
+		t.Fatalf("source: %d %q", resp.StatusCode, body)
+	}
+	resp, body = job("POST", res, in["token"], map[string]string{"log": "built"}, zip1)
+	if r := read(body); resp.StatusCode != http.StatusCreated || r.State != "succeeded" || r.Release != "1.0.0" {
+		t.Fatalf("result: %d %s", resp.StatusCode, body)
+	}
+	b, _ := a.store.Build(ctx, b1.Build)
+	if b.State != catalog.BuildSucceeded || b.ReleaseID == 0 || b.SourceSHA256 != sha256Hex("source of commit-v1.0.0.tar.gz") || b.FinishedAt.IsZero() {
+		t.Errorf("finished build: %+v", b)
+	}
+	rels, _ := a.store.Releases(ctx, "kit", false)
+	if len(rels) != 1 || rels[0].UploadedBy != player.viewer().User.ID || !strings.Contains(rels[0].SourceURL, "/projects/kit/src/commit/commit-v1.0.0") {
+		t.Errorf("the release: %+v", rels)
+	}
+	if resp, _ := job("GET", src, in["token"], nil, nil); resp.StatusCode != http.StatusGone {
+		t.Errorf("the token after the build: %d", resp.StatusCode)
+	}
+
+	// A failed build keeps its log and publishes nothing.
+	if resp, body := deliver("push", "", push("v1.0.1", "maker")); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("second tag: %d %s", resp.StatusCode, body)
+	}
+	ff.mu.Lock()
+	in2 := ff.inputs[1]
+	ff.mu.Unlock()
+	job("GET", "/forge/builds/"+in2["build"]+"/source", in2["token"], nil, nil)
+	if resp, body := job("POST", "/forge/builds/"+in2["build"]+"/result", in2["token"], map[string]string{"failed": "1", "log": "make: error"}, nil); resp.StatusCode != http.StatusOK || read(body).State != "failed" {
+		t.Errorf("failed build: %d %s", resp.StatusCode, body)
+	}
+	id2, _ := strconv.ParseInt(in2["build"], 10, 64)
+	if b, _ := a.store.Build(ctx, id2); b.State != catalog.BuildFailed || b.LogSHA256 == "" || b.ReleaseID != 0 {
+		t.Errorf("failed build record: %+v", b)
+	}
+	if rels, _ := a.store.Releases(ctx, "kit", false); len(rels) != 1 {
+		t.Errorf("a failed build published: %d releases", len(rels))
+	}
+}
+
+func sha256Hex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
