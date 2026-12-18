@@ -474,7 +474,7 @@ Proton-GE through umu-launcher, finds the client, makes the prefix) and the Fiel
 
 ### 6.5 Look and feel
 
-Static mocks of four screens are in `docs/plans/dred-mocks/` (open the HTML files in a browser): `installed.html`,
+Static mocks of four screens are in `docs/mocks/` (open the HTML files in a browser): `installed.html`,
 `browse.html`, `project.html` and `native-mod-consent.html`. They use sample data and are a direction, not final
 design. The structure follows the CurseForge app (checked 2026-12-17 from its help pages and store screenshots); the
 styling is DRED's own.
