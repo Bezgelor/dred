@@ -22,10 +22,10 @@
   <h2 id="versions">Versions</h2>
   {{if .D.Releases}}<table>
     <tr><th>Version</th><th>Channel</th><th>API</th><th>Published</th><th>Size</th><th>Downloads</th><th>State</th></tr>
-    {{range .D.Releases}}<tr{{if eq .State "withdrawn"}} class="withdrawn"{{end}}>
+    {{range .D.Releases}}<tr{{if or (eq .State "withdrawn") (eq .State "deleted")}} class="withdrawn"{{end}}>
       <td><a href="/p/{{$p.ID}}/v/{{.Version}}">{{.Version}}</a></td><td>{{.Channel}}</td><td>{{ints .APIVersions}}</td>
       <td>{{date .PublishedAt}}</td><td>{{bytes .FileSize}}</td><td>{{count .Downloads}}</td>
-      <td>{{if eq .State "published"}}<span class="chip t-ok">published</span>{{else if eq .State "withdrawn"}}<span class="chip t-bad">withdrawn</span>{{else}}<span class="chip t-warn">{{.State}}</span>{{end}}</td></tr>{{end}}
+      <td>{{if eq .State "published"}}<span class="chip t-ok">published</span>{{else if or (eq .State "withdrawn") (eq .State "deleted")}}<span class="chip t-bad">{{.State}}</span>{{else}}<span class="chip t-warn">{{.State}}</span>{{end}}</td></tr>{{end}}
   </table>{{else}}<p class="empty">No releases yet.</p>{{end}}
 </div>
 <aside class="side">

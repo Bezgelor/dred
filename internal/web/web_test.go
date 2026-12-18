@@ -3276,3 +3276,109 @@ func TestScreenshots(t *testing.T) {
 		t.Errorf("removing another project's screenshot: %d", resp.StatusCode)
 	}
 }
+
+func TestDependentsAndDeletion(t *testing.T) {
+	ctx := context.Background()
+	a := newApp(t, func(c *config.Config) { c.OpenUploads = true })
+	mailer := &fakeMailer{}
+	a.srvr.mailer = mailer
+	wait := func() []sentMail { a.srvr.Wait(); return mailer.take() }
+	staff, player, anon := a.browser(), a.browser(), a.browser()
+	staff.signInStaff()
+	player.signIn("stub", a.stub, "player-7")
+	player.enrol("player-7")
+	libZip := func(v string) []byte {
+		return addonZip(t, zipEntry{"Lib/toc.xml", `<Addon Name="Lib" Version="` + v + `" APIVersion="16"/>`}, zipEntry{"Lib/Lib.lua", "-- lib " + v})
+	}
+	if resp, _ := staff.post("/projects", url.Values{"id": {"lib"}, "name": {"Lib"}, "kind": {"addon"}, "license": {"MIT"}, "state": {"listed"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("lib: %d", resp.StatusCode)
+	}
+	for _, v := range []string{"1.0.0", "1.0.1"} {
+		if resp, body := staff.upload("lib", libZip(v), nil); resp.StatusCode != http.StatusSeeOther {
+			t.Fatalf("lib %s: %d %s", v, resp.StatusCode, body)
+		}
+	}
+	if resp, _ := player.post("/projects", url.Values{"id": {"consumer"}, "name": {"Consumer"}, "kind": {"addon"}, "license": {"MIT"}, "state": {"draft"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("consumer: %d", resp.StatusCode)
+	}
+	consumer := addonZip(t, zipEntry{"Consumer/toc.xml", `<Addon Name="Consumer" Version="2.0.0" APIVersion="16"/>`},
+		zipEntry{"Consumer/dred.json", `{"id":"consumer","version":"2.0.0","dependencies":[{"id":"lib","version":"1.0.0","type":"required"}]}`})
+	if resp, body := player.upload("consumer", consumer, map[string]string{"terms": "on"}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("consumer upload: %d %s", resp.StatusCode, body)
+	}
+	v200, _ := catalog.ParseVersion("2.0.0")
+	crel, _ := a.store.Release(ctx, "consumer", v200)
+	staff.post("/staff/queue/"+strconv.FormatInt(crel.ID, 10), url.Values{"action": {"approve"}})
+	wait()
+
+	// Withdrawing lib 1.0.0 tells Consumer's owner, naming the release that needs it.
+	staff.post("/p/lib/v/1.0.0/withdraw", url.Values{"reason": {"corrupts saved settings"}})
+	var dep *sentMail
+	for _, m := range wait() {
+		if m.to == "p7@example.org" {
+			dep = &m
+		}
+	}
+	if dep == nil || !strings.Contains(dep.subject, "a dependency of Consumer was withdrawn") || !strings.Contains(dep.body, "Lib 1.0.0, which Consumer 2.0.0 depends on, was withdrawn") ||
+		!strings.Contains(dep.body, "Reason: corrupts saved settings") {
+		t.Fatalf("dependency notice: %+v", dep)
+	}
+
+	// Deletion: admins only, for law or malware, confirmed by typing the version.
+	v101, _ := catalog.ParseVersion("1.0.1")
+	rel, _ := a.store.Release(ctx, "lib", v101)
+	del := func(b *browser, vals url.Values) *http.Response {
+		resp, _ := b.post("/p/lib/v/1.0.1/delete", vals)
+		return resp
+	}
+	if resp := del(player, url.Values{"grounds": {"law"}, "reason": {"x"}, "confirm": {"1.0.1"}}); resp.StatusCode == http.StatusSeeOther {
+		t.Errorf("a player deleted a release")
+	}
+	for name, vals := range map[string]url.Values{
+		"no grounds":    {"reason": {"court order"}, "confirm": {"1.0.1"}},
+		"bad grounds":   {"grounds": {"dislike"}, "reason": {"court order"}, "confirm": {"1.0.1"}},
+		"no reason":     {"grounds": {"law"}, "confirm": {"1.0.1"}},
+		"not confirmed": {"grounds": {"law"}, "reason": {"court order"}, "confirm": {"1.0.0"}},
+	} {
+		if resp := del(staff, vals); resp.StatusCode != http.StatusUnprocessableEntity {
+			t.Errorf("%s: %d", name, resp.StatusCode)
+		}
+	}
+	if _, err := a.blobs.Open(rel.FileSHA256, ".zip"); err != nil {
+		t.Fatalf("the file is gone before the deletion: %v", err)
+	}
+	if resp := del(staff, url.Values{"grounds": {"law"}, "reason": {"court order 24-123"}, "confirm": {"1.0.1"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("delete: %d", resp.StatusCode)
+	}
+	if _, err := a.blobs.Open(rel.FileSHA256, ".zip"); err == nil {
+		t.Errorf("the file is still stored")
+	}
+	if got, _ := a.store.Release(ctx, "lib", v101); got.State != catalog.ReleaseDeleted || got.WithdrawnReason != "Removed for legal reasons: court order 24-123" {
+		t.Errorf("record: %+v", got)
+	}
+	if resp, body := anon.get("/p/lib/v/1.0.1"); resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="deleted"`) || !strings.Contains(body, "Removed for legal reasons: court order 24-123") {
+		t.Errorf("the release page: %d\n%s", resp.StatusCode, body)
+	}
+	if resp, _ := anon.get("/p/lib/v/1.0.1/download"); resp.StatusCode != http.StatusGone {
+		t.Errorf("download of a deleted release: %d", resp.StatusCode)
+	}
+	if resp := del(staff, url.Values{"grounds": {"malware"}, "reason": {"again"}, "confirm": {"1.0.1"}}); resp.StatusCode != http.StatusConflict {
+		t.Errorf("deleting twice: %d", resp.StatusCode)
+	}
+	if resp, _ := staff.upload("lib", libZip("1.0.1"), nil); resp.StatusCode != http.StatusConflict {
+		t.Errorf("a deleted version used again: %d", resp.StatusCode)
+	}
+	if _, err := a.blobs.Open(rel.FileSHA256, ".zip"); err == nil {
+		t.Errorf("the refused upload stored the deleted file again")
+	}
+	// The same file is refused on another project too: it was removed for law.
+	if resp, _ := staff.post("/projects", url.Values{"id": {"lib-copy"}, "name": {"Lib Copy"}, "kind": {"addon"}, "license": {"MIT"}, "state": {"listed"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("lib-copy: %d", resp.StatusCode)
+	}
+	if resp, body := staff.upload("lib-copy", libZip("1.0.1"), nil); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "not accepted again") {
+		t.Errorf("the deleted file on another project: %d", resp.StatusCode)
+	}
+	if _, body := staff.get("/staff/audit"); !strings.Contains(body, "release.delete") {
+		t.Errorf("the deletion is not audited")
+	}
+}

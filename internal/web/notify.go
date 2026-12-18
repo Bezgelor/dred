@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"dred/internal/catalog"
@@ -71,5 +72,39 @@ func (s *Server) mailReport(p catalog.Project, kind catalog.ReportKind) {
 	}
 	for _, o := range p.Owners {
 		s.notifyUser(o.ID, "a report was filed on "+p.Name, what+" was filed on "+p.Name+". The moderators will look at it and decide; you do not need to do anything now.\n"+s.cfg.BaseURL+"/p/"+p.ID)
+	}
+}
+
+// mailDependents tells the owners of every project with a published release
+// that depends on rel that it was withdrawn or deleted (spec 3.1), once per
+// owner and project, naming their releases that need a new version.
+func (s *Server) mailDependents(ctx context.Context, p catalog.Project, rel catalog.Release, verb, reason string) {
+	deps, err := s.store.DependentReleases(ctx, p.ID, rel.Version)
+	if err != nil {
+		s.log.Error("dependents of a release", "project", p.ID, "version", rel.Version.String(), "err", err)
+		return
+	}
+	byProject := map[string][]string{}
+	var order []string
+	for _, d := range deps {
+		if byProject[d.ProjectID] == nil {
+			order = append(order, d.ProjectID)
+		}
+		byProject[d.ProjectID] = append(byProject[d.ProjectID], d.Version.String())
+	}
+	for _, id := range order {
+		dp, err := s.store.Project(ctx, id)
+		if err != nil {
+			continue
+		}
+		body := fmt.Sprintf("%s %s, which %s %s depends on, was %s.\n", p.Name, rel.Version, dp.Name, strings.Join(byProject[id], ", "), verb)
+		if reason != "" {
+			body += "Reason: " + reason + "\n"
+		}
+		body += "\nPlayers installing your release will be offered another version of " + p.Name + " if there is one. Consider publishing a release that depends on a version that is still available.\n" +
+			s.releaseURL(p, rel) + "\n" + s.cfg.BaseURL + "/p/" + dp.ID
+		for _, o := range dp.Owners {
+			s.notifyUser(o.ID, fmt.Sprintf("a dependency of %s was %s", dp.Name, verb), body)
+		}
 	}
 }

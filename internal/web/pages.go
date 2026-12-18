@@ -135,7 +135,8 @@ func (s *Server) privileged(r *http.Request, p catalog.Project) bool {
 // checking, held and rejected ones only for staff and owners.
 func releaseVisible(r catalog.Release, privileged bool) bool {
 	// A release rejected before it was ever published was never public.
-	return privileged || r.State == catalog.ReleasePublished || (r.State == catalog.ReleaseWithdrawn && !r.PublishedAt.IsZero())
+	return privileged || r.State == catalog.ReleasePublished ||
+		((r.State == catalog.ReleaseWithdrawn || r.State == catalog.ReleaseDeleted) && !r.PublishedAt.IsZero())
 }
 
 type channelLatest struct {

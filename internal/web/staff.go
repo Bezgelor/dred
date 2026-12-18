@@ -3,6 +3,8 @@ package web
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -395,6 +397,19 @@ func (s *Server) publish(ctx context.Context, p catalog.Project, actor int64, ad
 		} else if v != termsVersion {
 			return catalog.Release{}, &refusal{http.StatusForbidden, "Accept the upload terms first: tick the box on the upload or import page, or read them at /terms."}, nil
 		}
+	}
+	// A version is never replaced, and a file deleted for law or malware is
+	// not taken again: both are refused before anything is stored.
+	if _, err := s.store.Release(ctx, p.ID, m.Version); err == nil {
+		return catalog.Release{}, &refusal{http.StatusConflict, "Version " + m.Version.String() + " already exists. Versions are never replaced: raise the version."}, nil
+	} else if !errors.Is(err, catalog.ErrNotFound) {
+		return catalog.Release{}, nil, err
+	}
+	digest := sha256.Sum256(in.Data)
+	if gone, err := s.store.FileDeleted(ctx, hex.EncodeToString(digest[:])); err != nil {
+		return catalog.Release{}, nil, err
+	} else if gone {
+		return catalog.Release{}, &refusal{http.StatusUnprocessableEntity, "This file was removed from DRED for legal reasons or as malware, so it is not accepted again."}, nil
 	}
 	scanFailed := false
 	if s.scanner != nil {

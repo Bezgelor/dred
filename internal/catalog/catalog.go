@@ -160,11 +160,14 @@ const (
 	ReleaseHeld      ReleaseState = "held"
 	ReleasePublished ReleaseState = "published"
 	ReleaseWithdrawn ReleaseState = "withdrawn"
+	// ReleaseDeleted: removed for law or malware (spec 3.2); its file is gone,
+	// its record stays so the version is never used again.
+	ReleaseDeleted ReleaseState = "deleted"
 )
 
 func (s ReleaseState) Valid() bool {
 	switch s {
-	case ReleaseChecking, ReleaseHeld, ReleasePublished, ReleaseWithdrawn:
+	case ReleaseChecking, ReleaseHeld, ReleasePublished, ReleaseWithdrawn, ReleaseDeleted:
 		return true
 	}
 	return false
@@ -542,6 +545,16 @@ type Store interface {
 	Releases(ctx context.Context, projectID string, publishedOnly bool) ([]Release, error)
 	Release(ctx context.Context, projectID string, v Version) (Release, error)
 	Dependents(ctx context.Context, projectID string) ([]string, error)
+	// DependentReleases lists the published releases of other projects that
+	// depend (required or optional) on exactly that version of a project.
+	DependentReleases(ctx context.Context, projectID string, v Version) ([]Release, error)
+	// DeleteRelease marks a release deleted with a reason, whatever its state.
+	// ErrNotFound: no such release, or it is deleted already.
+	DeleteRelease(ctx context.Context, id int64, reason string) error
+	// FileInUse reports whether a release that is not deleted has this file.
+	FileInUse(ctx context.Context, sha256 string) (bool, error)
+	// FileDeleted reports whether a deleted release had this file: it is not taken again.
+	FileDeleted(ctx context.Context, sha256 string) (bool, error)
 	CountDownload(ctx context.Context, releaseID int64, day time.Time) error
 
 	// Moderation (spec 3.4, 3.7).

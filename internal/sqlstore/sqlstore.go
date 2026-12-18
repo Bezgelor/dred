@@ -1004,6 +1004,41 @@ func (s *Store) SetReleaseState(ctx context.Context, id int64, from, to catalog.
 	return tx.Commit()
 }
 
+func (s *Store) DependentReleases(ctx context.Context, projectID string, v catalog.Version) ([]catalog.Release, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT r.id, r.project_id, r.major, r.minor, r.patch, r.uploaded_by FROM release_dependencies d JOIN releases r ON r.id = d.release_id
+		WHERE d.dep_project = ? AND d.dep_version = ? AND d.dep_type != 'incompatible' AND r.state = 'published' AND r.project_id != ?
+		ORDER BY r.project_id, r.major, r.minor, r.patch`, projectID, v.String(), projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.Release
+	for rows.Next() {
+		var r catalog.Release
+		if err := rows.Scan(&r.ID, &r.ProjectID, &r.Version.Major, &r.Version.Minor, &r.Version.Patch, &r.UploadedBy); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) DeleteRelease(ctx context.Context, id int64, reason string) error {
+	return oneRow(s.db.ExecContext(ctx, `UPDATE releases SET state = 'deleted', withdrawn_reason = ? WHERE id = ? AND state != 'deleted'`, reason, id))
+}
+
+func (s *Store) FileInUse(ctx context.Context, sha256 string) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM releases WHERE file_sha256 = ? AND state != 'deleted'`, sha256).Scan(&n)
+	return n > 0, err
+}
+
+func (s *Store) FileDeleted(ctx context.Context, sha256 string) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM releases WHERE file_sha256 = ? AND state = 'deleted'`, sha256).Scan(&n)
+	return n > 0, err
+}
+
 func (s *Store) PublishedBy(ctx context.Context, userID int64) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM releases WHERE uploaded_by = ? AND state = 'published'`, userID).Scan(&n)

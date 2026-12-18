@@ -2,6 +2,7 @@
 <p class="by"><a href="/p/{{$p.ID}}">{{$p.Name}}</a> / <a href="/p/{{$p.ID}}#versions">versions</a></p>
 <h1 style="margin:4px 0 10px">{{$p.Name}} {{$r.Version}}</h1>
 {{if eq $r.State "withdrawn"}}<p class="banner bad">{{if $r.PublishedAt.IsZero}}Rejected{{else}}Withdrawn{{end}}{{with $r.WithdrawnReason}}: {{.}}{{end}}. Use another version.</p>
+{{else if eq $r.State "deleted"}}<p class="banner bad" id="deleted">{{$r.WithdrawnReason}}. Its file has been deleted; use another version.</p>
 {{else if eq $r.State "held"}}<p class="banner" id="held">Waiting for a moderator before it is public{{with $r.HoldReason}}: {{.}}{{end}}.</p>
 {{else if ne $r.State "published"}}<p class="banner">This release is {{$r.State}} and not public.</p>{{end}}
 <div class="cols">
@@ -41,6 +42,14 @@
   <form method="post" action="/p/{{$p.ID}}/v/{{$r.Version}}/withdraw" class="card" id="withdraw"><input type="hidden" name="csrf" value="{{.CSRF}}">
     <label for="reason">Reason <small>shown to everyone</small></label><input id="reason" name="reason" maxlength="500" required>
     <p style="margin-top:8px"><button class="btn ghost" type="submit">Withdraw</button></p></form>{{end}}
+  {{if and .Viewer .Viewer.Admin (ne $r.State "deleted")}}<h3>Delete</h3>
+  <form method="post" action="/p/{{$p.ID}}/v/{{$r.Version}}/delete" class="card" id="delete">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <p class="by">For law or malware only: anything else is withdrawn. The file is deleted for good; the record and reason stay.</p>
+    <label for="grounds">Grounds</label><select id="grounds" name="grounds" required><option value="">choose</option><option value="law">law (a court order, a valid takedown)</option><option value="malware">malware</option></select>
+    <label for="del-reason">Reason <small>shown to everyone</small></label><input id="del-reason" name="reason" maxlength="500" required>
+    <label for="confirm">Type {{$r.Version}} to confirm</label><input id="confirm" name="confirm" required autocomplete="off">
+    <p style="margin-top:8px"><button class="btn ghost" type="submit">Delete the file</button></p></form>{{end}}
   <p class="by"><a href="/p/{{$p.ID}}/report?v={{$r.Version}}">Report this release</a></p>
   {{if $r.KeyID}}<h3>Signed record</h3>
   <div class="card" id="signed">

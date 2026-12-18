@@ -42,6 +42,7 @@ func Run(t *testing.T, open func(t *testing.T) catalog.Store) {
 		{"Handles", testHandles},
 		{"Builds", testBuilds},
 		{"Screenshots", testScreenshots},
+		{"DeleteAndDependents", testDeleteAndDependents},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, open(t)) })
@@ -924,5 +925,47 @@ func testScreenshots(t *testing.T, s catalog.Store) {
 	}
 	if got, _ := s.Screenshots(ctx, "gemini-lib"); len(got) != 1 || got[0].ID != b.ID {
 		t.Errorf("after delete: %+v", got)
+	}
+}
+
+func testDeleteAndDependents(t *testing.T, s catalog.Store) {
+	owner := seedCatalogue(t, s)
+	v230, _ := catalog.ParseVersion("2.3.0")
+	deps, err := s.DependentReleases(ctx, "gemini-lib", v230)
+	if err != nil || len(deps) != 1 || deps[0].ProjectID != "bezgelor-field-kit" || deps[0].Version.String() != "1.1.14" || deps[0].UploadedBy != owner.ID {
+		t.Fatalf("dependents of gemini-lib 2.3.0: %+v %v", deps, err)
+	}
+	v231, _ := catalog.ParseVersion("2.3.1")
+	if deps, _ := s.DependentReleases(ctx, "gemini-lib", v231); len(deps) != 0 {
+		t.Errorf("another version has dependents: %+v", deps)
+	}
+	rel, _ := s.Release(ctx, "gemini-lib", v230)
+	if used, err := s.FileInUse(ctx, "00"); err != nil || !used {
+		t.Errorf("file in use: %v %v", used, err)
+	}
+	if gone, _ := s.FileDeleted(ctx, "00"); gone {
+		t.Errorf("a file counts as deleted before any deletion")
+	}
+	if err := s.DeleteRelease(ctx, rel.ID, "Removed for legal reasons: a court order"); err != nil {
+		t.Fatal(err)
+	}
+	if gone, err := s.FileDeleted(ctx, "00"); err != nil || !gone {
+		t.Errorf("file deleted: %v %v", gone, err)
+	}
+	if got, _ := s.Release(ctx, "gemini-lib", v230); got.State != catalog.ReleaseDeleted || got.WithdrawnReason != "Removed for legal reasons: a court order" {
+		t.Errorf("deleted: %+v", got)
+	}
+	if err := s.DeleteRelease(ctx, rel.ID, "again"); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("deleting twice: %v", err)
+	}
+	fk, _ := catalog.ParseVersion("1.1.14")
+	if fkr, _ := s.Release(ctx, "bezgelor-field-kit", fk); s.DeleteRelease(ctx, fkr.ID, "x") != nil {
+		t.Fatal("delete the dependent")
+	}
+	if deps, _ := s.DependentReleases(ctx, "gemini-lib", v230); len(deps) != 0 {
+		t.Errorf("a deleted release still depends: %+v", deps)
+	}
+	if used, _ := s.FileInUse(ctx, "ff"); used {
+		t.Errorf("an unknown file in use")
 	}
 }

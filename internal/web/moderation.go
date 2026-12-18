@@ -295,5 +295,69 @@ func (s *Server) withdrawRelease(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, viewerFrom(r).User.ID, "release.withdraw", "project:"+p.ID+"@"+rel.Version.String(), reason)
 	s.mailDecision(p, rel, "withdrawn", reason)
+	s.mailDependents(r.Context(), p, rel, "withdrawn", reason)
+	http.Redirect(w, r, "/p/"+p.ID+"/v/"+rel.Version.String(), http.StatusSeeOther)
+}
+
+// deleteGrounds are the only reasons a release is deleted rather than withdrawn (spec 3.2).
+var deleteGrounds = map[string]string{
+	"law":     "Removed for legal reasons",
+	"malware": "Removed as malware",
+}
+
+// deleteRelease removes a release's file for law or malware (admins). The
+// record stays, marked deleted with the reason, so the version is never used
+// again and the app can tell a player why it is gone.
+func (s *Server) deleteRelease(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	if err := r.ParseForm(); err != nil || !s.checkPost(r) {
+		s.errorPage(w, r, http.StatusForbidden, "Form expired", "Reload the page and try again.")
+		return
+	}
+	p, rel, ok, err := s.loadRelease(r)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	grounds, known := deleteGrounds[r.PostFormValue("grounds")]
+	if !known {
+		s.errorPage(w, r, http.StatusUnprocessableEntity, "Grounds needed", "A release is deleted only for law or malware; otherwise withdraw it.")
+		return
+	}
+	reason, msg := reasonFrom(r)
+	if msg != "" {
+		s.errorPage(w, r, http.StatusUnprocessableEntity, "Reason needed", msg)
+		return
+	}
+	if r.PostFormValue("confirm") != rel.Version.String() {
+		s.errorPage(w, r, http.StatusUnprocessableEntity, "Not confirmed", "Type the version, "+rel.Version.String()+", to delete its file for good.")
+		return
+	}
+	full := grounds + ": " + reason
+	switch err := s.store.DeleteRelease(r.Context(), rel.ID, full); {
+	case errors.Is(err, catalog.ErrNotFound):
+		s.errorPage(w, r, http.StatusConflict, "Deleted already", "This release was deleted before.")
+		return
+	case err != nil:
+		s.serverError(w, r, err)
+		return
+	}
+	// The same file can belong to another release (content addressing): it goes only when nothing else has it.
+	if used, err := s.store.FileInUse(r.Context(), rel.FileSHA256); err != nil {
+		s.log.Error("file in use", "sha256", rel.FileSHA256, "err", err)
+	} else if !used {
+		if err := s.blobs.Remove(rel.FileSHA256, ".zip"); err != nil {
+			s.log.Error("removing a deleted release's file", "sha256", rel.FileSHA256, "err", err)
+		}
+	}
+	s.audit(r, viewerFrom(r).User.ID, "release.delete", "project:"+p.ID+"@"+rel.Version.String(), full+" (sha256 "+rel.FileSHA256+")")
+	s.mailDecision(p, rel, "deleted", full)
+	if rel.State == catalog.ReleasePublished {
+		s.mailDependents(r.Context(), p, rel, "deleted", full)
+	}
 	http.Redirect(w, r, "/p/"+p.ID+"/v/"+rel.Version.String(), http.StatusSeeOther)
 }

@@ -87,6 +87,18 @@ func (s *Store) Put(r io.Reader, ext string) (sum string, size int64, err error)
 	return sum, size, nil
 }
 
+// Remove deletes a stored file; one that is not there is not an error.
+func (s *Store) Remove(sum, ext string) error {
+	p, err := s.path(sum, ext)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 // Open opens a stored file.
 func (s *Store) Open(sum, ext string) (*os.File, error) {
 	p, err := s.path(sum, ext)
