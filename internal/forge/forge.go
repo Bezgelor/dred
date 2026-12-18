@@ -272,11 +272,12 @@ func (c *Client) EnsureHook(ctx context.Context, hookURL, secret string) error {
 
 // Tag is a tag of a project's repository, as the build needs it.
 type Tag struct {
-	Name      string
-	CommitSHA string
-	Signed    bool   // an annotated tag whose signature the forge verified
-	Reason    string // why it is not, in the forge's words
-	Annotated bool
+	Name        string
+	CommitSHA   string
+	Signed      bool   // an annotated tag whose signature the forge verified
+	Reason      string // why it is not, in the forge's words
+	SignerEmail string // the forge account address the verified key belongs to
+	Annotated   bool
 }
 
 // Tag reads a tag of a project's repository and whether its signature verifies.
@@ -301,12 +302,18 @@ func (c *Client) Tag(ctx context.Context, repo, name string) (Tag, error) {
 		Verification struct {
 			Verified bool   `json:"verified"`
 			Reason   string `json:"reason"`
+			Signer   *struct {
+				Email string `json:"email"`
+			} `json:"signer"`
 		} `json:"verification"`
 	}
 	if err := c.do(ctx, http.MethodGet, base+"/git/tags/"+url.PathEscape(t.ID), nil, &a); err != nil {
 		return Tag{}, err
 	}
 	out.Annotated, out.Signed, out.Reason = true, a.Verification.Verified, a.Verification.Reason
+	if a.Verification.Signer != nil {
+		out.SignerEmail = a.Verification.Signer.Email
+	}
 	return out, nil
 }
 

@@ -78,7 +78,7 @@ cat > "$WORK/dred.json" <<EOF
 {"listen": "127.0.0.1:18080", "base_url": "$DRED", "data_dir": "$WORK/data", "local_passwords": true,
  "admins": ["stub:1001"], "bezgelor": {"enabled": true}, "signer_socket": "$WORK/signer.sock",
  "forge": {"url": "$FORGE", "token": "$FORGE_TOKEN", "client_secret": "$FORGE_SECRET", "source_id": $FORGE_SOURCE,
-   "hook_secret": "$FORGE_HOOK_SECRET", "unsigned_tags": true},
+   "hook_secret": "$FORGE_HOOK_SECRET"},
  "providers": [{"name": "stub", "label": "Bezgelor", "type": "oidc", "issuer": "$STUB", "client_id": "dred", "client_secret": "dev-secret"}]}
 EOF
 
@@ -183,23 +183,36 @@ ok "forge: signed in with DRED as kaihanga (handle chosen once, 2-step from DRED
 [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: token $FORGE_TOKEN" "$FORGE/api/v1/repos/projects/e2e-forged/collaborators/kaihanga")" = 204 ] || fail "the owner is not a collaborator"
 ok "forge: the project's owner is a collaborator with write access"
 
-# A tag pushed by the owner builds the release: the forge's webhook reaches DRED,
-# DRED starts its own workflow, and the job (played here: the test run has no
-# runner yet) fetches the source with its one-time token and sends the zip back.
-# The tag is not signed: this run sets unsigned_tags, the unit tests cover the check.
+# A signed tag pushed by the owner builds the release: the forge's webhook
+# reaches DRED, DRED starts its own workflow, and the job (played here: the test
+# run has no runner yet) fetches the source with its one-time token and sends
+# the zip back. The owner's key is on their forge account, under the noreply
+# address the forge knows them by; an unsigned tag is refused.
 api() { curl -fs -H "Authorization: token $FORGE_TOKEN" "$FORGE/api/v1$1"; }
 api /repos/dred-ci/builder/contents/.forgejo/workflows/build.yml | grep -q '"name":"build.yml"' || fail "DRED did not put its build workflow on the forge"
 api /orgs/projects/hooks | grep -q "\"url\":\"$DRED/hooks/forge\"" || fail "DRED did not set the forge's webhook"
 ok "forge: DRED's build workflow and tag webhook are in place"
-PUSH_TOKEN=$(fj admin user generate-access-token --username kaihanga --token-name e2e-push --scopes write:repository --raw 2>/dev/null | tail -n 1)
-case "$PUSH_TOKEN" in *[!0-9a-f]* | "") fail "push token";; esac
+OWNER_TOKEN=$(fj admin user generate-access-token --username kaihanga --token-name e2e-owner --scopes write:repository,write:user --raw 2>/dev/null | tail -n 1)
+case "$OWNER_TOKEN" in *[!0-9a-f]* | "") fail "owner token";; esac
+OWNER_EMAIL=kaihanga@users.noreply.forge.invalid
+export GNUPGHOME="$WORK/gnupg"
+mkdir -m 700 "$GNUPGHOME"
+gpg --batch --pinentry-mode loopback --passphrase "" --quick-gen-key "Kaihanga <$OWNER_EMAIL>" ed25519 sign never 2>"$WORK/gpg.log" || fail "gpg key: $(cat "$WORK/gpg.log")"
+GPGKEY=$(gpg --list-keys --with-colons "$OWNER_EMAIL" | awk -F: '/^fpr/ {print $10; exit}')
+gpg --armor --export "$OWNER_EMAIL" | python3 -c 'import json,sys; print(json.dumps({"armored_public_key": sys.stdin.read()}))' >"$WORK/gpgkey.json"
+curl -fs -H "Authorization: token $OWNER_TOKEN" -H "Content-Type: application/json" -d "@$WORK/gpgkey.json" "$FORGE/api/v1/user/gpg_keys" | grep -q '"can_sign":true' || fail "the owner's key was not added to the forge"
+ok "forge: the owner's signing key is on their forge account"
 SRC=$WORK/forged
-git clone -q "http://kaihanga:$PUSH_TOKEN@localhost:13000/projects/e2e-forged.git" "$SRC" 2>"$WORK/clone.log" || fail "clone as the owner: $(cat "$WORK/clone.log")"
+git clone -q "http://kaihanga:$OWNER_TOKEN@localhost:13000/projects/e2e-forged.git" "$SRC" 2>"$WORK/clone.log" || fail "clone as the owner: $(cat "$WORK/clone.log")"
 printf '<Addon Name="E2EForged" Version="1.0.0" APIVersion="16" Author="Kaihanga"/>\n' >"$SRC/toc.xml"
 printf -- '-- built on the forge\n' >"$SRC/E2EForged.lua"
-g() { git -C "$SRC" -c user.name=kaihanga -c user.email=kaihanga@example.invalid "$@"; }
-g add toc.xml E2EForged.lua && g commit -q -m "First release" && g tag -a v1.0.0 -m "1.0.0" || fail "commit and tag"
-g push -q origin main v1.0.0 2>"$WORK/push.log" || fail "push: $(cat "$WORK/push.log")"
+g() { git -C "$SRC" -c user.name=Kaihanga -c user.email="$OWNER_EMAIL" -c user.signingkey="$GPGKEY" "$@"; }
+g add toc.xml E2EForged.lua && g commit -q -m "First release" || fail "commit"
+g tag -a v0.9.0 -m "unsigned" && g push -q origin main v0.9.0 2>"$WORK/push.log" || fail "push: $(cat "$WORK/push.log")"
+for i in $(seq 50); do c "$DRED/staff/audit" | grep -q "not signed with a key" && break; sleep 0.2; done
+c "$DRED/staff/audit" | grep -q "not signed with a key" || fail "an unsigned tag was not refused: $(tail -3 "$WORK/dred.log")"
+ok "forge: an unsigned tag is refused, and nothing is built"
+g tag -s v1.0.0 -m "1.0.0" && g push -q origin v1.0.0 2>"$WORK/push.log" || fail "signed tag: $(cat "$WORK/push.log")"
 RUN=""
 for i in $(seq 50); do RUN=$(api "/repos/dred-ci/builder/actions/runs" | python3 -c 'import json,sys; r=json.load(sys.stdin)["workflow_runs"]; print(r[0]["event_payload"] if r else "")'); [ -n "$RUN" ] && break; sleep 0.2; done
 [ -n "$RUN" ] || fail "no build started on the forge: $(grep -i build "$WORK/dred.log" | tail -3)"
@@ -207,7 +220,7 @@ BUILD=$(echo "$RUN" | python3 -c 'import json,sys; print(json.load(sys.stdin)["i
 JOBTOKEN=$(echo "$RUN" | python3 -c 'import json,sys; print(json.load(sys.stdin)["inputs"]["token"])')
 FOLDER=$(echo "$RUN" | python3 -c 'import json,sys; print(json.load(sys.stdin)["inputs"]["folder"])')
 [ "$FOLDER" = E2EForged ] || fail "the build's folder is $FOLDER"
-ok "forge: tag v1.0.0 pushed by the owner started DRED's build $BUILD on the forge"
+ok "forge: signed tag v1.0.0 pushed by the owner started DRED's build $BUILD on the forge"
 JOB=$WORK/job
 mkdir -p "$JOB/src"
 curl -fs -H "Authorization: Bearer $JOBTOKEN" -o "$JOB/src.tar.gz" "$DRED/forge/builds/$BUILD/source" || fail "the job could not fetch the source"

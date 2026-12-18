@@ -2860,6 +2860,7 @@ type buildForge struct {
 	workflow string
 	hookURL  string
 	signed   bool
+	signer   string // the verified key's account address
 	onMain   bool
 	inputs   []map[string]string
 }
@@ -2906,7 +2907,7 @@ func (f *buildForge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		tag := strings.TrimPrefix(path, "/repos/projects/kit/tags/")
 		reply(http.StatusOK, `{"name":"`+tag+`","id":"tagobj-`+tag+`","commit":{"sha":"commit-`+tag+`"}}`)
 	case strings.HasPrefix(path, "/repos/projects/kit/git/tags/"):
-		reply(http.StatusOK, fmt.Sprintf(`{"verification":{"verified":%v,"reason":"gpg.error.not_signed_commit"}}`, f.signed))
+		reply(http.StatusOK, fmt.Sprintf(`{"verification":{"verified":%v,"reason":"gpg.error.not_signed_commit","signer":{"email":%q}}}`, f.signed, f.signer))
 	case strings.HasPrefix(path, "/repos/projects/kit/compare/"):
 		n := 1
 		if f.onMain {
@@ -3001,8 +3002,26 @@ func TestForgeBuilds(t *testing.T) {
 	if resp, body := deliver("push", "", push("v1.0.0", "maker")); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(read(body).Error, "not signed") {
 		t.Errorf("an unsigned tag: %d %s", resp.StatusCode, body)
 	}
+	// Signed, but with a key on an account that cannot publish the project.
+	other, err := a.store.CreateUserWithIdentity(ctx, catalog.User{DisplayName: "Other", CreatedAt: time.Now()}, catalog.Identity{Provider: "stub", Subject: "player-8", CreatedAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.store.SetHandle(ctx, other.ID, "other"); err != nil {
+		t.Fatal(err)
+	}
+	fu, _ := url.Parse(fs.URL)
+	noreply := "@users.noreply." + fu.Hostname()
+	for _, signer := range []string{"other" + noreply, "maker@example.org", ""} {
+		ff.mu.Lock()
+		ff.signed, ff.signer = true, signer
+		ff.mu.Unlock()
+		if resp, body := deliver("push", "", push("v1.0.0", "maker")); resp.StatusCode != http.StatusForbidden || !strings.Contains(read(body).Error, "signed by") {
+			t.Errorf("signed by %q: %d %s", signer, resp.StatusCode, body)
+		}
+	}
 	ff.mu.Lock()
-	ff.signed = true
+	ff.signer = "maker" + noreply
 	ff.mu.Unlock()
 	if resp, body := deliver("push", "", push("v1.0.0", "stranger")); resp.StatusCode != http.StatusForbidden {
 		t.Errorf("a tag pushed by someone who cannot publish: %d %s", resp.StatusCode, body)

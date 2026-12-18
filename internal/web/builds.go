@@ -222,6 +222,9 @@ func (s *Server) startBuild(r *http.Request, fullName, repo, branch, tag, pusher
 		}
 		return catalog.Build{}, http.StatusUnprocessableEntity, "tag " + tag + " is not signed with a key the forge verifies (" + why + "); sign it (git tag -s) and push it again"
 	}
+	if !s.cfg.Forge.UnsignedTags && !s.signerCanPublish(r, p, t.SignerEmail) {
+		return catalog.Build{}, http.StatusForbidden, "tag " + tag + " is signed by " + t.SignerEmail + ", who cannot publish " + p.ID + " on DRED"
+	}
 	if on, err := s.forge.OnBranch(ctx, repo, branch, t.CommitSHA); err != nil {
 		s.log.Error("forge compare", "project", p.ID, "tag", tag, "err", err)
 		return catalog.Build{}, http.StatusBadGateway, "the forge did not answer about tag " + tag
@@ -264,6 +267,22 @@ func (s *Server) startBuild(r *http.Request, fullName, repo, branch, tag, pusher
 	s.store.Audit(ctx, catalog.AuditEntry{At: s.now(), ActorID: actor.User.ID, Action: "build.start",
 		Target: "project:" + p.ID + "@" + v.String(), Detail: fmt.Sprintf("tag %s commit %s, forge run %d", tag, t.CommitSHA, run), Addr: s.clientAddr(r)})
 	return b, http.StatusCreated, ""
+}
+
+// signerCanPublish reports whether the key that signed a tag belongs to a
+// forge account of DRED's (its noreply address names the handle) that may
+// publish p: a key on someone else's account does not stand for an owner.
+func (s *Server) signerCanPublish(r *http.Request, p catalog.Project, email string) bool {
+	handle, ok := strings.CutSuffix(email, s.forgeEmail(catalog.User{}))
+	if !ok || handle == "" {
+		return false
+	}
+	u, err := s.store.UserByHandle(r.Context(), handle)
+	if err != nil {
+		return false
+	}
+	actor := s.loadActor(r, u.ID)
+	return actor != nil && s.canPublishAs(r, actor, p)
 }
 
 // buildFromToken finds the build the request's bearer token belongs to, if it
