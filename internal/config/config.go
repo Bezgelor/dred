@@ -108,6 +108,13 @@ type Config struct {
 	Mail           Mail       `json:"mail"`
 	SignerSocket   string     `json:"signer_socket,omitempty"` // unix socket of the signing service (spec 3.5); empty: releases are not signed
 	Forge          Forge      `json:"forge"`
+	ClaimsAgent    Agent      `json:"claims_agent"`
+}
+
+// Agent is who receives copyright claims (spec 3.7), shown on the claim form.
+type Agent struct {
+	Name  string `json:"name"`
+	Email string `json:"email"`
 }
 
 // LocalProvider is the reserved name of password accounts.
@@ -172,6 +179,8 @@ func (c *Config) applyEnv(getenv func(string) string) error {
 		"DRED_SMTP_USER":           &c.Mail.Username,
 		"DRED_SMTP_PASSWORD":       &c.Mail.Password,
 		"DRED_SMTP_TLS":            &c.Mail.TLS,
+		"DRED_CLAIMS_AGENT":        &c.ClaimsAgent.Name,
+		"DRED_CLAIMS_EMAIL":        &c.ClaimsAgent.Email,
 	}
 	for k, p := range str {
 		if v := getenv(k); v != "" {
@@ -303,6 +312,9 @@ func (c *Config) validate() error {
 		if !ok || prov == "" || sub == "" {
 			return fmt.Errorf("admins: %q, want provider:subject", a)
 		}
+	}
+	if (c.ClaimsAgent.Name == "") != (c.ClaimsAgent.Email == "") || (c.ClaimsAgent.Email != "" && !strings.Contains(c.ClaimsAgent.Email, "@")) {
+		return errors.New("claims_agent: a name and an email address, or neither")
 	}
 	if c.Mail.SMTP != "" {
 		if _, _, err := net.SplitHostPort(c.Mail.SMTP); err != nil {

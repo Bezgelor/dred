@@ -159,15 +159,17 @@ func TestForge(t *testing.T) {
 		t.Fatalf("sign-in: %+v %v", c.Forge, err)
 	}
 	for name, e := range map[string]map[string]string{
-		"same host":    {"DRED_BASE_URL": "https://dred.example.org", "DRED_FORGE_URL": "https://dred.example.org:3000", "DRED_FORGE_TOKEN": "t"},
-		"a path":       {"DRED_BASE_URL": "https://dred.example.org", "DRED_FORGE_URL": "https://dred.example.org/git", "DRED_FORGE_TOKEN": "t"},
-		"no token":     {"DRED_FORGE_URL": "https://git.example.org"},
-		"bad org":      {"DRED_FORGE_URL": "https://git.example.org", "DRED_FORGE_TOKEN": "t", "DRED_FORGE_ORG": "Not Ok"},
-		"not a origin": {"DRED_FORGE_URL": "git.example.org", "DRED_FORGE_TOKEN": "t"},
-		"secret alone": {"DRED_FORGE_URL": "https://git.example.org", "DRED_FORGE_TOKEN": "t", "DRED_FORGE_CLIENT_SECRET": strings.Repeat("s", 40)},
-		"short secret": {"DRED_FORGE_URL": "https://git.example.org", "DRED_FORGE_TOKEN": "t", "DRED_FORGE_CLIENT_SECRET": "short", "DRED_FORGE_SOURCE_ID": "1"},
-		"bad source":   {"DRED_FORGE_URL": "https://git.example.org", "DRED_FORGE_TOKEN": "t", "DRED_FORGE_SOURCE_ID": "x"},
-		"short hook":   {"DRED_FORGE_URL": "https://git.example.org", "DRED_FORGE_TOKEN": "t", "DRED_FORGE_HOOK_SECRET": "short"},
+		"same host":           {"DRED_BASE_URL": "https://dred.example.org", "DRED_FORGE_URL": "https://dred.example.org:3000", "DRED_FORGE_TOKEN": "t"},
+		"a path":              {"DRED_BASE_URL": "https://dred.example.org", "DRED_FORGE_URL": "https://dred.example.org/git", "DRED_FORGE_TOKEN": "t"},
+		"no token":            {"DRED_FORGE_URL": "https://git.example.org"},
+		"bad org":             {"DRED_FORGE_URL": "https://git.example.org", "DRED_FORGE_TOKEN": "t", "DRED_FORGE_ORG": "Not Ok"},
+		"not a origin":        {"DRED_FORGE_URL": "git.example.org", "DRED_FORGE_TOKEN": "t"},
+		"secret alone":        {"DRED_FORGE_URL": "https://git.example.org", "DRED_FORGE_TOKEN": "t", "DRED_FORGE_CLIENT_SECRET": strings.Repeat("s", 40)},
+		"short secret":        {"DRED_FORGE_URL": "https://git.example.org", "DRED_FORGE_TOKEN": "t", "DRED_FORGE_CLIENT_SECRET": "short", "DRED_FORGE_SOURCE_ID": "1"},
+		"bad source":          {"DRED_FORGE_URL": "https://git.example.org", "DRED_FORGE_TOKEN": "t", "DRED_FORGE_SOURCE_ID": "x"},
+		"agent without email": {"DRED_CLAIMS_AGENT": "Kaihanga"},
+		"agent bad email":     {"DRED_CLAIMS_AGENT": "Kaihanga", "DRED_CLAIMS_EMAIL": "nowhere"},
+		"short hook":          {"DRED_FORGE_URL": "https://git.example.org", "DRED_FORGE_TOKEN": "t", "DRED_FORGE_HOOK_SECRET": "short"},
 	} {
 		if _, err := Load("", env(e)); err == nil {
 			t.Errorf("%s: accepted", name)

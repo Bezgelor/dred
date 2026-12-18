@@ -318,8 +318,9 @@ them. Reports and copyright claims (3.7) are built: a report or claim form on ev
 moderators' queue closed with a kept note, and hide or list again from the project page. The extension allowlist is
 enforced for every upload (staff too), with a few extensionless names such as LICENSE let through, and a file that
 begins like a program (ELF, Mach-O, Windows, a shell script) is refused whatever its name. Four review flags
-(marketplace, mail, trade, sends chat) are found by looking for the game API's names in the Lua; the names are
-unconfirmed against the client (section 5) and a flagged release is held for a person. The virus scan runs a
+(marketplace, mail, trade, sends chat) are found by looking for the game API's names in the Lua (`MarketplaceLib`,
+`MailSystemLib`, `TradeLib`, `ChatSystemLib.Command`; Kaihanga accepted them on 2026-12-18) and a flagged release is
+held for a person. The virus scan runs a
 configured command (clamscan reading the file on standard input is the intent) from a queue, as 3.4 sets out: with a
 scan command configured, an upload is stored as `checking` and the request returns; a worker takes releases oldest
 first, two at a time, and the release page shows its place in the queue. The result decides: a clean file is
@@ -331,8 +332,8 @@ the standard library, STARTTLS required unless told otherwise, a verified addres
 rejected, withdrawn or deleted, a report filed on a project, and (to the owners of every project whose published
 release depends on that exact version) a dependency withdrawn or deleted. Deletion is built as 3.2 sets it out: an
 admin, for law or malware only, typing the version to confirm; the file goes, the record stays marked deleted with
-its public reason, and neither the version nor the same file is taken again. Still to come: a designated agent's
-details on the claim page.
+its public reason, and neither the version nor the same file is taken again. The claim form names the designated agent for copyright claims (Kaihanga, by
+default with a project mailbox) from the configuration (`claims_agent`).
 
 ### 3.5 Signing
 

@@ -5,7 +5,7 @@
 <p><a class="btn ghost" href="/p/{{.D.P.ID}}">Back to {{.D.P.Name}}</a></p>
 {{else}}
 <h1>{{if .D.Claim}}Copyright claim{{else}}Report {{.D.P.Name}}{{end}}</h1>
-<p class="by" style="margin-top:4px">{{if .D.Claim}}Use this if something here is yours and is used without your permission. It goes to the moderators, who see your name and email; nobody else does.{{else}}Tell the moderators what is wrong. Reports are read by a person; they are not answered one by one. For a copyright claim use the <a href="/p/{{.D.P.ID}}/claim">claim form</a>.{{end}}</p>
+<p class="by" style="margin-top:4px">{{if .D.Claim}}Use this if something here is yours and is used without your permission. It goes to the moderators, who see your name and email; nobody else does.{{with .D.Agent.Email}} You can also write to {{$.Site}}'s designated agent for copyright claims, <span id="claims-agent">{{$.D.Agent.Name}}, <a href="mailto:{{.}}">{{.}}</a></span>.{{end}}{{else}}Tell the moderators what is wrong. Reports are read by a person; they are not answered one by one. For a copyright claim use the <a href="/p/{{.D.P.ID}}/claim">claim form</a>.{{end}}</p>
 {{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
 <form method="post" action="/p/{{.D.P.ID}}/{{if .D.Claim}}claim{{else}}report{{end}}" class="rivet card" style="margin-top:14px" id="report-form">
   <input type="hidden" name="csrf" value="{{.CSRF}}">

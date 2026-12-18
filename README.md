@@ -76,6 +76,7 @@ secrets in the environment.
 | `providers` | `DRED_PROVIDER_<NAME>_CLIENT_ID`, `_CLIENT_SECRET`, `_ISSUER` | none | Sign-in providers, see below |
 | `local_passwords` | `DRED_LOCAL_PASSWORDS` | `false` | Allow local password accounts |
 | `open_uploads` | `DRED_OPEN_UPLOADS` | `false` | Let any account with 2-step verification create projects and upload; releases from new authors are held for the moderation queue. Off: staff only |
+| `claims_agent.name`, `claims_agent.email` | `DRED_CLAIMS_AGENT`, `DRED_CLAIMS_EMAIL` | none | The designated agent for copyright claims, shown on the claim form; both or neither |
 | `admins` | `DRED_ADMINS` (comma separated) | none | `provider:subject` accounts that receive `dred.admin` when they sign in |
 | `bezgelor.enabled` | `DRED_BEZGELOR` | `false` | Bezgelor-only features: server modules and the `bezgelor` version field |
 | `trust_proxy` | `DRED_TRUST_PROXY` | `false` | Read the client address from `X-Forwarded-For`, as set by the front proxy |

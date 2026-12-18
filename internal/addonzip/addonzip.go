@@ -308,8 +308,8 @@ func checkContents(files map[string]*zip.File) error {
 }
 
 // FlagRule is a call a moderator should look at: a Lua file that mentions Match
-// raises the flag Name. The names are the game API's, to be confirmed against
-// the client before uploads open to strangers (spec 5).
+// raises the flag Name. The names are the game API's libraries; the owner
+// accepted this list (spec 3.4).
 type FlagRule struct{ Name, Match string }
 
 var ReviewRules = []FlagRule{

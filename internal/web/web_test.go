@@ -2014,7 +2014,7 @@ func TestSignedReleases(t *testing.T) {
 
 func TestReportsClaimsAndHiding(t *testing.T) {
 	ctx := context.Background()
-	a := newApp(t, nil)
+	a := newApp(t, func(c *config.Config) { c.ClaimsAgent = config.Agent{Name: "Kaihanga", Email: "agent@example.org"} })
 	a.srvr.reportLimit = ratelimit.New(6000, 1000)
 	staff, player, anon := a.browser(), a.browser(), a.browser()
 	staff.signInStaff()
@@ -2026,6 +2026,12 @@ func TestReportsClaimsAndHiding(t *testing.T) {
 
 	if _, body := anon.get("/p/bezgelor-field-kit"); !strings.Contains(body, "/p/bezgelor-field-kit/report") || !strings.Contains(body, "/p/bezgelor-field-kit/claim") {
 		t.Errorf("project page lacks the report and claim links")
+	}
+	if _, body := anon.get("/p/bezgelor-field-kit/claim"); !strings.Contains(body, `id="claims-agent">Kaihanga, <a href="mailto:agent@example.org">`) {
+		t.Errorf("the claim form does not name the agent")
+	}
+	if _, body := anon.get("/p/bezgelor-field-kit/report"); strings.Contains(body, "claims-agent") {
+		t.Errorf("the report form names the claims agent")
 	}
 	if _, body := anon.get("/p/bezgelor-field-kit/v/1.1.14"); !strings.Contains(body, "/report?v=1.1.14") {
 		t.Errorf("release page lacks its report link")

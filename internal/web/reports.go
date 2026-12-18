@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"dred/internal/catalog"
+	"dred/internal/config"
 )
 
 // Reports and copyright claims (spec 3.7): anyone can report a project or a
@@ -29,6 +30,7 @@ type reportData struct {
 	Contact string
 	Sign    string
 	Error   string
+	Agent   config.Agent // who receives claims, from the config
 }
 
 var reportKinds = []catalog.ReportKind{catalog.ReportMalware, catalog.ReportStolen, catalog.ReportBroken, catalog.ReportAbuse, catalog.ReportOther}
@@ -51,6 +53,7 @@ func (s *Server) renderReport(w http.ResponseWriter, r *http.Request, status int
 	if d.Claim {
 		title = "Copyright claim: " + d.P.Name
 	}
+	d.Agent = s.cfg.ClaimsAgent
 	s.render(w, r, status, "report", title, d)
 }
 
