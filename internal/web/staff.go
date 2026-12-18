@@ -15,6 +15,7 @@ import (
 
 	"dred/internal/addonzip"
 	"dred/internal/catalog"
+	"dred/internal/forge"
 )
 
 var (
@@ -24,6 +25,7 @@ var (
 )
 
 type projectForm struct {
+	Host                                                                                                                    string // "forge": keep the source in a new repository on DRED's forge
 	ID, Kind, Name, Author, Summary, Description, License, SourceURL, IssuesURL, DiscordURL, ExternalURL, Categories, State string
 	Error                                                                                                                   string
 }
@@ -100,7 +102,7 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(g("id")) == "" {
 		r.PostForm.Set("id", catalog.Slugify(g("name")))
 	}
-	f := projectForm{ID: g("id"), Kind: g("kind"), Name: g("name"), Summary: g("summary"), Description: g("description"), License: g("license"),
+	f := projectForm{Host: g("host"), ID: g("id"), Kind: g("kind"), Name: g("name"), Summary: g("summary"), Description: g("description"), License: g("license"),
 		Author: g("author"), SourceURL: g("source_url"), IssuesURL: g("issues_url"), DiscordURL: g("discord_url"), ExternalURL: g("external_url"), Categories: g("categories"), State: g("state")}
 	p, err := f.validate(s.cfg.Bezgelor.Enabled)
 	if err == nil {
@@ -113,7 +115,21 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 			p.State = catalog.StateDraft
 		}
 		p.CreatedAt, p.UpdatedAt = s.now(), s.now()
+		onForge := s.forge != nil && g("host") == "forge"
+		if onForge {
+			// The repository first: a project on the forge never exists without one.
+			if err = s.makeForgeRepo(r.Context(), &p); err != nil {
+				f.Error = err.Error()
+				s.render(w, r, http.StatusUnprocessableEntity, "project_new", "New project", f)
+				return
+			}
+		}
 		err = s.store.CreateProject(r.Context(), p, []int64{v.User.ID})
+		if err != nil && onForge {
+			if derr := s.forge.DeleteRepo(r.Context(), p.ID); derr != nil {
+				s.log.Error("removing the repository of a project that was refused", "project", p.ID, "err", derr)
+			}
+		}
 		if errors.Is(err, catalog.ErrConflict) {
 			err = errors.New(idTakenMsg)
 		} else if errors.Is(err, catalog.ErrNameTaken) {
@@ -549,6 +565,9 @@ func (s *Server) editSave(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	if np.State != p.State {
+		s.syncForge(r.Context(), p, np.State)
+	}
 	s.audit(r, viewerFrom(r).User.ID, "project.edit", "project:"+p.ID, changedFields(p, np))
 	http.Redirect(w, r, "/p/"+p.ID, http.StatusSeeOther)
 }
@@ -587,5 +606,38 @@ func (s *Server) listAfterFirst(ctx context.Context, p catalog.Project) {
 	}
 	if err := s.store.SetProjectState(ctx, p.ID, catalog.StateListed); err != nil {
 		s.log.Error("listing a project after its first release", "project", p.ID, "err", err)
+		return
+	}
+	s.syncForge(ctx, p, catalog.StateListed)
+}
+
+// makeForgeRepo makes the repository of a new project on the forge, private
+// until the project is public, and records it on p.
+func (s *Server) makeForgeRepo(ctx context.Context, p *catalog.Project) error {
+	if err := s.forge.EnsureOrg(ctx); err != nil {
+		s.log.Error("forge organisation", "err", err)
+		return errors.New("The forge is not answering, so the repository could not be made. Try again shortly, or create the project without it.")
+	}
+	repo, err := s.forge.CreateRepo(ctx, p.ID, p.Summary, p.License, !p.State.Public())
+	switch {
+	case errors.Is(err, forge.ErrExists):
+		return errors.New("A repository by that id is on the forge already. Choose another id.")
+	case err != nil:
+		s.log.Error("forge repository", "project", p.ID, "err", err)
+		return errors.New("The forge is not answering, so the repository could not be made. Try again shortly, or create the project without it.")
+	}
+	p.ForgeRepo = repo.FullName
+	return nil
+}
+
+// syncForge shows a project's forge repository when the project is public and
+// hides it otherwise, so a draft or hidden project's source is not public either.
+func (s *Server) syncForge(ctx context.Context, p catalog.Project, state catalog.ProjectState) {
+	if s.forge == nil || p.ForgeRepo == "" {
+		return
+	}
+	_, name, _ := strings.Cut(p.ForgeRepo, "/")
+	if err := s.forge.SetPrivate(ctx, name, !state.Public()); err != nil {
+		s.log.Error("forge repository visibility", "project", p.ID, "err", err)
 	}
 }

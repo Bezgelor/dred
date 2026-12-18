@@ -36,7 +36,8 @@
     <div class="kv">First published<b>{{date $p.CreatedAt}}</b></div>
     {{with .D.Current}}<div class="kv">Client API<b>{{ints .APIVersions}}</b></div>{{if and $.Bezgelor .Bezgelor}}<div class="kv">Bezgelor server<b>{{.Bezgelor}}</b></div>{{end}}{{end}}
   </div>
-  {{if or $p.SourceURL .D.Issues $p.DiscordURL $p.Repo}}<h3>Links</h3><div class="card">
+  {{if or $p.SourceURL .D.Issues $p.DiscordURL $p.Repo $p.ForgeRepo}}<h3>Links</h3><div class="card">
+    {{if and $p.ForgeRepo $.ForgeURL}}<div class="kv">Forge<b><a href="{{$.ForgeURL}}/{{$p.ForgeRepo}}">{{$p.ForgeRepo}}</a></b></div>{{end}}
     {{with .D.RepoName}}<div class="kv">GitHub<b><a href="{{$p.Repo}}" rel="nofollow noopener">{{.}}</a></b></div>{{end}}
     {{with $p.SourceURL}}<div class="kv">Source<b><a href="{{.}}" rel="nofollow noopener">{{.}}</a></b></div>{{end}}
     {{with .D.Issues}}<div class="kv">Issues<b><a href="{{.}}" rel="nofollow noopener">{{.}}</a></b></div>{{end}}

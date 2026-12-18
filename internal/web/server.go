@@ -22,6 +22,7 @@ import (
 	"dred/internal/blob"
 	"dred/internal/catalog"
 	"dred/internal/config"
+	"dred/internal/forge"
 	"dred/internal/github"
 	"dred/internal/mail"
 	"dred/internal/ratelimit"
@@ -62,6 +63,7 @@ type Server struct {
 	scanner    *scan.Scanner  // antivirus (spec 3.4); nil when none is configured
 	signer     signing.Signer // signs release records (spec 3.5); nil on a DRED without one
 	gh         *github.Client // linked GitHub repositories (decision 13)
+	forge      *forge.Client  // DRED's own Forgejo (spec 7); nil when none is configured
 	hookClient *http.Client   // release announcements
 	bg         sync.WaitGroup // announcements in flight
 }
@@ -92,6 +94,9 @@ func New(cfg config.Config, store catalog.Store, blobs *blob.Store, providers []
 	}
 	if cfg.Mail.SMTP != "" {
 		s.mailer = mail.SMTP{Addr: cfg.Mail.SMTP, From: cfg.Mail.From, Username: cfg.Mail.Username, Password: cfg.Mail.Password, TLS: cfg.Mail.TLS}
+	}
+	if cfg.Forge.URL != "" {
+		s.forge = &forge.Client{URL: cfg.Forge.URL, Token: cfg.Forge.Token, Org: cfg.Forge.Org}
 	}
 	if len(cfg.ScanCommand) > 0 {
 		s.scanner = scan.New(cfg.ScanCommand, time.Minute, 2)
@@ -417,7 +422,8 @@ type page struct {
 	CSRF      string
 	Query     string
 	Bezgelor  bool
-	Open      bool // uploads are open to every account with 2-step verification
+	ForgeURL  string // DRED's forge, when there is one
+	Open      bool   // uploads are open to every account with 2-step verification
 	Providers []auth.Provider
 	D         any
 }
@@ -428,7 +434,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 		panic("no template " + name)
 	}
 	p := page{Site: s.cfg.SiteName, Title: title, Viewer: viewerFrom(r), CSRF: s.csrfToken(w, r), Query: r.URL.Query().Get("q"),
-		Bezgelor: s.cfg.Bezgelor.Enabled, Open: s.cfg.OpenUploads, Providers: s.providers, D: data}
+		Bezgelor: s.cfg.Bezgelor.Enabled, ForgeURL: s.cfg.Forge.URL, Open: s.cfg.OpenUploads, Providers: s.providers, D: data}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(status)

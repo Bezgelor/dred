@@ -26,7 +26,11 @@ You need Go 1.26 or newer. It builds without cgo.
 make lint    # gofmt check + go vet
 make test    # all tests
 make build   # bin/dred and bin/oidcstub
+make e2e     # the real binaries and a real forge, end to end
 ```
+
+`make e2e` starts the forge (Forgejo, fetched once by `scripts/forgejo-fetch.sh` and checked against a pinned
+SHA-256; set `FORGEJO` to use one already on disk) beside DRED. DRED and its forge pass or fail together.
 
 The PostgreSQL store's tests skip unless `DRED_TEST_POSTGRES` names a database where they may create and drop
 schemas, for example `DRED_TEST_POSTGRES=postgres://postgres:postgres@127.0.0.1:5432/postgres make test`.
@@ -192,6 +196,14 @@ For automatic imports, set up a webhook on the same page and add it to the repos
 secret, content type `application/json`, the Releases event. A release published on GitHub with one zip is then
 imported at once, as the account that set the webhook up (which must still own the project, or be staff, with 2-step
 verification on). GitHub shows DRED's answer under the webhook's recent deliveries.
+
+### Projects on the forge
+
+With `forge` configured (`url` on a host name of its own, an administrator's `token` in `DRED_FORGE_TOKEN`, and the
+`org` that holds the repositories, `projects` by default), the new-project form offers to keep the source on the
+forge (spec 7.1). The repository is made with the project, at `<forge>/<org>/<project id>`, private while the
+project is a draft or hidden and public while it is listed or archived. Not built yet: forge sign-in with DRED
+accounts, owners as collaborators, and builds from signed tags.
 
 ### Native client mods
 

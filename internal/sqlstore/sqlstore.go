@@ -493,9 +493,9 @@ func (s *Store) CreateProject(ctx context.Context, p catalog.Project, ownerIDs [
 		return err
 	}
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, `INSERT INTO projects (id, kind, name, name_key, author, summary, description, license, source_url, issues_url, discord_url, repo, discovery, external_url, state, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		p.ID, string(p.Kind), p.Name, catalog.NameKey(p.Name), p.Author, p.Summary, p.Description, p.License, p.SourceURL, p.IssuesURL, p.DiscordURL, p.Repo,
+	_, err = tx.ExecContext(ctx, `INSERT INTO projects (id, kind, name, name_key, author, summary, description, license, source_url, issues_url, discord_url, repo, forge_repo, discovery, external_url, state, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.ID, string(p.Kind), p.Name, catalog.NameKey(p.Name), p.Author, p.Summary, p.Description, p.License, p.SourceURL, p.IssuesURL, p.DiscordURL, p.Repo, p.ForgeRepo,
 		b2i(p.Discovery), p.ExternalURL, string(p.State), unix(p.CreatedAt), unix(p.UpdatedAt))
 	if s.d.IsUnique(err) {
 		// The database names one failed constraint and need not pick the id's: a
@@ -526,14 +526,14 @@ func (s *Store) CreateProject(ctx context.Context, p catalog.Project, ownerIDs [
 	return tx.Commit()
 }
 
-const projectCols = `p.id, p.kind, p.name, p.author, p.summary, p.description, p.license, p.source_url, p.issues_url, p.discord_url, p.repo, p.discovery, p.external_url, p.state, p.created_at, p.updated_at,
+const projectCols = `p.id, p.kind, p.name, p.author, p.summary, p.description, p.license, p.source_url, p.issues_url, p.discord_url, p.repo, p.forge_repo, p.discovery, p.external_url, p.state, p.created_at, p.updated_at,
 	(SELECT CAST(COALESCE(SUM(d.count), 0) AS BIGINT) FROM download_counts d JOIN releases r ON r.id = d.release_id WHERE r.project_id = p.id) AS downloads`
 
 func scanProject(sc interface{ Scan(...any) error }) (catalog.Project, error) {
 	var p catalog.Project
 	var kind, state string
 	var c, u, disc int64
-	err := sc.Scan(&p.ID, &kind, &p.Name, &p.Author, &p.Summary, &p.Description, &p.License, &p.SourceURL, &p.IssuesURL, &p.DiscordURL, &p.Repo, &disc, &p.ExternalURL, &state, &c, &u, &p.Downloads)
+	err := sc.Scan(&p.ID, &kind, &p.Name, &p.Author, &p.Summary, &p.Description, &p.License, &p.SourceURL, &p.IssuesURL, &p.DiscordURL, &p.Repo, &p.ForgeRepo, &disc, &p.ExternalURL, &state, &c, &u, &p.Downloads)
 	p.Discovery = disc != 0
 	p.Kind, p.State, p.CreatedAt, p.UpdatedAt = catalog.Kind(kind), catalog.ProjectState(state), fromUnix(c), fromUnix(u)
 	return p, err

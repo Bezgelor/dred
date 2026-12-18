@@ -198,6 +198,7 @@ func (s *Server) setProjectState(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	s.syncForge(r.Context(), p, state)
 	s.audit(r, viewerFrom(r).User.ID, "project.state", "project:"+p.ID, string(p.State)+" to "+string(state)+": "+reason)
 	http.Redirect(w, r, "/p/"+p.ID, http.StatusSeeOther)
 }

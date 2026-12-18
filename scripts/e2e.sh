@@ -1,8 +1,10 @@
 #!/bin/sh
-# End-to-end pass with the real binaries: start the stub OIDC provider and
-# DRED, seed the Field Kit, sign in through the stub as the configured admin,
-# create a project, upload a release, download it and read the API.
-# Needs curl, sha256sum, and free ports 127.0.0.1:18080 and :19000.
+# End-to-end pass with the real binaries: start the stub OIDC provider, the
+# forge (the pinned Forgejo, fetched by scripts/forgejo-fetch.sh unless FORGEJO
+# names one) and DRED, seed the Field Kit, sign in through the stub as the
+# configured admin, create projects (one on the forge), upload a release,
+# download it and read the API. DRED and its forge pass or fail together.
+# Needs curl, git, sha256sum, and free ports 127.0.0.1:18080, :19000 and :13000.
 # Usage: make build && scripts/e2e.sh
 set -eu
 
@@ -11,6 +13,9 @@ WORK=$(mktemp -d)
 JAR=$WORK/cookies
 DRED=http://127.0.0.1:18080
 STUB=http://127.0.0.1:19000
+# The forge on a host name of its own (spec 5): localhost, where DRED is 127.0.0.1.
+FORGE=http://localhost:13000
+FORGEJO=${FORGEJO:-$(sh "$(dirname "$0")/forgejo-fetch.sh")}
 PIDS=""
 cleanup() { for p in $PIDS; do kill "$p" 2>/dev/null || true; done; }
 trap cleanup EXIT
@@ -18,9 +23,51 @@ trap cleanup EXIT
 fail() { echo "E2E FAIL: $*" >&2; exit 1; }
 ok() { echo "ok   $*"; }
 
+# The forge: a fresh Forgejo with an administrator whose token DRED uses.
+FJ=$WORK/forgejo
+mkdir -p "$FJ/custom/conf"
+cat > "$FJ/custom/conf/app.ini" <<EOF
+APP_NAME = DRED forge (e2e)
+RUN_USER = $(id -un)
+WORK_PATH = $FJ
+[server]
+HTTP_ADDR = 127.0.0.1
+HTTP_PORT = 13000
+ROOT_URL = $FORGE/
+DISABLE_SSH = true
+OFFLINE_MODE = true
+[database]
+DB_TYPE = sqlite3
+PATH = $FJ/data/forgejo.db
+[repository]
+ROOT = $FJ/repos
+[security]
+INSTALL_LOCK = true
+SECRET_KEY = e2e-only-secret-key
+[service]
+DISABLE_REGISTRATION = true
+[log]
+MODE = file
+ROOT_PATH = $FJ/log
+LEVEL = Warn
+EOF
+# Forgejo will not run as root unless its config says so; the test run's container is root.
+if [ "$(id -u)" = 0 ]; then sed -i '1i I_AM_BEING_UNSAFE_RUNNING_AS_ROOT = true' "$FJ/custom/conf/app.ini"; fi
+fj() { "$FORGEJO" --work-path "$FJ" --config "$FJ/custom/conf/app.ini" "$@"; }
+fj migrate >"$WORK/forgejo-migrate.log" 2>&1 || fail "forgejo migrate: $(tail -5 "$WORK/forgejo-migrate.log")"
+fj admin user create --username dred-admin --password "e2e-$(date +%s)-pass" --email admin@example.invalid --admin --must-change-password=false >/dev/null || fail "forgejo admin user"
+FORGE_TOKEN=$(fj admin user generate-access-token --username dred-admin --token-name dred --scopes all --raw 2>/dev/null | tail -n 1) || fail "forgejo token"
+case "$FORGE_TOKEN" in *[!0-9a-f]* | "") fail "forgejo token: not a token";; esac
+fj web >"$WORK/forgejo.log" 2>&1 &
+PIDS="$PIDS $!"
+for i in $(seq 100); do curl -fs "$FORGE/api/healthz" >/dev/null 2>&1 && break; sleep 0.2; done
+curl -fs "$FORGE/api/healthz" >/dev/null || fail "the forge did not start: $(tail -5 "$WORK/forgejo.log")"
+ok "forge: Forgejo $(curl -fs "$FORGE/api/v1/version" | sed 's/.*"version":"\([^"]*\)".*/\1/') up, administrator token made"
+
 cat > "$WORK/dred.json" <<EOF
 {"listen": "127.0.0.1:18080", "base_url": "$DRED", "data_dir": "$WORK/data", "local_passwords": true,
  "admins": ["stub:1001"], "bezgelor": {"enabled": true}, "signer_socket": "$WORK/signer.sock",
+ "forge": {"url": "$FORGE", "token": "$FORGE_TOKEN"},
  "providers": [{"name": "stub", "label": "Bezgelor", "type": "oidc", "issuer": "$STUB", "client_id": "dred", "client_secret": "dev-secret"}]}
 EOF
 
@@ -33,8 +80,8 @@ PIDS="$PIDS $!"
 for i in $(seq 50); do [ -S "$WORK/signer.sock" ] && break; sleep 0.1; done
 [ -S "$WORK/signer.sock" ] || fail "the signing service did not start: $(cat "$WORK/signer.log")"
 ok "signer: key made once, service listening on its socket"
-"$BIN/dred" migrate -config "$WORK/dred.json" | grep -q "schema at version 11" || fail "migrate"
-ok "migrate: schema at version 11"
+"$BIN/dred" migrate -config "$WORK/dred.json" | grep -q "schema at version 12" || fail "migrate"
+ok "migrate: schema at version 12"
 "$BIN/dred" seed-fieldkit -config "$WORK/dred.json" | grep -q "listed bezgelor-field-kit" || fail "seed"
 "$BIN/dred" seed-fieldkit -config "$WORK/dred.json" | grep -q "nothing to do" || fail "seed is not idempotent"
 ok "seed-fieldkit: listed, and a second run changes nothing"
@@ -88,6 +135,19 @@ ok "2-step: staff are sent to turn it on; turned on with a code"
 	-d license=MIT -d state=listed --data-urlencode "summary=An end-to-end test addon")" = 303 ] || fail "create project"
 ok "staff created project e2e-addon"
 
+# A project on the forge: its repository is made with it, public while the project is.
+[ "$(code -X POST "$DRED/projects" --data-urlencode "csrf=$CSRF" -d id=e2e-forged -d name="E2E Forged" -d kind=addon \
+	-d license=MIT -d state=listed -d host=forge --data-urlencode "summary=Kept on the forge")" = 303 ] || fail "create project on the forge: $(tail -3 "$WORK/dred.log")"
+c "$DRED/p/e2e-forged" | grep -q "href=\"$FORGE/projects/e2e-forged\"" || fail "the project page does not link its repository"
+git clone -q "$FORGE/projects/e2e-forged.git" "$WORK/clone" 2>"$WORK/clone.log" || fail "clone: $(cat "$WORK/clone.log")"
+[ -f "$WORK/clone/README.md" ] || fail "the new repository has no first commit"
+ok "forge: project e2e-forged has a public repository, cloned anonymously"
+[ "$(code -X POST "$DRED/p/e2e-forged/state" --data-urlencode "csrf=$CSRF" -d state=hidden -d reason=e2e)" = 303 ] || fail "hide"
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$FORGE/projects/e2e-forged")" = 404 ] || fail "a hidden project's repository is still public"
+[ "$(code -X POST "$DRED/p/e2e-forged/state" --data-urlencode "csrf=$CSRF" -d state=listed -d reason=e2e)" = 303 ] || fail "list again"
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$FORGE/projects/e2e-forged")" = 200 ] || fail "a listed project's repository stays private"
+ok "forge: hiding the project hides its repository; listing shows it again"
+
 # Upload: the fixture zip names bezgelor-field-kit in dred.json, so it is refused for e2e-addon...
 ZIP=$WORK/fk.zip
 curl -fs -o "$ZIP" "$DRED/p/bezgelor-field-kit/v/1.1.14/download" || fail "download"
@@ -111,8 +171,8 @@ c "$DRED/api/v1/projects/bezgelor-field-kit/releases/1.1.14" | grep -q '"signatu
 c "$DRED/api/v1/key" | grep -q '"algorithm": "ed25519"' || fail "no public key"
 grep -q '"project":"bezgelor-field-kit"' "$WORK/signed.log" || fail "the signing service did not log the record"
 ok "the release carries a signed record, the key is published, the service logged it"
-c "$DRED/api/v1/projects?q=e2e" | grep -q '"total": 1' || fail "search"
-ok "API search finds e2e-addon"
+c "$DRED/api/v1/projects?q=e2e" | grep -q '"total": 2' || fail "search"
+ok "API search finds e2e-addon and e2e-forged"
 c "$DRED/staff/audit" | grep -q "project.create" || fail "audit"
 ok "audit log holds project.create"
 

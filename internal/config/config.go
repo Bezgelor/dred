@@ -44,6 +44,13 @@ type GitHub struct {
 	Token string `json:"token,omitempty"` // optional, read-only; raises GitHub's rate limit (DRED_GITHUB_TOKEN)
 }
 
+// Forge is DRED's own Forgejo (spec section 7), on its own origin.
+type Forge struct {
+	URL   string `json:"url,omitempty"`   // e.g. https://git.dred.example.org; empty: no forge
+	Token string `json:"token,omitempty"` // an administrator's access token (DRED_FORGE_TOKEN)
+	Org   string `json:"org,omitempty"`   // the organisation holding project repositories; default "projects"
+}
+
 // Announce sends a line about each published release of a public project.
 type Announce struct {
 	DiscordWebhook string `json:"discord_webhook,omitempty"` // a Discord channel webhook URL (DRED_DISCORD_WEBHOOK)
@@ -80,6 +87,7 @@ type Config struct {
 	ScanCommand    []string   `json:"scan_command,omitempty"` // the antivirus command, the file on standard input (spec 3.4); empty: no scan
 	Mail           Mail       `json:"mail"`
 	SignerSocket   string     `json:"signer_socket,omitempty"` // unix socket of the signing service (spec 3.5); empty: releases are not signed
+	Forge          Forge      `json:"forge"`
 }
 
 // LocalProvider is the reserved name of password accounts.
@@ -131,6 +139,9 @@ func (c *Config) applyEnv(getenv func(string) string) error {
 		"DRED_GITHUB_TOKEN":    &c.GitHub.Token,
 		"DRED_DISCORD_WEBHOOK": &c.Announce.DiscordWebhook,
 		"DRED_SIGNER_SOCKET":   &c.SignerSocket,
+		"DRED_FORGE_URL":       &c.Forge.URL,
+		"DRED_FORGE_TOKEN":     &c.Forge.Token,
+		"DRED_FORGE_ORG":       &c.Forge.Org,
 		"DRED_SMTP":            &c.Mail.SMTP,
 		"DRED_MAIL_FROM":       &c.Mail.From,
 		"DRED_SMTP_USER":       &c.Mail.Username,
@@ -272,6 +283,26 @@ func (c *Config) validate() error {
 		case "", "starttls", "implicit", "none":
 		default:
 			return errors.New("mail.tls: starttls, implicit or none")
+		}
+	}
+	if c.Forge.URL != "" {
+		fu, err := url.Parse(c.Forge.URL)
+		if err != nil || (fu.Scheme != "http" && fu.Scheme != "https") || fu.Host == "" || (fu.Path != "" && fu.Path != "/") || fu.RawQuery != "" {
+			return fmt.Errorf("forge.url %q: want an http(s) origin such as https://git.dred.example.org", c.Forge.URL)
+		}
+		// Spec 5: repository content is written by authors, so it never shares DRED's origin.
+		if strings.EqualFold(fu.Hostname(), u.Hostname()) {
+			return errors.New("forge.url: the forge needs a host name of its own, not DRED's (spec 5)")
+		}
+		c.Forge.URL = strings.TrimSuffix(c.Forge.URL, "/")
+		if c.Forge.Token == "" {
+			return errors.New("forge.token: an administrator's token is needed when forge.url is set")
+		}
+		if c.Forge.Org == "" {
+			c.Forge.Org = "projects"
+		}
+		if !nameRe.MatchString(c.Forge.Org) {
+			return fmt.Errorf("forge.org %q: lower case letters, digits and dashes", c.Forge.Org)
 		}
 	}
 	if len(c.ScanCommand) > 0 && strings.TrimSpace(c.ScanCommand[0]) == "" {

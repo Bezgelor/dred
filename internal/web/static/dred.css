@@ -107,3 +107,7 @@ td{vertical-align:baseline}
 .help h3:first-child{margin-top:0}
 .help p{margin:0 0 8px;line-height:1.5}
 @media (max-width:820px){.formcols{grid-template-columns:1fr}}
+fieldset.host{border:0;padding:0;margin:12px 0 0}
+fieldset.host legend{color:var(--steel2);font-size:13px;margin-bottom:4px}
+fieldset.host .check{display:flex;gap:8px;align-items:center;margin:4px 0}
+fieldset.host .check input{width:auto;height:auto}

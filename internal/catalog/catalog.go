@@ -289,6 +289,7 @@ type Project struct {
 	IssuesURL   string
 	DiscordURL  string
 	Repo        string // linked GitHub repository (https://github.com/owner/name), decision 13; empty if none
+	ForgeRepo   string // the project's repository on DRED's forge (org/name), spec 7.1; empty if none
 	Discovery   bool   // listed for discovery only (spec 1.4.1): not built, hosted or installed by DRED
 	ExternalURL string // a discovery listing's link to its author's page
 	Categories  []string

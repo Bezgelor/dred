@@ -144,3 +144,26 @@ func TestScanSignerAndOpenUploads(t *testing.T) {
 		t.Errorf("a blank scan command: %v", err)
 	}
 }
+
+func TestForge(t *testing.T) {
+	c, err := Load("", env(map[string]string{"DRED_BASE_URL": "https://dred.example.org", "DRED_FORGE_URL": "https://git.dred.example.org/", "DRED_FORGE_TOKEN": "t0ken"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Forge.URL != "https://git.dred.example.org" || c.Forge.Org != "projects" || c.Forge.Token != "t0ken" {
+		t.Fatalf("%+v", c.Forge)
+	}
+	for name, e := range map[string]map[string]string{
+		"same host":    {"DRED_BASE_URL": "https://dred.example.org", "DRED_FORGE_URL": "https://dred.example.org:3000", "DRED_FORGE_TOKEN": "t"},
+		"a path":       {"DRED_BASE_URL": "https://dred.example.org", "DRED_FORGE_URL": "https://dred.example.org/git", "DRED_FORGE_TOKEN": "t"},
+		"no token":     {"DRED_FORGE_URL": "https://git.example.org"},
+		"bad org":      {"DRED_FORGE_URL": "https://git.example.org", "DRED_FORGE_TOKEN": "t", "DRED_FORGE_ORG": "Not Ok"},
+		"not a origin": {"DRED_FORGE_URL": "git.example.org", "DRED_FORGE_TOKEN": "t"},
+	} {
+		if _, err := Load("", env(e)); err == nil {
+			t.Errorf("%s: accepted", name)
+		} else if strings.Contains(err.Error(), "t0ken") {
+			t.Errorf("%s: the error shows the token", name)
+		}
+	}
+}

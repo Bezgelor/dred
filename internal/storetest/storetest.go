@@ -38,6 +38,7 @@ func Run(t *testing.T, open func(t *testing.T) catalog.Store) {
 		{"Reports", testReports},
 		{"UpdateProject", testUpdateProject},
 		{"BansAndOwners", testBansAndOwners},
+		{"ForgeRepos", testForgeRepos},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, open(t)) })
@@ -797,5 +798,20 @@ func testBansAndOwners(t *testing.T, s catalog.Store) {
 	}
 	if err := s.RemoveProjectOwner(ctx, "bezgelor-field-kit", other.ID); !errors.Is(err, catalog.ErrConflict) {
 		t.Errorf("removing from a project with one owner: %v", err)
+	}
+}
+
+func testForgeRepos(t *testing.T, s catalog.Store) {
+	owner := seedCatalogue(t, s)
+	now := time.Unix(1_800_000_000, 0)
+	p := catalog.Project{ID: "on-forge", Kind: catalog.KindAddon, Name: "On Forge", License: "MIT", ForgeRepo: "projects/on-forge", State: catalog.StateDraft, CreatedAt: now, UpdatedAt: now}
+	if err := s.CreateProject(ctx, p, []int64{owner.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Project(ctx, "on-forge"); err != nil || got.ForgeRepo != "projects/on-forge" {
+		t.Errorf("forge repo: %q %v", got.ForgeRepo, err)
+	}
+	if got, _ := s.Project(ctx, "gemini-lib"); got.ForgeRepo != "" {
+		t.Errorf("a project not on the forge: %q", got.ForgeRepo)
 	}
 }

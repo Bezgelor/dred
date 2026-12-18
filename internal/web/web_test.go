@@ -2515,3 +2515,147 @@ func TestNewProjectsStayDraftsUntilFirstRelease(t *testing.T) {
 		t.Errorf("anonymous sees a draft: %d", resp.StatusCode)
 	}
 }
+
+// fakeForge is a Forgejo that keeps repositories and whether each is private.
+type fakeForge struct {
+	mu      sync.Mutex
+	private map[string]bool
+	down    bool
+	deleted []string
+}
+
+func (f *fakeForge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.down || r.Header.Get("Authorization") != "token forge-admin" {
+		http.Error(w, "unavailable", http.StatusBadGateway)
+		return
+	}
+	path := strings.TrimPrefix(r.URL.Path, "/api/v1")
+	var in struct {
+		Name    string `json:"name"`
+		Private *bool  `json:"private"`
+	}
+	json.NewDecoder(r.Body).Decode(&in)
+	switch {
+	case path == "/orgs/projects":
+	case r.Method == "POST" && path == "/orgs/projects/repos":
+		if _, ok := f.private[in.Name]; ok {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		f.private[in.Name] = *in.Private
+		w.WriteHeader(http.StatusCreated)
+		fmt.Fprintf(w, `{"full_name":"projects/%s","default_branch":"main"}`, in.Name)
+	case strings.HasPrefix(path, "/repos/projects/"):
+		name := strings.TrimPrefix(path, "/repos/projects/")
+		if _, ok := f.private[name]; !ok {
+			http.NotFound(w, r)
+			return
+		}
+		switch r.Method {
+		case "PATCH":
+			f.private[name] = *in.Private
+		case "DELETE":
+			delete(f.private, name)
+			f.deleted = append(f.deleted, name)
+		}
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func (f *fakeForge) state(name string) (private, ok bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	private, ok = f.private[name]
+	return
+}
+
+func TestProjectsOnTheForge(t *testing.T) {
+	ctx := context.Background()
+	ff := &fakeForge{private: map[string]bool{"taken": false}}
+	fs := httptest.NewServer(ff)
+	defer fs.Close()
+	a := newApp(t, func(c *config.Config) {
+		c.OpenUploads = true
+		c.Forge = config.Forge{URL: fs.URL, Token: "forge-admin", Org: "projects"}
+	})
+	player, staff, anon := a.browser(), a.browser(), a.browser()
+	staff.signInStaff()
+	player.signIn("stub", a.stub, "player-7")
+	player.enrol("player-7")
+	mk := func(b *browser, id, host string) (*http.Response, string) {
+		return b.post("/projects", url.Values{"id": {id}, "name": {"Name " + id}, "kind": {"addon"}, "license": {"MIT"}, "state": {"listed"}, "host": {host}})
+	}
+
+	if _, body := player.get("/projects/new"); !strings.Contains(body, `name="host" value="forge"`) || !strings.Contains(body, fs.URL) {
+		t.Errorf("the form offers the forge:\n%s", body)
+	}
+	// A new author's project is a draft, so its repository starts private.
+	if resp, body := mk(player, "mine", "forge"); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("create on the forge: %d\n%s", resp.StatusCode, body)
+	}
+	if private, ok := ff.state("mine"); !ok || !private {
+		t.Errorf("a draft's repository: made %v, private %v", ok, private)
+	}
+	if p, _ := a.store.Project(ctx, "mine"); p.ForgeRepo != "projects/mine" {
+		t.Errorf("recorded repo: %q", p.ForgeRepo)
+	}
+	if _, body := player.get("/p/mine"); !strings.Contains(body, `href="`+fs.URL+`/projects/mine"`) {
+		t.Errorf("the page links the repository")
+	}
+	// Staff list at once, so the repository is public; hiding the project hides it.
+	if resp, _ := mk(staff, "theirs", "forge"); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("staff create: %d", resp.StatusCode)
+	}
+	if private, _ := ff.state("theirs"); private {
+		t.Errorf("a listed project's repository is private")
+	}
+	if resp, _ := staff.post("/p/theirs/state", url.Values{"state": {"hidden"}, "reason": {"spam"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("hide: %d", resp.StatusCode)
+	}
+	if private, _ := ff.state("theirs"); !private {
+		t.Errorf("a hidden project's repository is still public")
+	}
+	if resp, _ := staff.post("/p/theirs/state", url.Values{"state": {"listed"}, "reason": {"cleared"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("list: %d", resp.StatusCode)
+	}
+	if private, _ := ff.state("theirs"); private {
+		t.Errorf("a listed-again project's repository stays private")
+	}
+	// Not on the forge: no repository.
+	if resp, _ := mk(player, "plain", ""); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("create elsewhere: %d", resp.StatusCode)
+	}
+	if _, ok := ff.state("plain"); ok {
+		t.Errorf("a repository was made for a project not on the forge")
+	}
+	// A name the forge already has is refused, and no project is made.
+	if resp, body := mk(player, "taken", "forge"); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "on the forge already") {
+		t.Errorf("taken on the forge: %d", resp.StatusCode)
+	}
+	if _, err := a.store.Project(ctx, "taken"); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("a project was made without its repository: %v", err)
+	}
+	// A refused project takes its new repository with it.
+	if resp, _ := mk(player, "plain", "forge"); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("an id in use: %d", resp.StatusCode)
+	}
+	if _, ok := ff.state("plain"); ok || len(ff.deleted) != 1 || ff.deleted[0] != "plain" {
+		t.Errorf("the repository of a refused project stays: %v", ff.deleted)
+	}
+	// The forge down: nothing is made, and the author is told.
+	ff.mu.Lock()
+	ff.down = true
+	ff.mu.Unlock()
+	if resp, body := mk(player, "later", "forge"); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "forge is not answering") {
+		t.Errorf("forge down: %d", resp.StatusCode)
+	}
+	if _, err := a.store.Project(ctx, "later"); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("a project was made while the forge was down")
+	}
+	if _, body := anon.get("/projects/new"); strings.Contains(body, `name="host"`) {
+		t.Errorf("anonymous sees the form")
+	}
+}
