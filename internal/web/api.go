@@ -47,8 +47,16 @@ type apiProject struct {
 	// Discovery: listed for discovery only (spec 1.4.1), not built, hosted or
 	// installed by DRED; ExternalURL is its author's page. Left out of lists
 	// unless ?discovery=1.
-	Discovery   bool   `json:"discovery,omitempty"`
-	ExternalURL string `json:"external_url,omitempty"`
+	Discovery   bool            `json:"discovery,omitempty"`
+	ExternalURL string          `json:"external_url,omitempty"`
+	Screenshots []apiScreenshot `json:"screenshots,omitempty"`
+}
+
+type apiScreenshot struct {
+	URL     string `json:"url"`
+	Width   int    `json:"width"`
+	Height  int    `json:"height"`
+	Caption string `json:"caption,omitempty"`
 }
 
 type apiFile struct {
@@ -215,6 +223,15 @@ func (s *Server) apiProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a := s.toAPIProject(p, true)
+	shots, err := s.store.Screenshots(r.Context(), p.ID)
+	if err != nil {
+		s.log.Error("api screenshots", "err", err)
+		writeJSONError(w, http.StatusInternalServerError, "server error")
+		return
+	}
+	for _, sc := range shots {
+		a.Screenshots = append(a.Screenshots, apiScreenshot{URL: s.cfg.BaseURL + screenshotPath(sc), Width: sc.Width, Height: sc.Height, Caption: sc.Caption})
+	}
 	a.Latest = map[string]string{}
 	for _, l := range latestByChannel(rs) {
 		a.Latest[string(l.Channel)] = l.Release.Version.String()

@@ -499,6 +499,9 @@ type editData struct {
 	P    catalog.Project
 	F    projectForm
 	Lock bool // a hidden project's state is for moderators to change
+	// Screenshots, managed on the same page with forms of their own.
+	Shots     []catalog.Screenshot
+	ShotError string
 }
 
 func formFromProject(p catalog.Project) projectForm {
@@ -515,7 +518,12 @@ func (s *Server) editForm(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.render(w, r, http.StatusOK, "project_edit", "Edit "+p.Name, editData{P: p, F: formFromProject(p), Lock: s.editLocked(r, p)})
+	shots, err := s.store.Screenshots(r.Context(), p.ID)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "project_edit", "Edit "+p.Name, editData{P: p, F: formFromProject(p), Lock: s.editLocked(r, p), Shots: shots})
 }
 
 func (s *Server) editSave(w http.ResponseWriter, r *http.Request) {
@@ -537,7 +545,8 @@ func (s *Server) editSave(w http.ResponseWriter, r *http.Request) {
 	}
 	fail := func(status int, msg string) {
 		f.Error = msg
-		s.render(w, r, status, "project_edit", "Edit "+p.Name, editData{P: p, F: f, Lock: lock})
+		shots, _ := s.store.Screenshots(r.Context(), p.ID)
+		s.render(w, r, status, "project_edit", "Edit "+p.Name, editData{P: p, F: f, Lock: lock, Shots: shots})
 	}
 	np, err := f.validate(s.cfg.Bezgelor.Enabled)
 	if err != nil {

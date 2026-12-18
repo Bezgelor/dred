@@ -397,6 +397,19 @@ type Report struct {
 // Open reports whether the report still waits for a moderator.
 func (r Report) Open() bool { return r.ResolvedAt.IsZero() }
 
+// Screenshot is one picture on a project's page (spec 3.2), stored re-encoded.
+type Screenshot struct {
+	ID        int64
+	ProjectID string
+	SHA256    string // of the re-encoded file, its name in the blob store
+	Ext       string // ".png" or ".jpg"
+	Width     int
+	Height    int
+	Caption   string
+	CreatedBy int64
+	CreatedAt time.Time
+}
+
 // BuildState is where a build on the forge's runners stands (spec 7).
 type BuildState string
 
@@ -578,6 +591,12 @@ type Store interface {
 	RevokeProjectToken(ctx context.Context, projectID string, id int64, at time.Time) error
 	// ProjectTokenByHash finds an active token and stamps its last use. ErrNotFound: unknown or revoked.
 	ProjectTokenByHash(ctx context.Context, hash string, at time.Time) (ProjectToken, error)
+
+	// Screenshots (spec 3.2), oldest first.
+	AddScreenshot(ctx context.Context, sc Screenshot) (Screenshot, error)
+	Screenshots(ctx context.Context, projectID string) ([]Screenshot, error)
+	// DeleteScreenshot removes one of a project's screenshots. ErrNotFound: no such screenshot on the project.
+	DeleteScreenshot(ctx context.Context, projectID string, id int64) error
 
 	// Builds (spec 7). CreateBuild: ErrConflict when the project has a build of that tag.
 	CreateBuild(ctx context.Context, b Build, tokenHash string) (Build, error)

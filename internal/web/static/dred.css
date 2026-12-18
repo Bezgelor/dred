@@ -111,3 +111,10 @@ fieldset.host{border:0;padding:0;margin:12px 0 0}
 fieldset.host legend{color:var(--steel2);font-size:13px;margin-bottom:4px}
 fieldset.host .check{display:flex;gap:8px;align-items:center;margin:4px 0}
 fieldset.host .check input{width:auto;height:auto}
+
+/* Screenshots on a project's page and its edit page. */
+.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin:10px 0}
+.shots figure{margin:0}
+.shots img{display:block;width:100%;height:auto;border:1px solid var(--line)}
+.shots figcaption{font-size:.9em;color:var(--dim);margin-top:4px}
+.shots form{margin-top:6px}

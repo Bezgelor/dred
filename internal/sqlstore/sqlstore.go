@@ -1233,3 +1233,34 @@ func (s *Store) Builds(ctx context.Context, projectID string, limit int) ([]cata
 	}
 	return out, rows.Err()
 }
+
+// --- Screenshots ------------------------------------------------------------
+
+func (s *Store) AddScreenshot(ctx context.Context, sc catalog.Screenshot) (catalog.Screenshot, error) {
+	err := s.db.QueryRowContext(ctx, `INSERT INTO screenshots (project_id, sha256, ext, width, height, caption, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+		sc.ProjectID, sc.SHA256, sc.Ext, sc.Width, sc.Height, sc.Caption, sc.CreatedBy, unix(sc.CreatedAt)).Scan(&sc.ID)
+	return sc, err
+}
+
+func (s *Store) Screenshots(ctx context.Context, projectID string) ([]catalog.Screenshot, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, project_id, sha256, ext, width, height, caption, created_by, created_at FROM screenshots WHERE project_id = ? ORDER BY id`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.Screenshot
+	for rows.Next() {
+		var sc catalog.Screenshot
+		var c int64
+		if err := rows.Scan(&sc.ID, &sc.ProjectID, &sc.SHA256, &sc.Ext, &sc.Width, &sc.Height, &sc.Caption, &sc.CreatedBy, &c); err != nil {
+			return nil, err
+		}
+		sc.CreatedAt = fromUnix(c)
+		out = append(out, sc)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) DeleteScreenshot(ctx context.Context, projectID string, id int64) error {
+	return oneRow(s.db.ExecContext(ctx, `DELETE FROM screenshots WHERE project_id = ? AND id = ?`, projectID, id))
+}

@@ -153,6 +153,7 @@ type projectData struct {
 	CanEdit    bool
 	RepoName   string // owner/name of a linked GitHub repository
 	Issues     string // the issues link: the project's, else the linked repository's
+	Shots      []catalog.Screenshot
 }
 
 // latestByChannel picks the newest published release of each channel
@@ -206,6 +207,10 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(d.Latest) > 0 {
 		d.Current = &d.Latest[0].Release
+	}
+	if d.Shots, err = s.store.Screenshots(r.Context(), p.ID); err != nil {
+		s.serverError(w, r, err)
+		return
 	}
 	if v := viewerFrom(r); v != nil && v.Publisher && s.privileged(r, p) {
 		d.CanEdit = true

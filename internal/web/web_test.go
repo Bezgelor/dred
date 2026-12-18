@@ -11,10 +11,15 @@ import (
 	"dred/internal/scan"
 	"dred/internal/signing"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/crc32"
+	"image"
+	"image/jpeg"
+	"image/png"
 	"io"
 	"log/slog"
 	"mime/multipart"
@@ -3139,4 +3144,135 @@ func TestForgeBuilds(t *testing.T) {
 func sha256Hex(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
+}
+
+func pngWithText(t *testing.T, w, h int, text string) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	data := buf.Bytes()
+	// A tEXt chunk after IHDR (8-byte signature, then 25 bytes of IHDR).
+	chunk := func(typ string, body []byte) []byte {
+		var c bytes.Buffer
+		binary.Write(&c, binary.BigEndian, uint32(len(body)))
+		c.WriteString(typ)
+		c.Write(body)
+		binary.Write(&c, binary.BigEndian, crc32.ChecksumIEEE(append([]byte(typ), body...)))
+		return c.Bytes()
+	}
+	out := append([]byte{}, data[:33]...)
+	out = append(out, chunk("tEXt", []byte("Comment\x00"+text))...)
+	return append(out, data[33:]...)
+}
+
+func TestScreenshots(t *testing.T) {
+	a := newApp(t, nil)
+	staff, anon := a.browser(), a.browser()
+	staff.signInStaff()
+	for _, id := range []string{"shown", "hush"} {
+		state := map[string]string{"shown": "listed", "hush": "draft"}[id]
+		if resp, _ := staff.post("/projects", url.Values{"id": {id}, "name": {"Name " + id}, "kind": {"addon"}, "license": {"MIT"}, "state": {state}}); resp.StatusCode != http.StatusSeeOther {
+			t.Fatalf("create %s: %d", id, resp.StatusCode)
+		}
+	}
+	add := func(b *browser, project string, data []byte, caption string) (*http.Response, string) {
+		var buf bytes.Buffer
+		mw := multipart.NewWriter(&buf)
+		mw.WriteField("csrf", b.csrf())
+		mw.WriteField("caption", caption)
+		if data != nil {
+			fw, _ := mw.CreateFormFile("file", "shot.png")
+			fw.Write(data)
+		}
+		mw.Close()
+		req, _ := http.NewRequest(http.MethodPost, a.srv.URL+"/p/"+project+"/screenshots", &buf)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		return b.do(req)
+	}
+
+	secret := "taken at 51.5N 0.1W"
+	if resp, body := add(staff, "shown", pngWithText(t, 64, 48, secret), "The bar"); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("add: %d\n%s", resp.StatusCode, body)
+	}
+	var jbuf bytes.Buffer
+	jpeg.Encode(&jbuf, image.NewRGBA(image.Rect(0, 0, 32, 32)), nil)
+	exif := append([]byte{0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x1A}, []byte("Exif\x00\x00GPS 51.5N 0.1W....")...)
+	withExif := append(exif, jbuf.Bytes()[2:]...)
+	if resp, body := add(staff, "shown", withExif, ""); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("add jpeg: %d\n%s", resp.StatusCode, body)
+	}
+	shots, _ := a.store.Screenshots(context.Background(), "shown")
+	if len(shots) != 2 || shots[0].Ext != ".png" || shots[0].Width != 64 || shots[0].Caption != "The bar" || shots[1].Ext != ".jpg" {
+		t.Fatalf("stored: %+v", shots)
+	}
+	for _, sc := range shots {
+		resp, body := anon.get(screenshotPath(sc))
+		if resp.StatusCode != http.StatusOK || strings.Contains(body, "51.5N") || !strings.Contains(resp.Header.Get("Cache-Control"), "immutable") {
+			t.Errorf("%s: %d, cache %q, metadata kept %v", sc.Ext, resp.StatusCode, resp.Header.Get("Cache-Control"), strings.Contains(body, "51.5N"))
+		}
+	}
+	if _, body := anon.get("/p/shown"); !strings.Contains(body, `<img src="`+screenshotPath(shots[0])+`" width="64" height="48" alt="The bar"`) {
+		t.Errorf("the project page does not show it:\n%s", body)
+	}
+	if _, body := anon.get("/api/v1/projects/shown"); !strings.Contains(body, `"url": "`+a.srv.URL+screenshotPath(shots[0])+`"`) {
+		t.Errorf("the API does not list it:\n%s", body)
+	}
+
+	// Refused: not an image, a header claiming a huge picture, a long caption, someone else's project.
+	huge := pngWithText(t, 8, 8, "x")
+	binary.BigEndian.PutUint32(huge[16:], 100000)
+	binary.BigEndian.PutUint32(huge[20:], 100000)
+	binary.BigEndian.PutUint32(huge[29:], crc32.ChecksumIEEE(huge[12:29]))
+	for name, c := range map[string]struct {
+		data    []byte
+		caption string
+		want    int
+	}{
+		"not an image": {[]byte("GIF89a not really"), "", http.StatusUnprocessableEntity},
+		"huge":         {huge, "", http.StatusUnprocessableEntity},
+		"no file":      {nil, "", http.StatusUnprocessableEntity},
+		"long caption": {pngWithText(t, 4, 4, ""), strings.Repeat("c", 201), http.StatusUnprocessableEntity},
+	} {
+		if resp, body := add(staff, "shown", c.data, c.caption); resp.StatusCode != c.want {
+			t.Errorf("%s: %d\n%s", name, resp.StatusCode, body)
+		}
+	}
+	player := a.browser()
+	player.signIn("stub", a.stub, "player-7")
+	if resp, _ := add(player, "shown", pngWithText(t, 4, 4, ""), ""); resp.StatusCode == http.StatusSeeOther {
+		t.Errorf("a stranger added a screenshot")
+	}
+	for i := 0; i < 6; i++ {
+		add(staff, "shown", pngWithText(t, 4+i, 4, ""), "")
+	}
+	if resp, _ := add(staff, "shown", pngWithText(t, 20, 4, ""), ""); resp.StatusCode != http.StatusConflict {
+		t.Errorf("a ninth screenshot: %d", resp.StatusCode)
+	}
+
+	// A draft's screenshots are for its owners and staff only.
+	add(staff, "hush", pngWithText(t, 5, 5, ""), "")
+	hush, _ := a.store.Screenshots(context.Background(), "hush")
+	if resp, _ := anon.get(screenshotPath(hush[0])); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("a draft's screenshot for anyone: %d", resp.StatusCode)
+	}
+	if resp, _ := staff.get(screenshotPath(hush[0])); resp.StatusCode != http.StatusOK || resp.Header.Get("Cache-Control") != "private, no-store" {
+		t.Errorf("a draft's screenshot for staff: %d %q", resp.StatusCode, resp.Header.Get("Cache-Control"))
+	}
+	if resp, _ := anon.get("/p/shown/s/" + hush[0].SHA256 + hush[0].Ext); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("another project's screenshot through a public one: %d", resp.StatusCode)
+	}
+
+	// Removing one.
+	if resp, _ := staff.post(fmt.Sprintf("/p/shown/screenshots/%d/delete", shots[0].ID), url.Values{}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("remove: %d", resp.StatusCode)
+	}
+	if resp, _ := anon.get(screenshotPath(shots[0])); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("a removed screenshot is served: %d", resp.StatusCode)
+	}
+	if resp, _ := staff.post(fmt.Sprintf("/p/shown/screenshots/%d/delete", hush[0].ID), url.Values{}); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("removing another project's screenshot: %d", resp.StatusCode)
+	}
 }

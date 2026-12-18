@@ -41,6 +41,7 @@ func Run(t *testing.T, open func(t *testing.T) catalog.Store) {
 		{"ForgeRepos", testForgeRepos},
 		{"Handles", testHandles},
 		{"Builds", testBuilds},
+		{"Screenshots", testScreenshots},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, open(t)) })
@@ -901,5 +902,27 @@ func testBuilds(t *testing.T, s catalog.Store) {
 	}
 	if bs, err := s.Builds(ctx, "gemini-lib", 10); err != nil || len(bs) != 1 || bs[0].ID != b.ID {
 		t.Errorf("list: %+v %v", bs, err)
+	}
+}
+
+func testScreenshots(t *testing.T, s catalog.Store) {
+	owner := seedCatalogue(t, s)
+	now := time.Unix(1_800_000_000, 0).UTC()
+	a, err := s.AddScreenshot(ctx, catalog.Screenshot{ProjectID: "gemini-lib", SHA256: "aa", Ext: ".png", Width: 640, Height: 480, Caption: "The bar", CreatedBy: owner.ID, CreatedAt: now})
+	if err != nil || a.ID == 0 {
+		t.Fatalf("add: %+v %v", a, err)
+	}
+	b, _ := s.AddScreenshot(ctx, catalog.Screenshot{ProjectID: "gemini-lib", SHA256: "bb", Ext: ".jpg", Width: 1, Height: 2, CreatedBy: owner.ID, CreatedAt: now})
+	if got, err := s.Screenshots(ctx, "gemini-lib"); err != nil || len(got) != 2 || got[0] != a || got[1].ID != b.ID {
+		t.Errorf("list: %+v %v", got, err)
+	}
+	if err := s.DeleteScreenshot(ctx, "bezgelor-field-kit", a.ID); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("delete through another project: %v", err)
+	}
+	if err := s.DeleteScreenshot(ctx, "gemini-lib", a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Screenshots(ctx, "gemini-lib"); len(got) != 1 || got[0].ID != b.ID {
+		t.Errorf("after delete: %+v", got)
 	}
 }

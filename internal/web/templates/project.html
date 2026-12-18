@@ -17,6 +17,8 @@
 <div>
   <h2>About</h2>
   <div class="prose">{{range paras $p.Description}}<p>{{.}}</p>{{else}}<p class="by">No description.</p>{{end}}</div>
+  {{if .D.Shots}}<h2 id="screenshots">Screenshots</h2>
+  <div class="shots">{{range .D.Shots}}<figure><a href="/p/{{.ProjectID}}/s/{{.SHA256}}{{.Ext}}"><img src="/p/{{.ProjectID}}/s/{{.SHA256}}{{.Ext}}" width="{{.Width}}" height="{{.Height}}" alt="{{if .Caption}}{{.Caption}}{{else}}Screenshot of {{$p.Name}}{{end}}" loading="lazy"></a>{{with .Caption}}<figcaption>{{.}}</figcaption>{{end}}</figure>{{end}}</div>{{end}}
   <h2 id="versions">Versions</h2>
   {{if .D.Releases}}<table>
     <tr><th>Version</th><th>Channel</th><th>API</th><th>Published</th><th>Size</th><th>Downloads</th><th>State</th></tr>

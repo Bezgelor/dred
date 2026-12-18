@@ -20,5 +20,16 @@
   <label for="state">State <small>{{if .D.Lock}}a moderator hid this project; only a moderator can list it again{{else}}draft is seen only by you and staff; archived is kept for the record{{end}}</small></label><select id="state" name="state"{{if .D.Lock}} disabled{{end}}>{{range $s := (list "listed" "draft" "archived")}}<option value="{{$s}}"{{if eq $.D.F.State $s}} selected{{end}}>{{$s}}</option>{{end}}{{if or .Viewer.Staff .D.Lock}}<option value="hidden"{{if eq .D.F.State "hidden"}} selected{{end}}>hidden</option>{{end}}</select>
   <p style="margin-top:14px"><button class="btn" type="submit">Save</button> <a class="btn ghost" href="/p/{{.D.P.ID}}">Cancel</a></p>
 </form>
+<h2 id="screenshots">Screenshots</h2>
+{{with .D.ShotError}}<p class="banner bad">{{.}}</p>{{end}}
+<p class="by">PNG or JPEG, up to 5 MB and 4096 by 2304 pixels, at most 8. Each is re-encoded on upload, which removes any location or camera details it carries.</p>
+{{if .D.Shots}}<div class="shots">{{range .D.Shots}}<figure><img src="/p/{{.ProjectID}}/s/{{.SHA256}}{{.Ext}}" width="{{.Width}}" height="{{.Height}}" alt="{{if .Caption}}{{.Caption}}{{else}}Screenshot{{end}}" loading="lazy">{{with .Caption}}<figcaption>{{.}}</figcaption>{{end}}
+  <form method="post" action="/p/{{.ProjectID}}/screenshots/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn ghost" type="submit">Remove</button></form></figure>{{end}}</div>{{end}}
+{{if lt (len .D.Shots) 8}}<form method="post" action="/p/{{.D.P.ID}}/screenshots" enctype="multipart/form-data" class="card" id="add-screenshot">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label for="shot-file">Image</label><input id="shot-file" name="file" type="file" accept="image/png,image/jpeg" required>
+  <label for="shot-caption">Caption <small>optional, shown under it</small></label><input id="shot-caption" name="caption" maxlength="200">
+  <p style="margin-top:10px"><button class="btn" type="submit">Add screenshot</button></p>
+</form>{{end}}
 </div>
 {{end}}
