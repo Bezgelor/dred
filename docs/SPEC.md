@@ -443,6 +443,16 @@ shipped on 2026-10-26, it has a much smaller user base, and we could not confirm
 would mean writing the part of the product an attacker most wants. Reopen the choice if Wails gains a signed
 updater with an audit. The app speaks only HTTP to the server, so a Go server and a Rust app cost nothing extra.
 
+**WS Launcher (Kaihanga, 2026-12-18).** A community launcher, ws-launcher (AGPL-3.0-only, Rust, egui), launches the
+client well on Windows and through Proton on Linux. The app reuses it as a library under its Tauri UI, not as a
+fork of the whole program, and keeps decision 8: none of its client download (the CDN mirror and installer) is
+used. Checked 2026-12-18 against its first public commit: the crate meant for reuse, `wslauncher-core`, holds the
+config, archive reader, layout and the CDN download, and says it has no process code; the launching itself (the
+command line, the Windows start, the Proton manager and its play path, about 5,500 lines) is in the program's own
+crate. So the launching code goes into the shared crate upstream, offered to its author, before phase 2b depends
+on it; copying it into the app with credit is the fallback. Its code is reviewed like any dependency the app ships
+(it was one squashed commit, untested on real Windows), and the app is AGPL-3.0 as a result, as the server is.
+
 ### 6.3 Rules the app keeps
 
 * Writes only inside the addon folder it was given (and its own data folder); never needs administrator rights;
