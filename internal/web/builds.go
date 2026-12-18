@@ -409,8 +409,11 @@ func (s *Server) buildResult(w http.ResponseWriter, r *http.Request) {
 	}
 	b.ReleaseID = rel.ID
 	msg := "published " + rel.Version.String()
-	if rel.State == catalog.ReleaseHeld {
+	switch rel.State {
+	case catalog.ReleaseHeld:
 		msg = rel.Version.String() + " is held for a moderator: " + rel.HoldReason
+	case catalog.ReleaseChecking:
+		msg = rel.Version.String() + " is in the virus scan queue"
 	}
 	finish(catalog.BuildSucceeded, msg)
 	writeBuildReply(w, http.StatusCreated, buildReply{Build: b.ID, State: string(b.State), Release: rel.Version.String()})

@@ -2172,25 +2172,92 @@ func TestVirusScan(t *testing.T) {
 	zipWith := func(version, lua string) []byte {
 		return addonZip(t, zipEntry{"BezgelorFieldKit/toc.xml", `<Addon Name="BezgelorFieldKit" Version="` + version + `" APIVersion="16"/>`}, zipEntry{"BezgelorFieldKit/FieldKit.lua", lua})
 	}
-	if resp, body := staff.upload("bezgelor-field-kit", zipWith("1.0.0", "-- fine"), nil); resp.StatusCode != http.StatusSeeOther {
+	rel := func(v string) catalog.Release {
+		ver, _ := catalog.ParseVersion(v)
+		r, err := a.store.Release(ctx, "bezgelor-field-kit", ver)
+		if err != nil {
+			t.Fatalf("release %s: %v", v, err)
+		}
+		return r
+	}
+	// An upload waits in the queue, out of sight, until the scan has run.
+	clean := zipWith("1.0.0", "-- fine")
+	if resp, body := staff.upload("bezgelor-field-kit", clean, nil); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("clean upload: %d %s", resp.StatusCode, body)
 	}
-	resp, body := staff.upload("bezgelor-field-kit", zipWith("1.1.0", "-- EVIL"), nil)
-	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "virus scanner flagged") || !strings.Contains(body, "Test.Signature FOUND") {
+	if r := rel("1.0.0"); r.State != catalog.ReleaseChecking {
+		t.Fatalf("a fresh upload: %+v", r)
+	}
+	if _, body := staff.get("/p/bezgelor-field-kit/v/1.0.0"); !strings.Contains(body, "Waiting for the virus scan") {
+		t.Errorf("the owner's page does not say it is waiting: %s", body)
+	}
+	if resp, _ := a.browser().get("/p/bezgelor-field-kit/v/1.0.0"); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("a release in the queue is public: %d", resp.StatusCode)
+	}
+	a.srvr.scanPending(ctx)
+	if r := rel("1.0.0"); r.State != catalog.ReleasePublished || r.PublishedAt.IsZero() {
+		t.Fatalf("after the scan: %+v", r)
+	}
+	// A flagged file is removed, the version is spent, and the same file is not taken again.
+	bad := zipWith("1.1.0", "-- EVIL")
+	if resp, body := staff.upload("bezgelor-field-kit", bad, nil); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("infected upload: %d %s", resp.StatusCode, body)
 	}
-	v110, _ := catalog.ParseVersion("1.1.0")
-	if _, err := a.store.Release(ctx, "bezgelor-field-kit", v110); !errors.Is(err, catalog.ErrNotFound) {
-		t.Errorf("an infected release was stored: %v", err)
+	flagged := rel("1.1.0")
+	a.srvr.scanPending(ctx)
+	if r := rel("1.1.0"); r.State != catalog.ReleaseDeleted || !strings.Contains(r.WithdrawnReason, "Test.Signature FOUND") {
+		t.Errorf("a flagged release: %+v", r)
+	}
+	if _, err := a.srvr.blobs.Open(flagged.FileSHA256, ".zip"); err == nil {
+		t.Error("the flagged file is still stored")
+	}
+	if resp, body := staff.upload("bezgelor-field-kit", bad, nil); resp.StatusCode != http.StatusConflict {
+		t.Errorf("the same version again: %d %s", resp.StatusCode, body)
 	}
 	// A scanner that cannot answer is not a clean bill: the release waits for a person, staff or not.
 	a.srvr.scanner = scan.New([]string{"sh", "-c", "exit 2"}, time.Second, 1)
 	if resp, body := staff.upload("bezgelor-field-kit", zipWith("1.2.0", "-- fine"), nil); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("upload with a broken scanner: %d %s", resp.StatusCode, body)
 	}
-	v120, _ := catalog.ParseVersion("1.2.0")
-	if r, _ := a.store.Release(ctx, "bezgelor-field-kit", v120); r.State != catalog.ReleaseHeld || !strings.Contains(r.HoldReason, "virus scanner could not check") {
-		t.Errorf("release with a broken scanner: %+v", r)
+	a.srvr.scanPending(ctx)
+	held := rel("1.2.0")
+	if held.State != catalog.ReleaseHeld || !strings.Contains(held.HoldReason, "virus scanner could not check") {
+		t.Fatalf("release with a broken scanner: %+v", held)
+	}
+	// Approving it scans again: with the scanner still down it cannot be approved.
+	approve := func(id int64) (*http.Response, string) {
+		return staff.post("/staff/queue/"+strconv.FormatInt(id, 10), url.Values{"action": {"approve"}})
+	}
+	if resp, _ := approve(held.ID); resp.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("approving with the scanner down: %d", resp.StatusCode)
+	}
+	if r := rel("1.2.0"); r.State != catalog.ReleaseHeld {
+		t.Errorf("a release approved without a scan: %+v", r)
+	}
+	// A file the signatures learned about since the upload is caught on approval.
+	a.srvr.scanner = scan.New([]string{"sh", "-c", `if grep -q EVIL; then echo "stdin: Late.Signature FOUND"; exit 1; fi; exit 0`}, time.Second, 1)
+	sum, size, err := a.srvr.blobs.Put(strings.NewReader("EVIL late"), ".zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ver, _ := catalog.ParseVersion("1.3.0")
+	late, err := a.store.CreateRelease(ctx, catalog.Release{ProjectID: "bezgelor-field-kit", Version: ver, Channel: catalog.ChannelRelease, FileSHA256: sum, FileSize: size, FileName: "x.zip",
+		State: catalog.ReleaseHeld, HoldReason: "a new author", UploadedBy: held.UploadedBy, UploadAddr: "203.0.113.9", CreatedAt: a.now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp, body := approve(late.ID); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "Late.Signature FOUND") {
+		t.Errorf("approving a flagged file: %d %s", resp.StatusCode, body)
+	}
+	if r := rel("1.3.0"); r.State != catalog.ReleaseDeleted {
+		t.Errorf("a flagged release after approval: %+v", r)
+	}
+	// Approving a clean one goes through, and the scan is not asked twice by the queue.
+	if resp, body := approve(held.ID); resp.StatusCode != http.StatusSeeOther {
+		t.Errorf("approving a clean release: %d %s", resp.StatusCode, body)
+	}
+	if r := rel("1.2.0"); r.State != catalog.ReleasePublished {
+		t.Errorf("after approval: %+v", r)
 	}
 }
 

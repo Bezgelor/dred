@@ -216,6 +216,22 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 	actor := viewerFrom(r).User.ID
 	switch r.PostFormValue("action") {
 	case "approve":
+		// A held release is scanned again before it is public: the signatures
+		// may have learned something since the upload, or the first scan may
+		// not have run at all.
+		if s.scanner != nil {
+			res, serr := s.scanStored(r.Context(), *rel)
+			switch {
+			case serr != nil:
+				s.log.Error("scan before approval", "project", p.ID, "version", rel.Version.String(), "err", serr)
+				s.errorPage(w, r, http.StatusServiceUnavailable, "The scan is not answering", "A release is scanned again before it is approved, and the scanner could not check this one. Try again shortly.")
+				return
+			case res.Infected:
+				s.condemn(r.Context(), p, *rel, res.Detail, actor, s.clientAddr(r))
+				s.errorPage(w, r, http.StatusUnprocessableEntity, "Flagged by the scan", "The virus scanner flagged this file ("+res.Detail+"). It was removed as malware, the record kept, and the author told.")
+				return
+			}
+		}
 		at := s.now()
 		signed := *rel
 		signed.PublishedAt = at

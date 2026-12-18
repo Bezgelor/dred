@@ -194,6 +194,7 @@ func serve(ctx context.Context, cfg config.Config, st catalog.Store) error {
 	}
 	srv := &http.Server{Addr: cfg.Listen, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout: 5 * time.Minute, WriteTimeout: 5 * time.Minute, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
+	go s.RunScans(ctx) // does nothing when no scan command is configured
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
 	log.Info("DRED listening", "addr", cfg.Listen, "base_url", cfg.BaseURL, "providers", len(cfg.Providers), "local_passwords", cfg.LocalPasswords)

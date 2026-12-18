@@ -339,8 +339,11 @@ func (s *Server) uploadRelease(w http.ResponseWriter, r *http.Request) {
 }
 
 func releaseAction(r catalog.Release) string {
-	if r.State == catalog.ReleaseHeld {
+	switch r.State {
+	case catalog.ReleaseHeld:
 		return "hold"
+	case catalog.ReleaseChecking:
+		return "upload"
 	}
 	return "publish"
 }
@@ -370,7 +373,8 @@ type refusal struct {
 
 // publish checks an addon zip against the project, stores it under its
 // SHA-256 and publishes the release as actor, from addr, or holds it for a
-// moderator (holdReasons). The scanner and signed records are still to come.
+// moderator (holdReasons). With a scanner configured the release first waits
+// in the scan queue (scanqueue.go).
 func (s *Server) publish(ctx context.Context, p catalog.Project, actor int64, addr string, in publishInput) (catalog.Release, *refusal, error) {
 	m, err := addonzip.Inspect(in.Data)
 	if err != nil {
@@ -411,25 +415,9 @@ func (s *Server) publish(ctx context.Context, p catalog.Project, actor int64, ad
 	} else if gone {
 		return catalog.Release{}, &refusal{http.StatusUnprocessableEntity, "This file was removed from DRED for legal reasons or as malware, so it is not accepted again."}, nil
 	}
-	scanFailed := false
-	if s.scanner != nil {
-		res, err := s.scanner.Scan(ctx, in.Data)
-		switch {
-		case err != nil:
-			// Not clean and not infected: a person looks at it, whoever uploaded it.
-			s.log.Error("scanner", "project", p.ID, "err", err)
-			scanFailed = true
-		case res.Infected:
-			s.log.Warn("scanner flagged an upload", "project", p.ID, "actor", actor, "found", res.Detail)
-			return catalog.Release{}, &refusal{http.StatusUnprocessableEntity, "The virus scanner flagged the file (" + res.Detail + "), so it was not accepted."}, nil
-		}
-	}
 	reasons, err := s.holdReasons(ctx, p, actor, addr, staff, m.Flags)
 	if err != nil {
 		return catalog.Release{}, nil, err
-	}
-	if scanFailed {
-		reasons = append(reasons, "the virus scanner could not check it")
 	}
 	sum, size, err := s.blobs.Put(bytes.NewReader(in.Data), ".zip")
 	if err != nil {
@@ -438,7 +426,11 @@ func (s *Server) publish(ctx context.Context, p catalog.Project, actor int64, ad
 	now := s.now()
 	rel.Changelog, rel.FileSHA256, rel.FileSize, rel.SourceURL = in.Changelog, sum, size, in.SourceURL
 	rel.UploadedBy, rel.UploadAddr, rel.CreatedAt = actor, addr, now
-	if len(reasons) > 0 {
+	if s.scanner != nil {
+		// Into the scan queue (scanqueue.go): the hold reasons wait with it, and
+		// whatever the scan finds decides what happens next.
+		rel.State, rel.HoldReason = catalog.ReleaseChecking, strings.Join(reasons, "; ")
+	} else if len(reasons) > 0 {
 		rel.State, rel.HoldReason = catalog.ReleaseHeld, strings.Join(reasons, "; ")
 	} else {
 		rel.State, rel.PublishedAt = catalog.ReleasePublished, now
@@ -452,12 +444,15 @@ func (s *Server) publish(ctx context.Context, p catalog.Project, actor int64, ad
 	} else if err != nil {
 		return catalog.Release{}, nil, err
 	}
-	if rel.State == catalog.ReleasePublished {
+	switch rel.State {
+	case catalog.ReleaseChecking:
+		s.kickScan()
+	case catalog.ReleasePublished:
 		if !staff {
 			s.listAfterFirst(ctx, p)
 		}
 		s.announceRelease(p, rel)
-	} else {
+	default:
 		s.mailHeld(p, rel)
 	}
 	return rel, nil, nil

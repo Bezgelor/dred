@@ -320,10 +320,13 @@ enforced for every upload (staff too), with a few extensionless names such as LI
 begins like a program (ELF, Mach-O, Windows, a shell script) is refused whatever its name. Four review flags
 (marketplace, mail, trade, sends chat) are found by looking for the game API's names in the Lua; the names are
 unconfirmed against the client (section 5) and a flagged release is held for a person. The virus scan runs a
-configured command (clamscan reading the file on standard input is the intent), two at a time, inside the upload
-request; a file it flags is refused, and one it cannot check (the command missing, timing out, or failing) is held
-for a person. Spec 3.4 has the upload sit in `checking` with its place in a queue; that, with scanning in a
-background worker, is not built, and approving a held release does not scan it again. Mail to authors is built (SMTP from
+configured command (clamscan reading the file on standard input is the intent) from a queue, as 3.4 sets out: with a
+scan command configured, an upload is stored as `checking` and the request returns; a worker takes releases oldest
+first, two at a time, and the release page shows its place in the queue. The result decides: a clean file is
+published (or, when the hold rules apply, held for a person); a flagged one is removed as malware, the record kept
+and the author told; one the scanner cannot check (the command missing, timing out or failing) is held for a person.
+The queue is the database, so a restart loses nothing. Approving a held release scans its file again first: a flagged
+file is removed then, and with the scanner not answering nothing is approved. Mail to authors is built (SMTP from
 the standard library, STARTTLS required unless told otherwise, a verified address only): a release held, approved,
 rejected, withdrawn or deleted, a report filed on a project, and (to the owners of every project whose published
 release depends on that exact version) a dependency withdrawn or deleted. Deletion is built as 3.2 sets it out: an

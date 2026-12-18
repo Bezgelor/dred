@@ -20,5 +20,5 @@
 <pre class="mono card" style="overflow:auto">curl -H "Authorization: Bearer $DRED_TOKEN" \
      -F file=@MyAddon-1.2.0.zip -F channel=release -F changelog="Fixed the tracker." \
      {{.D.URL}}</pre>
-<p class="by">The reply is JSON: <span class="mono">state</span> says published, or held for a moderator with the reason. Your first upload needs the <a href="/terms">upload terms</a> accepted on the upload page.</p>
+<p class="by">The reply is JSON: <span class="mono">state</span> says published, held for a moderator with the reason, or checking (waiting for the virus scan: read the release's page or API later for the result). Your first upload needs the <a href="/terms">upload terms</a> accepted on the upload page.</p>
 </div>{{end}}

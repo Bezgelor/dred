@@ -979,6 +979,34 @@ func (s *Store) ApproveRelease(ctx context.Context, id int64, at time.Time, keyI
 	return tx.Commit()
 }
 
+func (s *Store) FinishCheck(ctx context.Context, id int64, to catalog.ReleaseState, holdReason string, at time.Time, keyID string, sig []byte) error {
+	if to != catalog.ReleasePublished && to != catalog.ReleaseHeld {
+		return errors.New("a checked release is published or held")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var project string
+	if err := tx.QueryRowContext(ctx, `SELECT project_id FROM releases WHERE id = ? AND state = 'checking'`, id).Scan(&project); err != nil {
+		return notFound(err)
+	}
+	if to == catalog.ReleaseHeld {
+		if _, err := tx.ExecContext(ctx, `UPDATE releases SET state = 'held', hold_reason = ? WHERE id = ?`, holdReason, id); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE releases SET state = 'published', hold_reason = '', published_at = ?, key_id = ?, signature = ? WHERE id = ?`, unix(at), keyID, hex.EncodeToString(sig), id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE projects SET updated_at = CASE WHEN updated_at > ? THEN updated_at ELSE ? END WHERE id = ?`, unix(at), unix(at), project); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (s *Store) SetReleaseState(ctx context.Context, id int64, from, to catalog.ReleaseState, reason string, at time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

@@ -3,6 +3,7 @@
 <h1 style="margin:4px 0 10px">{{$p.Name}} {{$r.Version}}</h1>
 {{if eq $r.State "withdrawn"}}<p class="banner bad">{{if $r.PublishedAt.IsZero}}Rejected{{else}}Withdrawn{{end}}{{with $r.WithdrawnReason}}: {{.}}{{end}}. Use another version.</p>
 {{else if eq $r.State "deleted"}}<p class="banner bad" id="deleted">{{$r.WithdrawnReason}}. Its file has been deleted; use another version.</p>
+{{else if eq $r.State "checking"}}<p class="banner" id="checking">Waiting for the virus scan{{with $.D.Ahead}} ({{.}} ahead of it){{end}}. It is not public yet; this page shows the result when it is in.</p>
 {{else if eq $r.State "held"}}<p class="banner" id="held">Waiting for a moderator before it is public{{with $r.HoldReason}}: {{.}}{{end}}.</p>
 {{else if ne $r.State "published"}}<p class="banner">This release is {{$r.State}} and not public.</p>{{end}}
 <div class="cols">

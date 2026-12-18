@@ -564,6 +564,10 @@ type Store interface {
 	// record (keyID and sig empty when DRED has no signer), and stamps the
 	// project's updated time. ErrNotFound when it is not held.
 	ApproveRelease(ctx context.Context, id int64, at time.Time, keyID string, sig []byte) error
+	// FinishCheck ends a release's wait in the scan queue: to published (signed
+	// as given) or to held, whose reason the release already carries.
+	// ErrNotFound when the release is not checking.
+	FinishCheck(ctx context.Context, id int64, to ReleaseState, holdReason string, at time.Time, keyID string, sig []byte) error
 	// SetReleaseState moves a release from one state to another other than
 	// published (see ApproveRelease): ErrNotFound when it is not in from; a
 	// withdrawal keeps reason.

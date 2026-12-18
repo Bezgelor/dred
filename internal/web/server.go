@@ -50,8 +50,11 @@ type Server struct {
 	cfg         config.Config
 	store       catalog.Store
 	blobs       *blob.Store
-	buildsMu    sync.Mutex // guards buildsReady
-	buildsReady bool       // the forge has DRED's build workflow and webhook
+	scanKick    chan struct{}  // wakes RunScans
+	scanMu      sync.Mutex     // guards scanning
+	scanning    map[int64]bool // releases being scanned now
+	buildsMu    sync.Mutex     // guards buildsReady
+	buildsReady bool           // the forge has DRED's build workflow and webhook
 	providers   []auth.Provider
 	byName      map[string]auth.Provider
 	pages       map[string]*template.Template
@@ -110,6 +113,7 @@ func New(cfg config.Config, store catalog.Store, blobs *blob.Store, providers []
 	}
 	if len(cfg.ScanCommand) > 0 {
 		s.scanner = scan.New(cfg.ScanCommand, time.Minute, 2)
+		s.scanKick, s.scanning = make(chan struct{}, 1), map[int64]bool{}
 	}
 	if err := s.parseTemplates(); err != nil {
 		return nil, err

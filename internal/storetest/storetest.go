@@ -41,6 +41,7 @@ func Run(t *testing.T, open func(t *testing.T) catalog.Store) {
 		{"ForgeRepos", testForgeRepos},
 		{"Handles", testHandles},
 		{"Builds", testBuilds},
+		{"ScanQueue", testScanQueue},
 		{"Screenshots", testScreenshots},
 		{"DeleteAndDependents", testDeleteAndDependents},
 	}
@@ -967,5 +968,48 @@ func testDeleteAndDependents(t *testing.T, s catalog.Store) {
 	}
 	if used, _ := s.FileInUse(ctx, "ff"); used {
 		t.Errorf("an unknown file in use")
+	}
+}
+
+func testScanQueue(t *testing.T, s catalog.Store) {
+	owner := seedCatalogue(t, s)
+	now := time.Unix(1_800_200_000, 0)
+	mk := func(v, reason string) catalog.Release {
+		ver, _ := catalog.ParseVersion(v)
+		r, err := s.CreateRelease(ctx, catalog.Release{ProjectID: "gemini-lib", Version: ver, Channel: catalog.ChannelRelease, FileSHA256: "22", FileSize: 1, FileName: "g.zip",
+			State: catalog.ReleaseChecking, HoldReason: reason, UploadedBy: owner.ID, UploadAddr: "203.0.113.9", CreatedAt: now})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	a, b := mk("3.0.0", ""), mk("3.1.0", "a new author")
+	q, total, err := s.ReleasesInState(ctx, catalog.ReleaseChecking, 10, 0)
+	if err != nil || total != 2 || q[0].ID != a.ID {
+		t.Fatalf("scan queue: %+v %d %v", q, total, err)
+	}
+	before, _ := s.PublishedBy(ctx, owner.ID)
+	if err := s.FinishCheck(ctx, a.ID, catalog.ReleasePublished, "", now, "k1", []byte{1, 2}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Release(ctx, "gemini-lib", a.Version)
+	if got.State != catalog.ReleasePublished || got.KeyID != "k1" || got.PublishedAt.IsZero() {
+		t.Errorf("published from the queue: %+v", got)
+	}
+	if n, _ := s.PublishedBy(ctx, owner.ID); n != before+1 {
+		t.Errorf("published count %d, want %d", n, before+1)
+	}
+	if err := s.FinishCheck(ctx, a.ID, catalog.ReleasePublished, "", now, "k1", nil); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("finishing twice: %v", err)
+	}
+	if err := s.FinishCheck(ctx, b.ID, catalog.ReleaseHeld, "a new author; the virus scanner could not check it", now, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.Release(ctx, "gemini-lib", b.Version)
+	if got.State != catalog.ReleaseHeld || !strings.Contains(got.HoldReason, "could not check") {
+		t.Errorf("held from the queue: %+v", got)
+	}
+	if err := s.FinishCheck(ctx, b.ID, catalog.ReleaseWithdrawn, "", now, "", nil); err == nil {
+		t.Error("a checked release cannot go to withdrawn")
 	}
 }

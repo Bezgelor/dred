@@ -257,6 +257,9 @@ func (s *Server) release(w http.ResponseWriter, r *http.Request) {
 	if b, ok := s.releaseBuild(r.Context(), rel); ok {
 		d["B"], d["CommitURL"] = b, s.commitURL(p.ID, b.CommitSHA)
 	}
+	if ahead, ok := s.scanPlace(r.Context(), rel); ok {
+		d["Ahead"] = ahead
+	}
 	s.render(w, r, http.StatusOK, "release", p.Name+" "+rel.Version.String(), d)
 }
 
