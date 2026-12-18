@@ -63,6 +63,12 @@ func (s *Server) banUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, actor, "user."+r.PostFormValue("action"), "user:"+strconv.FormatInt(id, 10), reason)
+	if u, err := s.store.User(r.Context(), id); err == nil && u.Handle != "" && s.forge != nil && s.forgeSignIn() {
+		// A ban reaches the forge: sign-in stops there too, and open forge sessions with it.
+		if err := s.forge.SetLoginProhibited(r.Context(), s.forgeAccount(u), ban); err != nil {
+			s.log.Error("forge ban", "user", id, "ban", ban, "err", err)
+		}
+	}
 	http.Redirect(w, r, "/u/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
 }
 
@@ -109,5 +115,8 @@ func (s *Server) changeOwners(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, viewerFrom(r).User.ID, "project.owner."+action, "project:"+p.ID, "user "+strconv.FormatInt(uid, 10)+": "+reason)
+	if u, err := s.store.User(r.Context(), uid); err == nil {
+		s.syncCollaborator(r.Context(), p, u, action == "add")
+	}
 	http.Redirect(w, r, "/p/"+p.ID, http.StatusSeeOther)
 }

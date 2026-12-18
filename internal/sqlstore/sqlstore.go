@@ -220,19 +220,40 @@ func b2i(b bool) int {
 // --- Accounts ---------------------------------------------------------------
 
 func (s *Store) UserByIdentity(ctx context.Context, provider, subject string) (catalog.User, error) {
-	return s.scanUser(s.db.QueryRowContext(ctx, `SELECT u.id, u.display_name, u.email, u.created_at, u.banned
+	return s.scanUser(s.db.QueryRowContext(ctx, `SELECT u.id, u.display_name, u.email, u.created_at, u.banned, u.handle
 		FROM users u JOIN identities i ON i.user_id = u.id WHERE i.provider = ? AND i.subject = ?`, provider, subject))
 }
 
 func (s *Store) User(ctx context.Context, id int64) (catalog.User, error) {
-	return s.scanUser(s.db.QueryRowContext(ctx, `SELECT id, display_name, email, created_at, banned FROM users WHERE id = ?`, id))
+	return s.scanUser(s.db.QueryRowContext(ctx, `SELECT id, display_name, email, created_at, banned, handle FROM users WHERE id = ?`, id))
+}
+
+func (s *Store) SetHandle(ctx context.Context, userID int64, handle string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE users SET handle = ? WHERE id = ? AND handle = ''`, handle, userID)
+	if s.d.IsUnique(err) {
+		return catalog.ErrNameTaken
+	}
+	if err := oneRow(res, err); !errors.Is(err, catalog.ErrNotFound) {
+		return err
+	}
+	if _, err := s.User(ctx, userID); err != nil {
+		return err
+	}
+	return catalog.ErrConflict
+}
+
+func (s *Store) UserByHandle(ctx context.Context, handle string) (catalog.User, error) {
+	if handle == "" {
+		return catalog.User{}, catalog.ErrNotFound
+	}
+	return s.scanUser(s.db.QueryRowContext(ctx, `SELECT id, display_name, email, created_at, banned, handle FROM users WHERE handle = ?`, handle))
 }
 
 func (s *Store) scanUser(row *sql.Row) (catalog.User, error) {
 	var u catalog.User
 	var created int64
 	var banned int
-	if err := row.Scan(&u.ID, &u.DisplayName, &u.Email, &created, &banned); err != nil {
+	if err := row.Scan(&u.ID, &u.DisplayName, &u.Email, &created, &banned, &u.Handle); err != nil {
 		return catalog.User{}, notFound(err)
 	}
 	u.CreatedAt, u.Banned = fromUnix(created), banned != 0
@@ -674,7 +695,7 @@ func (s *Store) fillProjects(ctx context.Context, ps []catalog.Project) error {
 			ps[i].Categories = append(ps[i].Categories, c)
 		}
 		rows.Close()
-		rows, err = s.db.QueryContext(ctx, `SELECT u.id, u.display_name, u.email, u.created_at, u.banned FROM users u
+		rows, err = s.db.QueryContext(ctx, `SELECT u.id, u.display_name, u.email, u.created_at, u.banned, u.handle FROM users u
 			JOIN project_owners o ON o.user_id = u.id WHERE o.project_id = ? ORDER BY u.id`, ps[i].ID)
 		if err != nil {
 			return err
@@ -683,7 +704,7 @@ func (s *Store) fillProjects(ctx context.Context, ps []catalog.Project) error {
 			var u catalog.User
 			var c int64
 			var b int
-			if err := rows.Scan(&u.ID, &u.DisplayName, &u.Email, &c, &b); err != nil {
+			if err := rows.Scan(&u.ID, &u.DisplayName, &u.Email, &c, &b, &u.Handle); err != nil {
 				rows.Close()
 				return err
 			}

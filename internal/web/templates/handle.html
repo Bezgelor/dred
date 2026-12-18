@@ -1,0 +1,13 @@
+{{define "content"}}<div class="narrow">
+<h1>Your handle</h1>
+{{if .D.Handle}}<p>Your handle is <b class="mono">{{.D.Handle}}</b>. It is your name on the forge{{with .ForgeURL}} at <a href="{{.}}/{{$.D.Handle}}">{{.}}/{{$.D.Handle}}</a>{{end}}, and it does not change.</p>
+{{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
+{{else}}<p class="by" style="margin-top:4px">Your name on the forge: in its addresses and beside your commits and comments. You choose it once; it never changes and is never given to anyone else.</p>
+<form method="post" action="/account/handle">
+  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="return" value="{{.D.Return}}">
+  {{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
+  <label for="handle">Handle <small>3 to 32 lower case letters, digits and dashes, starting with a letter</small></label>
+  <input id="handle" name="handle" required minlength="3" maxlength="32" pattern="[a-z][a-z0-9\-]{1,30}[a-z0-9]" autocomplete="username" autocapitalize="none" spellcheck="false">
+  <p style="margin-top:14px"><button class="btn" type="submit">Keep this handle</button></p>
+</form>{{end}}
+</div>{{end}}

@@ -49,7 +49,19 @@ type Forge struct {
 	URL   string `json:"url,omitempty"`   // e.g. https://git.dred.example.org; empty: no forge
 	Token string `json:"token,omitempty"` // an administrator's access token (DRED_FORGE_TOKEN)
 	Org   string `json:"org,omitempty"`   // the organisation holding project repositories; default "projects"
+	// Sign-in: DRED is the forge's OpenID provider. The forge's authentication
+	// source is named SourceName, uses client "forge" with ClientSecret, and has
+	// id SourceID in Forgejo (forgejo admin auth list); DRED makes forge accounts on it.
+	ClientSecret string `json:"client_secret,omitempty"` // DRED_FORGE_CLIENT_SECRET
+	SourceName   string `json:"source_name,omitempty"`   // default "DRED"
+	SourceID     int64  `json:"source_id,omitempty"`     // DRED_FORGE_SOURCE_ID
 }
+
+// ForgeClientID is the client id the forge signs in to DRED with.
+const ForgeClientID = "forge"
+
+// RedirectURI is where DRED sends a forge sign-in back to.
+func (f Forge) RedirectURI() string { return f.URL + "/user/oauth2/" + f.SourceName + "/callback" }
 
 // Announce sends a line about each published release of a public project.
 type Announce struct {
@@ -95,6 +107,8 @@ const LocalProvider = "local"
 
 var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
+var sourceRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,31}$`)
+
 func defaults() Config {
 	return Config{
 		Listen:        "127.0.0.1:8080",
@@ -129,24 +143,26 @@ func Load(path string, getenv func(string) string) (Config, error) {
 
 func (c *Config) applyEnv(getenv func(string) string) error {
 	str := map[string]*string{
-		"DRED_LISTEN":          &c.Listen,
-		"DRED_BASE_URL":        &c.BaseURL,
-		"DRED_DATA_DIR":        &c.DataDir,
-		"DRED_DATABASE":        &c.Database,
-		"DRED_POSTGRES":        &c.Postgres,
-		"DRED_SITE_NAME":       &c.SiteName,
-		"DRED_GITHUB_API":      &c.GitHub.API,
-		"DRED_GITHUB_TOKEN":    &c.GitHub.Token,
-		"DRED_DISCORD_WEBHOOK": &c.Announce.DiscordWebhook,
-		"DRED_SIGNER_SOCKET":   &c.SignerSocket,
-		"DRED_FORGE_URL":       &c.Forge.URL,
-		"DRED_FORGE_TOKEN":     &c.Forge.Token,
-		"DRED_FORGE_ORG":       &c.Forge.Org,
-		"DRED_SMTP":            &c.Mail.SMTP,
-		"DRED_MAIL_FROM":       &c.Mail.From,
-		"DRED_SMTP_USER":       &c.Mail.Username,
-		"DRED_SMTP_PASSWORD":   &c.Mail.Password,
-		"DRED_SMTP_TLS":        &c.Mail.TLS,
+		"DRED_LISTEN":              &c.Listen,
+		"DRED_BASE_URL":            &c.BaseURL,
+		"DRED_DATA_DIR":            &c.DataDir,
+		"DRED_DATABASE":            &c.Database,
+		"DRED_POSTGRES":            &c.Postgres,
+		"DRED_SITE_NAME":           &c.SiteName,
+		"DRED_GITHUB_API":          &c.GitHub.API,
+		"DRED_GITHUB_TOKEN":        &c.GitHub.Token,
+		"DRED_DISCORD_WEBHOOK":     &c.Announce.DiscordWebhook,
+		"DRED_SIGNER_SOCKET":       &c.SignerSocket,
+		"DRED_FORGE_URL":           &c.Forge.URL,
+		"DRED_FORGE_TOKEN":         &c.Forge.Token,
+		"DRED_FORGE_ORG":           &c.Forge.Org,
+		"DRED_FORGE_CLIENT_SECRET": &c.Forge.ClientSecret,
+		"DRED_FORGE_SOURCE_NAME":   &c.Forge.SourceName,
+		"DRED_SMTP":                &c.Mail.SMTP,
+		"DRED_MAIL_FROM":           &c.Mail.From,
+		"DRED_SMTP_USER":           &c.Mail.Username,
+		"DRED_SMTP_PASSWORD":       &c.Mail.Password,
+		"DRED_SMTP_TLS":            &c.Mail.TLS,
 	}
 	for k, p := range str {
 		if v := getenv(k); v != "" {
@@ -162,6 +178,13 @@ func (c *Config) applyEnv(getenv func(string) string) error {
 			}
 			*p = n
 		}
+	}
+	if v := getenv("DRED_FORGE_SOURCE_ID"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n <= 0 {
+			return fmt.Errorf("DRED_FORGE_SOURCE_ID: want a positive number, got %q", v)
+		}
+		c.Forge.SourceID = n
 	}
 	bools := map[string]*bool{"DRED_LOCAL_PASSWORDS": &c.LocalPasswords, "DRED_TRUST_PROXY": &c.TrustProxy, "DRED_OPEN_UPLOADS": &c.OpenUploads, "DRED_BEZGELOR": &c.Bezgelor.Enabled}
 	for k, p := range bools {
@@ -303,6 +326,18 @@ func (c *Config) validate() error {
 		}
 		if !nameRe.MatchString(c.Forge.Org) {
 			return fmt.Errorf("forge.org %q: lower case letters, digits and dashes", c.Forge.Org)
+		}
+		if c.Forge.SourceName == "" {
+			c.Forge.SourceName = "DRED"
+		}
+		if !sourceRe.MatchString(c.Forge.SourceName) {
+			return fmt.Errorf("forge.source_name %q: letters, digits and dashes", c.Forge.SourceName)
+		}
+		if (c.Forge.ClientSecret == "") != (c.Forge.SourceID == 0) {
+			return errors.New("forge.client_secret and forge.source_id: set both for forge sign-in, or neither")
+		}
+		if c.Forge.ClientSecret != "" && len(c.Forge.ClientSecret) < 32 {
+			return errors.New("forge.client_secret: at least 32 characters")
 		}
 	}
 	if len(c.ScanCommand) > 0 && strings.TrimSpace(c.ScanCommand[0]) == "" {

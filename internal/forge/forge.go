@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -137,6 +138,51 @@ func (c *Client) Repo(ctx context.Context, name string) (Repo, error) {
 // (its project was refused). Repositories with history are archived, never deleted.
 func (c *Client) DeleteRepo(ctx context.Context, name string) error {
 	err := c.do(ctx, http.MethodDelete, "/repos/"+url.PathEscape(c.Org)+"/"+url.PathEscape(name), nil, nil)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+// Account is a forge account DRED makes for one of its own: signed in only
+// through DRED (the authentication source SourceID, with DRED's user id as
+// the login name), so it has no password of its own.
+type Account struct {
+	Handle   string
+	Email    string
+	UserID   int64 // DRED's
+	SourceID int64
+}
+
+// EnsureUser makes the account if the forge does not have it yet.
+func (c *Client) EnsureUser(ctx context.Context, a Account, password string) error {
+	err := c.do(ctx, http.MethodGet, "/users/"+url.PathEscape(a.Handle), nil, nil)
+	if !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	err = c.do(ctx, http.MethodPost, "/admin/users", map[string]any{
+		"username": a.Handle, "email": a.Email, "login_name": strconv.FormatInt(a.UserID, 10), "source_id": a.SourceID,
+		"password": password, "must_change_password": false, "send_notify": false, "visibility": "public",
+	}, nil)
+	return err
+}
+
+// SetLoginProhibited stops (or allows again) a banned account's forge sign-in.
+func (c *Client) SetLoginProhibited(ctx context.Context, a Account, prohibited bool) error {
+	return c.do(ctx, http.MethodPatch, "/admin/users/"+url.PathEscape(a.Handle), map[string]any{
+		"login_name": strconv.FormatInt(a.UserID, 10), "source_id": a.SourceID, "prohibit_login": prohibited,
+	}, nil)
+}
+
+// AddCollaborator gives an owner write access to a project's repository.
+func (c *Client) AddCollaborator(ctx context.Context, repo, handle string) error {
+	return c.do(ctx, http.MethodPut, "/repos/"+url.PathEscape(c.Org)+"/"+url.PathEscape(repo)+"/collaborators/"+url.PathEscape(handle),
+		map[string]any{"permission": "write"}, nil)
+}
+
+// RemoveCollaborator takes a former owner's access away.
+func (c *Client) RemoveCollaborator(ctx context.Context, repo, handle string) error {
+	err := c.do(ctx, http.MethodDelete, "/repos/"+url.PathEscape(c.Org)+"/"+url.PathEscape(repo)+"/collaborators/"+url.PathEscape(handle), nil, nil)
 	if errors.Is(err, ErrNotFound) {
 		return nil
 	}

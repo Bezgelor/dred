@@ -8,6 +8,8 @@
 {{range .D.Identities}}<tr><td>{{.Provider}}</td><td class="mono">{{.Subject}}</td><td>{{.Email}}{{if and .Email (not .EmailVerified)}} <span class="chip t-warn">unverified</span>{{end}}</td><td>{{date .CreatedAt}}</td></tr>{{end}}
 </table>
 {{if .D.Linkable}}<h2>Link another</h2><div class="providers">{{range .D.Linkable}}<a class="btn ghost" href="/auth/{{.Name}}/login?link=1">Link {{.Label}}</a>{{end}}</div>{{end}}
+{{if .ForgeURL}}<h2>Forge handle</h2>
+<p>{{with .Viewer.User.Handle}}<span class="mono">{{.}}</span>{{else}}None yet. <a href="/account/handle">Choose one</a>: you need it to sign in to the forge.{{end}}</p>{{end}}
 <h2>2-step verification</h2>
 <p>{{if .D.TwoStepOn}}On. <a href="/account/2fa">Manage</a>{{else}}Off. <a href="/account/2fa">Turn it on</a>{{if .Viewer.Staff}}: staff pages need it{{end}}.{{end}}</p>
 <h2>Session</h2>

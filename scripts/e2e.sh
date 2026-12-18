@@ -46,6 +46,12 @@ INSTALL_LOCK = true
 SECRET_KEY = e2e-only-secret-key
 [service]
 DISABLE_REGISTRATION = true
+[oauth2_client]
+ENABLE_AUTO_REGISTRATION = false
+ACCOUNT_LINKING = disabled
+[openid]
+ENABLE_OPENID_SIGNIN = false
+ENABLE_OPENID_SIGNUP = false
 [log]
 MODE = file
 ROOT_PATH = $FJ/log
@@ -58,16 +64,15 @@ fj migrate >"$WORK/forgejo-migrate.log" 2>&1 || fail "forgejo migrate: $(tail -5
 fj admin user create --username dred-admin --password "e2e-$(date +%s)-pass" --email admin@example.invalid --admin --must-change-password=false >/dev/null || fail "forgejo admin user"
 FORGE_TOKEN=$(fj admin user generate-access-token --username dred-admin --token-name dred --scopes all --raw 2>/dev/null | tail -n 1) || fail "forgejo token"
 case "$FORGE_TOKEN" in *[!0-9a-f]* | "") fail "forgejo token: not a token";; esac
-fj web >"$WORK/forgejo.log" 2>&1 &
-PIDS="$PIDS $!"
-for i in $(seq 100); do curl -fs "$FORGE/api/healthz" >/dev/null 2>&1 && break; sleep 0.2; done
-curl -fs "$FORGE/api/healthz" >/dev/null || fail "the forge did not start: $(tail -5 "$WORK/forgejo.log")"
-ok "forge: Forgejo $(curl -fs "$FORGE/api/v1/version" | sed 's/.*"version":"\([^"]*\)".*/\1/') up, administrator token made"
+# Its one sign-in is DRED, added once DRED answers (Forgejo reads its discovery
+# then). A fresh forge numbers its first authentication source 1.
+FORGE_SECRET=e2e-forge-client-secret-0123456789abcdef
+FORGE_SOURCE=1
 
 cat > "$WORK/dred.json" <<EOF
 {"listen": "127.0.0.1:18080", "base_url": "$DRED", "data_dir": "$WORK/data", "local_passwords": true,
  "admins": ["stub:1001"], "bezgelor": {"enabled": true}, "signer_socket": "$WORK/signer.sock",
- "forge": {"url": "$FORGE", "token": "$FORGE_TOKEN"},
+ "forge": {"url": "$FORGE", "token": "$FORGE_TOKEN", "client_secret": "$FORGE_SECRET", "source_id": $FORGE_SOURCE},
  "providers": [{"name": "stub", "label": "Bezgelor", "type": "oidc", "issuer": "$STUB", "client_id": "dred", "client_secret": "dev-secret"}]}
 EOF
 
@@ -80,8 +85,8 @@ PIDS="$PIDS $!"
 for i in $(seq 50); do [ -S "$WORK/signer.sock" ] && break; sleep 0.1; done
 [ -S "$WORK/signer.sock" ] || fail "the signing service did not start: $(cat "$WORK/signer.log")"
 ok "signer: key made once, service listening on its socket"
-"$BIN/dred" migrate -config "$WORK/dred.json" | grep -q "schema at version 12" || fail "migrate"
-ok "migrate: schema at version 12"
+"$BIN/dred" migrate -config "$WORK/dred.json" >"$WORK/migrate.log" 2>&1; grep -q "schema at version 13" "$WORK/migrate.log" || fail "migrate: $(cat "$WORK/migrate.log")"
+ok "migrate: schema at version 13"
 "$BIN/dred" seed-fieldkit -config "$WORK/dred.json" | grep -q "listed bezgelor-field-kit" || fail "seed"
 "$BIN/dred" seed-fieldkit -config "$WORK/dred.json" | grep -q "nothing to do" || fail "seed is not idempotent"
 ok "seed-fieldkit: listed, and a second run changes nothing"
@@ -89,6 +94,15 @@ ok "seed-fieldkit: listed, and a second run changes nothing"
 PIDS="$PIDS $!"
 for i in $(seq 50); do curl -fs "$DRED/healthz" >/dev/null 2>&1 && break; sleep 0.1; done
 curl -fs "$DRED/healthz" >/dev/null || fail "dred did not start: $(cat "$WORK/dred.log")"
+fj admin auth add-oauth --name DRED --provider openidConnect --key forge --secret "$FORGE_SECRET" --skip-local-2fa \
+	--auto-discover-url "$DRED/.well-known/openid-configuration" >/dev/null || fail "forgejo auth source"
+[ "$(fj admin auth list 2>/dev/null | awk '$2 == "DRED" {print $1}')" = "$FORGE_SOURCE" ] || fail "forgejo auth source is not number $FORGE_SOURCE"
+# The forge starts after DRED: it reads DRED's sign-in discovery as it starts.
+fj web >"$WORK/forgejo.log" 2>&1 &
+PIDS="$PIDS $!"
+for i in $(seq 100); do curl -fs "$FORGE/api/healthz" >/dev/null 2>&1 && break; sleep 0.2; done
+curl -fs "$FORGE/api/healthz" >/dev/null || fail "the forge did not start: $(tail -5 "$WORK/forgejo.log")"
+ok "forge: Forgejo $(curl -fs "$FORGE/api/v1/version" | sed 's/.*"version":"\([^"]*\)".*/\1/') up beside DRED, signing in through it"
 
 c() { curl -s -b "$JAR" -c "$JAR" "$@"; }
 code() { c -o /dev/null -w '%{http_code}' "$@"; }
@@ -147,6 +161,21 @@ ok "forge: project e2e-forged has a public repository, cloned anonymously"
 [ "$(code -X POST "$DRED/p/e2e-forged/state" --data-urlencode "csrf=$CSRF" -d state=listed -d reason=e2e)" = 303 ] || fail "list again"
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$FORGE/projects/e2e-forged")" = 200 ] || fail "a listed project's repository stays private"
 ok "forge: hiding the project hides its repository; listing shows it again"
+
+# Sign in to the forge with the DRED account: a handle is chosen once on the way.
+FJAR=$WORK/forge-cookies
+fc() { curl -s -b "$FJAR" -c "$FJAR" "$@"; }
+AUTHZ=$(fc -o /dev/null -w '%{redirect_url}' "$FORGE/user/oauth2/DRED")
+case "$AUTHZ" in "$DRED"/oauth/authorize\?*) ;; *) fail "the forge did not send the sign-in to DRED: $AUTHZ $(tail -3 "$WORK/forgejo.log")" ;; esac
+case "$(c -o /dev/null -w '%{redirect_url}' "$AUTHZ")" in "$DRED"/account/handle\?return=*) ;; *) fail "no handle asked for" ;; esac
+[ "$(code -X POST "$DRED/account/handle" --data-urlencode "csrf=$CSRF" -d handle=kaihanga --data-urlencode "return=${AUTHZ#"$DRED"}")" = 303 ] || fail "choose a handle"
+CB=$(c -o /dev/null -w '%{redirect_url}' "$AUTHZ")
+case "$CB" in "$FORGE"/user/oauth2/DRED/callback\?*code=*) ;; *) fail "DRED did not return a code to the forge: $CB" ;; esac
+fc -o /dev/null "$CB"
+fc "$FORGE/" | grep -q 'kaihanga' || fail "not signed in to the forge: $(tail -5 "$WORK/forgejo.log")"
+ok "forge: signed in with DRED as kaihanga (handle chosen once, 2-step from DRED)"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: token $FORGE_TOKEN" "$FORGE/api/v1/repos/projects/e2e-forged/collaborators/kaihanga")" = 204 ] || fail "the owner is not a collaborator"
+ok "forge: the project's owner is a collaborator with write access"
 
 # Upload: the fixture zip names bezgelor-field-kit in dred.json, so it is refused for e2e-addon...
 ZIP=$WORK/fk.zip

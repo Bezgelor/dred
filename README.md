@@ -202,8 +202,24 @@ verification on). GitHub shows DRED's answer under the webhook's recent deliveri
 With `forge` configured (`url` on a host name of its own, an administrator's `token` in `DRED_FORGE_TOKEN`, and the
 `org` that holds the repositories, `projects` by default), the new-project form offers to keep the source on the
 forge (spec 7.1). The repository is made with the project, at `<forge>/<org>/<project id>`, private while the
-project is a draft or hidden and public while it is listed or archived. Not built yet: forge sign-in with DRED
-accounts, owners as collaborators, and builds from signed tags.
+project is a draft or hidden and public while it is listed or archived.
+
+The forge signs people in with DRED: DRED is its OpenID provider, for one client (`forge`) with a fixed redirect.
+Add the source in Forgejo once DRED is running, then give DRED its secret and id:
+
+```sh
+forgejo admin auth add-oauth --name DRED --provider openidConnect --key forge --secret "$SECRET" \
+  --skip-local-2fa --auto-discover-url https://dred.example.org/.well-known/openid-configuration
+forgejo admin auth list   # the DRED source's ID is forge.source_id
+```
+
+with `forge.client_secret` (`DRED_FORGE_CLIENT_SECRET`, 32 characters or more) and `forge.source_id`. In Forgejo's
+`app.ini`, turn off its own registration and account linking (`[service] DISABLE_REGISTRATION = true`,
+`[oauth2_client] ENABLE_AUTO_REGISTRATION = false`, `ACCOUNT_LINKING = disabled`): DRED makes every forge account.
+Signing in to the forge needs 2-step verification on DRED and a handle, chosen once at `/account/handle`. Owners
+are collaborators (write) on their projects' repositories, former owners are removed, and a ban stops forge
+sign-in. The forge gets no real email address. The sign-in key is `forge-signin.pem` in the data directory, made on
+first start (mode 600); it signs forge sign-ins only, never releases. Not built yet: builds from signed tags.
 
 ### Native client mods
 

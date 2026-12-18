@@ -31,6 +31,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
+
 	"dred/internal/auth"
 	"dred/internal/blob"
 	"dred/internal/catalog"
@@ -2522,6 +2525,9 @@ type fakeForge struct {
 	private map[string]bool
 	down    bool
 	deleted []string
+	users   map[string]map[string]any // handle: what DRED sent to make it
+	collab  map[string]bool           // "repo/handle"
+	banned  map[string]bool
 }
 
 func (f *fakeForge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -2532,12 +2538,35 @@ func (f *fakeForge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/api/v1")
+	var raw map[string]any
+	json.NewDecoder(r.Body).Decode(&raw)
+	b, _ := json.Marshal(raw)
 	var in struct {
 		Name    string `json:"name"`
 		Private *bool  `json:"private"`
 	}
-	json.NewDecoder(r.Body).Decode(&in)
+	json.Unmarshal(b, &in)
+	if f.users == nil {
+		f.users, f.collab, f.banned = map[string]map[string]any{}, map[string]bool{}, map[string]bool{}
+	}
 	switch {
+	case r.Method == "GET" && strings.HasPrefix(path, "/users/"):
+		if f.users[strings.TrimPrefix(path, "/users/")] == nil {
+			http.NotFound(w, r)
+		}
+	case r.Method == "POST" && path == "/admin/users":
+		f.users[raw["username"].(string)] = raw
+		w.WriteHeader(http.StatusCreated)
+	case r.Method == "PATCH" && strings.HasPrefix(path, "/admin/users/"):
+		f.banned[strings.TrimPrefix(path, "/admin/users/")] = raw["prohibit_login"] == true
+	case strings.Contains(path, "/collaborators/"):
+		repo, h, _ := strings.Cut(strings.TrimPrefix(path, "/repos/projects/"), "/collaborators/")
+		if f.users[h] == nil {
+			http.NotFound(w, r)
+			return
+		}
+		f.collab[repo+"/"+h] = r.Method == "PUT"
+		w.WriteHeader(http.StatusNoContent)
 	case path == "/orgs/projects":
 	case r.Method == "POST" && path == "/orgs/projects/repos":
 		if _, ok := f.private[in.Name]; ok {
@@ -2563,6 +2592,13 @@ func (f *fakeForge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// seen reads what the forge was told, under its lock.
+func (f *fakeForge) seen(fn func(f *fakeForge)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fn(f)
 }
 
 func (f *fakeForge) state(name string) (private, ok bool) {
@@ -2657,5 +2693,162 @@ func TestProjectsOnTheForge(t *testing.T) {
 	}
 	if _, body := anon.get("/projects/new"); strings.Contains(body, `name="host"`) {
 		t.Errorf("anonymous sees the form")
+	}
+}
+
+func TestForgeSignIn(t *testing.T) {
+	ctx := context.Background()
+	ff := &fakeForge{private: map[string]bool{}}
+	fs := httptest.NewServer(ff)
+	defer fs.Close()
+	secret := strings.Repeat("k", 40)
+	a := newApp(t, func(c *config.Config) {
+		c.OpenUploads = true
+		c.DataDir = t.TempDir()
+		c.Forge = config.Forge{URL: fs.URL, Token: "forge-admin", Org: "projects", ClientSecret: secret, SourceName: "DRED", SourceID: 7}
+	})
+	player, admin, anon := a.browser(), a.browser(), a.browser()
+	admin.signInStaff()
+	callback := fs.URL + "/user/oauth2/DRED/callback"
+	verifier := auth.NewVerifier()
+	authz := "/oauth/authorize?" + url.Values{"client_id": {"forge"}, "redirect_uri": {callback}, "response_type": {"code"}, "scope": {"openid profile"},
+		"state": {"st-1"}, "nonce": {"n-1"}, "code_challenge": {auth.Challenge(verifier)}, "code_challenge_method": {"S256"}}.Encode()
+
+	_, body := anon.get("/.well-known/openid-configuration")
+	var disc map[string]any
+	if json.Unmarshal([]byte(body), &disc); disc["issuer"] != a.srv.URL || disc["token_endpoint"] != a.srv.URL+"/oauth/token" {
+		t.Fatalf("discovery: %s", body)
+	}
+	if resp, _ := anon.get(authz); resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/signin?return=") {
+		t.Errorf("anonymous: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if resp, _ := anon.get(strings.Replace(authz, url.QueryEscape(callback), url.QueryEscape("https://evil.example/cb"), 1)); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("a foreign redirect: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+
+	// 2-step first, then a handle, then the code.
+	player.signIn("stub", a.stub, "player-7")
+	if resp, _ := player.get(authz); resp.StatusCode != http.StatusSeeOther || !strings.Contains(resp.Header.Get("Location"), "/account/2fa") {
+		t.Errorf("without 2-step: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	player.enrol("player-7")
+	resp, _ := player.get(authz)
+	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/account/handle?return=") {
+		t.Fatalf("without a handle: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	for h, want := range map[string]int{"admin": 422, "Caps": 422, "a--b": 422, "projects": 422, "x": 422} {
+		if resp, _ := player.post("/account/handle", url.Values{"handle": {h}, "return": {authz}}); resp.StatusCode != want {
+			t.Errorf("handle %q: %d", h, resp.StatusCode)
+		}
+	}
+	if resp, _ := player.post("/account/handle", url.Values{"handle": {"player-seven"}, "return": {authz}}); resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != authz {
+		t.Fatalf("choose a handle: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if resp, _ := player.post("/account/handle", url.Values{"handle": {"another-one"}}); resp.StatusCode != http.StatusConflict {
+		t.Errorf("a second handle: %d", resp.StatusCode)
+	}
+	pu, _ := a.store.UserByHandle(ctx, "player-seven")
+	var made map[string]any
+	ff.seen(func(f *fakeForge) { made = f.users["player-seven"] })
+	if made == nil || made["login_name"] != strconv.FormatInt(pu.ID, 10) || made["source_id"] != float64(7) || strings.Contains(fmt.Sprint(made["email"]), "p7@") {
+		t.Errorf("forge account: %v", made)
+	}
+	resp, _ = player.get(authz)
+	loc, _ := url.Parse(resp.Header.Get("Location"))
+	if resp.StatusCode != http.StatusFound || !strings.HasPrefix(loc.String(), callback+"?") || loc.Query().Get("state") != "st-1" || loc.Query().Get("code") == "" {
+		t.Fatalf("code: %d %s", resp.StatusCode, loc)
+	}
+	code := loc.Query().Get("code")
+
+	token := func(code, user, pass, verifier string) (*http.Response, map[string]any) {
+		form := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {callback}, "code_verifier": {verifier}}
+		req, _ := http.NewRequest("POST", a.srv.URL+"/oauth/token", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.SetBasicAuth(user, pass)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		json.NewDecoder(resp.Body).Decode(&out)
+		return resp, out
+	}
+	if resp, _ := token(code, "forge", "wrong", verifier); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("a wrong secret: %d", resp.StatusCode)
+	}
+	if resp, _ := token(code, "forge", secret, auth.NewVerifier()); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("a wrong PKCE verifier: %d", resp.StatusCode)
+	}
+	// The failed tries used the code up: a fresh one.
+	resp, _ = player.get(authz)
+	loc, _ = url.Parse(resp.Header.Get("Location"))
+	code = loc.Query().Get("code")
+	resp, out := token(code, "forge", secret, verifier)
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Cache-Control") != "no-store" || resp.Header.Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("token: %d %v %v", resp.StatusCode, resp.Header, out)
+	}
+	if resp, _ := token(code, "forge", secret, verifier); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("a code used twice: %d", resp.StatusCode)
+	}
+	// The ID token verifies against DRED's published key.
+	_, jwksBody := anon.get("/oauth/jwks")
+	var set jose.JSONWebKeySet
+	if err := json.Unmarshal([]byte(jwksBody), &set); err != nil || len(set.Keys) != 1 || !set.Keys[0].IsPublic() {
+		t.Fatalf("jwks: %v %s", err, jwksBody)
+	}
+	tok, err := jwt.ParseSigned(out["id_token"].(string), []jose.SignatureAlgorithm{jose.RS256})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var claims map[string]any
+	if err := tok.Claims(set.Keys[0].Key, &claims); err != nil {
+		t.Fatalf("signature: %v", err)
+	}
+	if claims["iss"] != a.srv.URL || claims["aud"] != "forge" || claims["sub"] != strconv.FormatInt(pu.ID, 10) || claims["nonce"] != "n-1" || claims["preferred_username"] != "player-seven" {
+		t.Errorf("claims: %v", claims)
+	}
+	req, _ := http.NewRequest("GET", a.srv.URL+"/oauth/userinfo", nil)
+	req.Header.Set("Authorization", "Bearer "+out["access_token"].(string))
+	uresp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var info map[string]any
+	json.NewDecoder(uresp.Body).Decode(&info)
+	uresp.Body.Close()
+	if info["sub"] != claims["sub"] || info["nickname"] != "player-seven" {
+		t.Errorf("userinfo: %v", info)
+	}
+
+	// Owners are collaborators on their forge repositories; a removed one is not.
+	if resp, _ := player.post("/projects", url.Values{"id": {"forged"}, "name": {"Forged"}, "kind": {"addon"}, "license": {"MIT"}, "state": {"listed"}, "host": {"forge"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("create: %d", resp.StatusCode)
+	}
+	collab := func(k string) (v bool) { ff.seen(func(f *fakeForge) { v = f.collab[k] }); return }
+	if !collab("forged/player-seven") {
+		t.Errorf("the owner is not a collaborator")
+	}
+	adminUser, _ := a.store.UserByIdentity(ctx, "stub", "staff-1")
+	if resp, _ := admin.post("/p/forged/owners", url.Values{"action": {"add"}, "user": {strconv.FormatInt(adminUser.ID, 10)}, "reason": {"help"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("add owner: %d", resp.StatusCode)
+	}
+	if resp, _ := admin.post("/p/forged/owners", url.Values{"action": {"remove"}, "user": {strconv.FormatInt(pu.ID, 10)}, "reason": {"handover"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("remove owner: %d", resp.StatusCode)
+	}
+	if collab("forged/player-seven") {
+		t.Errorf("a removed owner is still a collaborator")
+	}
+	// A ban stops forge sign-in too.
+	if resp, _ := admin.post("/staff/users/"+strconv.FormatInt(pu.ID, 10)+"/ban", url.Values{"action": {"ban"}, "reason": {"spam"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("ban: %d", resp.StatusCode)
+	}
+	var banned bool
+	ff.seen(func(f *fakeForge) { banned = f.banned["player-seven"] })
+	if !banned {
+		t.Errorf("the forge account can still sign in")
+	}
+	if resp, _ := token(code, "forge", secret, verifier); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("after the ban: %d", resp.StatusCode)
 	}
 }

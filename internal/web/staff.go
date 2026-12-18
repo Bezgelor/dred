@@ -139,6 +139,7 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 			return
 		} else {
 			s.audit(r, v.User.ID, "project.create", "project:"+p.ID, string(p.State))
+			s.syncCollaborator(r.Context(), p, v.User, true)
 			http.Redirect(w, r, "/p/"+p.ID, http.StatusSeeOther)
 			return
 		}

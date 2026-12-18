@@ -39,6 +39,7 @@ func Run(t *testing.T, open func(t *testing.T) catalog.Store) {
 		{"UpdateProject", testUpdateProject},
 		{"BansAndOwners", testBansAndOwners},
 		{"ForgeRepos", testForgeRepos},
+		{"Handles", testHandles},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, open(t)) })
@@ -813,5 +814,42 @@ func testForgeRepos(t *testing.T, s catalog.Store) {
 	}
 	if got, _ := s.Project(ctx, "gemini-lib"); got.ForgeRepo != "" {
 		t.Errorf("a project not on the forge: %q", got.ForgeRepo)
+	}
+}
+
+func testHandles(t *testing.T, s catalog.Store) {
+	owner := seedCatalogue(t, s)
+	now := time.Unix(1_800_000_000, 0)
+	other, err := s.CreateUserWithIdentity(ctx, catalog.User{DisplayName: "Other", CreatedAt: now}, catalog.Identity{Provider: "local", Subject: "other", CreatedAt: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u, _ := s.User(ctx, owner.ID); u.Handle != "" {
+		t.Fatalf("a handle before one was chosen: %q", u.Handle)
+	}
+	if _, err := s.UserByHandle(ctx, ""); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("the empty handle finds someone: %v", err)
+	}
+	if err := s.SetHandle(ctx, owner.ID, "kaihanga"); err != nil {
+		t.Fatal(err)
+	}
+	if u, _ := s.User(ctx, owner.ID); u.Handle != "kaihanga" {
+		t.Errorf("handle: %q", u.Handle)
+	}
+	if u, err := s.UserByHandle(ctx, "kaihanga"); err != nil || u.ID != owner.ID {
+		t.Errorf("by handle: %+v %v", u, err)
+	}
+	if err := s.SetHandle(ctx, owner.ID, "another"); !errors.Is(err, catalog.ErrConflict) {
+		t.Errorf("a second handle: %v", err)
+	}
+	if err := s.SetHandle(ctx, other.ID, "kaihanga"); !errors.Is(err, catalog.ErrNameTaken) {
+		t.Errorf("a taken handle: %v", err)
+	}
+	if err := s.SetHandle(ctx, 99999, "nobody"); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("no such account: %v", err)
+	}
+	ps, _, _ := s.SearchProjects(ctx, catalog.SearchQuery{Text: "field kit", Limit: 1})
+	if len(ps) != 1 || len(ps[0].Owners) != 1 || ps[0].Owners[0].Handle != "kaihanga" {
+		t.Errorf("owners carry their handle: %+v", ps)
 	}
 }

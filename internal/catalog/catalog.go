@@ -227,6 +227,7 @@ type User struct {
 	Email       string
 	CreatedAt   time.Time
 	Banned      bool
+	Handle      string // the account's name on the forge, chosen once (spec 7); empty until then
 }
 
 // Identity binds a provider's subject to a user. (Provider, Subject) is the
@@ -525,6 +526,11 @@ type Store interface {
 	OpenReports(ctx context.Context, limit, offset int) ([]Report, int, error)
 	// ResolveReport closes an open report with a note. ErrNotFound: no such open report.
 	ResolveReport(ctx context.Context, id, by int64, resolution string, at time.Time) error
+	// SetHandle gives an account its forge handle, once. ErrNameTaken: another
+	// account has it. ErrConflict: this account has one already. ErrNotFound: no such account.
+	SetHandle(ctx context.Context, userID int64, handle string) error
+	// UserByHandle finds the account with that handle. ErrNotFound: none.
+	UserByHandle(ctx context.Context, handle string) (User, error)
 	// SetProjectState changes a project's visibility. ErrNotFound: no such project.
 	SetProjectState(ctx context.Context, id string, state ProjectState) error
 

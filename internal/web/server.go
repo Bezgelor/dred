@@ -64,6 +64,7 @@ type Server struct {
 	signer     signing.Signer // signs release records (spec 3.5); nil on a DRED without one
 	gh         *github.Client // linked GitHub repositories (decision 13)
 	forge      *forge.Client  // DRED's own Forgejo (spec 7); nil when none is configured
+	idp        *idProvider    // DRED as the forge's OpenID provider; nil without forge sign-in
 	hookClient *http.Client   // release announcements
 	bg         sync.WaitGroup // announcements in flight
 }
@@ -97,6 +98,13 @@ func New(cfg config.Config, store catalog.Store, blobs *blob.Store, providers []
 	}
 	if cfg.Forge.URL != "" {
 		s.forge = &forge.Client{URL: cfg.Forge.URL, Token: cfg.Forge.Token, Org: cfg.Forge.Org}
+		if cfg.Forge.ClientSecret != "" {
+			key, err := loadIDKey(cfg.DataDir)
+			if err != nil {
+				return nil, fmt.Errorf("forge sign-in key: %w", err)
+			}
+			s.idp = newIDProvider(key)
+		}
 	}
 	if len(cfg.ScanCommand) > 0 {
 		s.scanner = scan.New(cfg.ScanCommand, time.Minute, 2)
@@ -167,6 +175,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /auth/{provider}/callback", s.authCallback)
 	mux.HandleFunc("POST /signout", s.signout)
 	mux.HandleFunc("GET /account", s.account)
+	mux.HandleFunc("GET /account/handle", s.handlePage)
+	mux.HandleFunc("POST /account/handle", s.handleSave)
+	if s.idp != nil {
+		mux.HandleFunc("GET /.well-known/openid-configuration", s.oidcDiscovery)
+		mux.HandleFunc("GET /oauth/jwks", s.oidcJWKS)
+		mux.HandleFunc("GET /oauth/authorize", s.oidcAuthorize)
+		mux.HandleFunc("POST /oauth/token", s.limited(s.oidcToken))
+		mux.HandleFunc("GET /oauth/userinfo", s.oidcUserinfo)
+		mux.HandleFunc("POST /oauth/userinfo", s.oidcUserinfo)
+	}
 	mux.HandleFunc("GET /account/2fa", s.accountTwoStep)
 	mux.HandleFunc("POST /account/2fa", s.accountTwoStepPost)
 	mux.HandleFunc("GET /signin/2fa", s.twoStepPage)

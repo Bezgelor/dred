@@ -150,8 +150,12 @@ func TestForge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Forge.URL != "https://git.dred.example.org" || c.Forge.Org != "projects" || c.Forge.Token != "t0ken" {
+	if c.Forge.URL != "https://git.dred.example.org" || c.Forge.Org != "projects" || c.Forge.Token != "t0ken" || c.Forge.SourceName != "DRED" {
 		t.Fatalf("%+v", c.Forge)
+	}
+	c, err = Load("", env(map[string]string{"DRED_FORGE_URL": "https://git.example.org", "DRED_FORGE_TOKEN": "t", "DRED_FORGE_CLIENT_SECRET": strings.Repeat("s", 40), "DRED_FORGE_SOURCE_ID": "3"}))
+	if err != nil || c.Forge.SourceID != 3 || c.Forge.RedirectURI() != "https://git.example.org/user/oauth2/DRED/callback" {
+		t.Fatalf("sign-in: %+v %v", c.Forge, err)
 	}
 	for name, e := range map[string]map[string]string{
 		"same host":    {"DRED_BASE_URL": "https://dred.example.org", "DRED_FORGE_URL": "https://dred.example.org:3000", "DRED_FORGE_TOKEN": "t"},
@@ -159,6 +163,9 @@ func TestForge(t *testing.T) {
 		"no token":     {"DRED_FORGE_URL": "https://git.example.org"},
 		"bad org":      {"DRED_FORGE_URL": "https://git.example.org", "DRED_FORGE_TOKEN": "t", "DRED_FORGE_ORG": "Not Ok"},
 		"not a origin": {"DRED_FORGE_URL": "git.example.org", "DRED_FORGE_TOKEN": "t"},
+		"secret alone": {"DRED_FORGE_URL": "https://git.example.org", "DRED_FORGE_TOKEN": "t", "DRED_FORGE_CLIENT_SECRET": strings.Repeat("s", 40)},
+		"short secret": {"DRED_FORGE_URL": "https://git.example.org", "DRED_FORGE_TOKEN": "t", "DRED_FORGE_CLIENT_SECRET": "short", "DRED_FORGE_SOURCE_ID": "1"},
+		"bad source":   {"DRED_FORGE_URL": "https://git.example.org", "DRED_FORGE_TOKEN": "t", "DRED_FORGE_SOURCE_ID": "x"},
 	} {
 		if _, err := Load("", env(e)); err == nil {
 			t.Errorf("%s: accepted", name)
