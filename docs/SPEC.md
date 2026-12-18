@@ -325,8 +325,11 @@ request; a file it flags is refused, and one it cannot check (the command missin
 for a person. Spec 3.4 has the upload sit in `checking` with its place in a queue; that, with scanning in a
 background worker, is not built, and approving a held release does not scan it again. Mail to authors is built (SMTP from
 the standard library, STARTTLS required unless told otherwise, a verified address only): a release held, approved,
-rejected or withdrawn, and a report filed on a project. Not yet: a dependency withdrawn. Still to come: a
-designated agent's details on the claim page.
+rejected, withdrawn or deleted, a report filed on a project, and (to the owners of every project whose published
+release depends on that exact version) a dependency withdrawn or deleted. Deletion is built as 3.2 sets it out: an
+admin, for law or malware only, typing the version to confirm; the file goes, the record stays marked deleted with
+its public reason, and neither the version nor the same file is taken again. Still to come: a designated agent's
+details on the claim page.
 
 ### 3.5 Signing
 
