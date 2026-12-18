@@ -56,8 +56,10 @@ func (f *projectForm) validate(bezgelor bool) (catalog.Project, error) {
 		return p, errors.New(idRuleMsg)
 	case !p.Kind.Valid():
 		return p, errors.New("Kind: addon, server module or native client mod.")
-	case p.Kind == catalog.KindNative && (strings.TrimSpace(f.ExternalURL) == "" || !validURL(strings.TrimSpace(f.ExternalURL))):
-		return p, errors.New("Author's page: a native client mod is listed for discovery only, so it needs the full http(s) address of the page players get it from.")
+	case p.Kind == catalog.KindNative && f.Host != "forge" && (strings.TrimSpace(f.ExternalURL) == "" || !validURL(strings.TrimSpace(f.ExternalURL))):
+		return p, errors.New("Author's page: a native client mod not kept on DRED's forge is listed for discovery only, so it needs the full http(s) address of the page players get it from.")
+	case p.Kind == catalog.KindNative && !validURL(strings.TrimSpace(f.ExternalURL)):
+		return p, errors.New("Author's page: a full http(s) address, or empty.")
 	case p.Kind == catalog.KindModule && !bezgelor:
 		return p, errors.New("Server modules are a Bezgelor feature, off on this DRED.")
 	case p.Name == "" || utf8.RuneCountInString(p.Name) > 80:
@@ -88,8 +90,9 @@ func (f *projectForm) validate(bezgelor bool) (catalog.Project, error) {
 		return p, errors.New("At most five categories.")
 	}
 	if p.Kind == catalog.KindNative {
-		// DRED does not build native mods yet, so every one is a discovery listing (spec 1.4.1).
-		p.Discovery, p.ExternalURL = true, strings.TrimSpace(f.ExternalURL)
+		// One kept on the forge is built by DRED (spec 1.4); any other is a
+		// discovery listing (spec 1.4.1).
+		p.Discovery, p.ExternalURL = f.Host != "forge", strings.TrimSpace(f.ExternalURL)
 	}
 	return p, nil
 }
@@ -106,6 +109,9 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 	}
 	f := projectForm{Host: g("host"), ID: g("id"), Kind: g("kind"), Name: g("name"), Summary: g("summary"), Description: g("description"), License: g("license"),
 		Author: g("author"), SourceURL: g("source_url"), IssuesURL: g("issues_url"), DiscordURL: g("discord_url"), ExternalURL: g("external_url"), Categories: g("categories"), State: g("state")}
+	if s.forge == nil {
+		f.Host = ""
+	}
 	p, err := f.validate(s.cfg.Bezgelor.Enabled)
 	if err == nil {
 		err = s.checkNewProject(r, p)
@@ -255,7 +261,7 @@ func (s *Server) uploadProject(w http.ResponseWriter, r *http.Request) (catalog.
 		return p, false
 	}
 	if p.Kind == catalog.KindNative {
-		s.errorPage(w, r, http.StatusConflict, "Not built by DRED", "A native client mod is never uploaded: DRED builds it from source, and until it does, this is a discovery listing that links to the author's page.")
+		s.errorPage(w, r, http.StatusConflict, "Built by DRED", "A native client mod is never uploaded. DRED builds it from a signed tag on its forge repository; a mod kept elsewhere is a discovery listing that links to the author's page.")
 		return p, false
 	}
 	if p.Kind != catalog.KindAddon {
@@ -512,6 +518,9 @@ type editData struct {
 	// Screenshots, managed on the same page with forms of their own.
 	Shots     []catalog.Screenshot
 	ShotError string
+	// A built native mod's build settings, for moderators (native.go).
+	Native  *nativeForm
+	Recipes []nativeRecipe
 }
 
 func formFromProject(p catalog.Project) projectForm {
@@ -533,7 +542,7 @@ func (s *Server) editForm(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "project_edit", "Edit "+p.Name, editData{P: p, F: formFromProject(p), Lock: s.editLocked(r, p), Shots: shots})
+	s.renderEdit(w, r, http.StatusOK, editData{P: p, F: formFromProject(p), Lock: s.editLocked(r, p), Shots: shots})
 }
 
 func (s *Server) editSave(w http.ResponseWriter, r *http.Request) {
@@ -553,10 +562,13 @@ func (s *Server) editSave(w http.ResponseWriter, r *http.Request) {
 	if lock {
 		f.State = string(p.State)
 	}
+	if p.ForgeRepo != "" {
+		f.Host = "forge"
+	}
 	fail := func(status int, msg string) {
 		f.Error = msg
 		shots, _ := s.store.Screenshots(r.Context(), p.ID)
-		s.render(w, r, status, "project_edit", "Edit "+p.Name, editData{P: p, F: f, Lock: lock, Shots: shots})
+		s.renderEdit(w, r, status, editData{P: p, F: f, Lock: lock, Shots: shots})
 	}
 	np, err := f.validate(s.cfg.Bezgelor.Enabled)
 	if err != nil {

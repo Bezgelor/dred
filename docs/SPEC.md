@@ -182,6 +182,23 @@ DRED, but DRED vouches for nothing it did not build:
 * **Upgrade path:** the page offers the author the build on DRED (linked or on the forge, section 7.1); the first
   release DRED builds, reviews and signs replaces the badge, and the listing keeps its id.
 
+#### 1.4.2 How DRED builds them (Kaihanga, 2026-12-18)
+
+DRED owns a short list of **recipes**; the author's repository needs no DRED file. A moderator sets a native
+project's build on its edit page: the recipe, the client build it targets, and the files it installs, one a line as
+`build/version.dll -> version.dll` (a path in the built tree, then its name in the client folder). The first recipe,
+`meson-mingw64`, cross-compiles for 64-bit Windows on the Linux runners with Meson, Ninja and MinGW-w64 (DRED's own
+cross file), runs the project's tests (Wine is in the image for those that need it) and requires `meson.build` to
+declare the tag's version. This is how the first candidate mod already builds its own releases, so no Windows
+runner is needed for it. DRED packs the declared files alone, under their client-folder names, in a zip with fixed
+timestamps, and records each file's name, SHA-256 and size with the release (API: `client_build`, `files`). Every
+release is held for a person; the review queue links the forge's diff from the last published release's tag, or the
+whole source for a first release, and lists the files with their hashes.
+
+**Built (2026-12-18)** for native projects kept on the forge, with the scan queue applying as for uploads. Still to
+come: mirrors, so a native mod kept on GitHub is built the same way (section 7.1); moving a discovery listing onto a
+build in place; and the app's install, consent and uninstall (phase 2a).
+
 ---
 
 ## 2. Prior art, briefly
@@ -532,8 +549,8 @@ project's source, issues and CI, and where DRED's own build jobs run.
   git.dred.bezgelor.com by tag, and the same CI builds it, so every DRED release, wherever its source lives, is built
   the same way. Release zips imported from GitHub (3.3) remain for UI addons only.
 * **Runners:** isolated, ephemeral, no network after fetching declared dependencies, no secrets; the signing key
-  never reaches a runner (3.5). Windows builds for native mods run on a Windows runner or cross-compile with a
-  pinned toolchain; to settle when the first native mod is built.
+  never reaches a runner (3.5). Windows builds for native mods cross-compile on Linux with a pinned toolchain (the
+  `meson-mingw64` recipe, 1.4.2; runners labelled `forge.native_label`, default `dred-native`).
 * **Operations:** 2-step verification as for DRED; daily backups on the same schedule as DRED's (on the shared instance, restic to the Storage Box with the portal's);
   rate limits and the moderation queue for issues and comments; abandoned repositories archived, never deleted.
 

@@ -145,7 +145,7 @@ func (s *Server) deleteScreenshot(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) screenshotError(w http.ResponseWriter, r *http.Request, p catalog.Project, status int, msg string) {
 	shots, _ := s.store.Screenshots(r.Context(), p.ID)
-	s.render(w, r, status, "project_edit", "Edit "+p.Name, editData{P: p, F: formFromProject(p), Lock: s.editLocked(r, p), Shots: shots, ShotError: msg})
+	s.renderEdit(w, r, status, editData{P: p, F: formFromProject(p), Lock: s.editLocked(r, p), Shots: shots, ShotError: msg})
 }
 
 var shotName = regexp.MustCompile(`^([0-9a-f]{64})(\.png|\.jpg)$`)

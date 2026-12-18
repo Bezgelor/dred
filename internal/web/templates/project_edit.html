@@ -20,6 +20,17 @@
   <label for="state">State <small>{{if .D.Lock}}a moderator hid this project; only a moderator can list it again{{else}}draft is seen only by you and staff; archived is kept for the record{{end}}</small></label><select id="state" name="state"{{if .D.Lock}} disabled{{end}}>{{range $s := (list "listed" "draft" "archived")}}<option value="{{$s}}"{{if eq $.D.F.State $s}} selected{{end}}>{{$s}}</option>{{end}}{{if or .Viewer.Staff .D.Lock}}<option value="hidden"{{if eq .D.F.State "hidden"}} selected{{end}}>hidden</option>{{end}}</select>
   <p style="margin-top:14px"><button class="btn" type="submit">Save</button> <a class="btn ghost" href="/p/{{.D.P.ID}}">Cancel</a></p>
 </form>
+{{with .D.Native}}<h2 id="native">Native build</h2>
+{{with .Error}}<p class="banner bad">{{.}}</p>{{end}}
+<p class="by">For moderators. A signed tag on the project's forge repository is built with this recipe, and the files listed are what the release installs in the client folder. Every release waits for a person, who reads the source changes before approving it.{{if not .Saved}} Nothing is set yet, so tags are not built.{{end}}</p>
+<form method="post" action="/p/{{$.D.P.ID}}/native" class="rivet card" id="native-form">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <label for="recipe">Recipe</label><select id="recipe" name="recipe">{{range $.D.Recipes}}<option value="{{.Name}}"{{if eq $.D.Native.Recipe .Name}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+  {{range $.D.Recipes}}<p class="by"><b>{{.Name}}</b>: {{.About}}</p>{{end}}
+  <label for="client_build">Client build <small>the build the mod targets</small></label><input id="client_build" name="client_build" value="{{.ClientBuild}}" inputmode="numeric" required>
+  <label for="files">Files <small>one a line: the built file, then its name in the client folder, such as build/version.dll -&gt; version.dll</small></label><textarea id="files" name="files" required>{{.Files}}</textarea>
+  <p style="margin-top:14px"><button class="btn" type="submit">Save build settings</button></p>
+</form>{{end}}
 <h2 id="screenshots">Screenshots</h2>
 {{with .D.ShotError}}<p class="banner bad">{{.}}</p>{{end}}
 <p class="by">PNG or JPEG, up to 5 MB and 4096 by 2304 pixels, at most 8. Each is re-encoded on upload, which removes any location or camera details it carries.</p>

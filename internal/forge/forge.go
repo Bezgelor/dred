@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -214,8 +215,8 @@ const BuilderRepo = "builder"
 const BuildWorkflow = "build.yml"
 
 // EnsureBuilder makes the private build organisation, its builder repository
-// and the workflow file, and brings the file up to date with workflow.
-func (c *Client) EnsureBuilder(ctx context.Context, org, workflow string) error {
+// and its workflow files (name to content), and brings each up to date.
+func (c *Client) EnsureBuilder(ctx context.Context, org string, workflows map[string]string) error {
 	if err := c.ensureOrg(ctx, org, "private", "DRED's builds"); err != nil {
 		return err
 	}
@@ -229,7 +230,20 @@ func (c *Client) EnsureBuilder(ctx context.Context, org, workflow string) error 
 	if err != nil {
 		return err
 	}
-	path := base + "/contents/.forgejo/workflows/" + BuildWorkflow
+	names := make([]string, 0, len(workflows))
+	for name := range workflows {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if err := c.ensureFile(ctx, base+"/contents/.forgejo/workflows/"+name, workflows[name]); err != nil {
+			return fmt.Errorf("workflow %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+func (c *Client) ensureFile(ctx context.Context, path, workflow string) error {
 	var cur struct {
 		SHA     string `json:"sha"`
 		Content string `json:"content"`
@@ -349,13 +363,13 @@ func (c *Client) Archive(ctx context.Context, repo, commit string) (io.ReadClose
 	return resp.Body, nil
 }
 
-// Dispatch starts DRED's build workflow in org's builder repository with
-// inputs, and returns the forge's run id.
-func (c *Client) Dispatch(ctx context.Context, org string, inputs map[string]string) (int64, error) {
+// Dispatch starts one of DRED's build workflows (a file name in the builder
+// repository of org) with inputs, and returns the forge's run id.
+func (c *Client) Dispatch(ctx context.Context, org, workflow string, inputs map[string]string) (int64, error) {
 	var run struct {
 		ID int64 `json:"id"`
 	}
-	err := c.do(ctx, http.MethodPost, "/repos/"+url.PathEscape(org)+"/"+BuilderRepo+"/actions/workflows/"+BuildWorkflow+"/dispatches",
+	err := c.do(ctx, http.MethodPost, "/repos/"+url.PathEscape(org)+"/"+BuilderRepo+"/actions/workflows/"+url.PathEscape(workflow)+"/dispatches",
 		map[string]any{"ref": "main", "inputs": inputs, "return_run_info": true}, &run)
 	return run.ID, err
 }

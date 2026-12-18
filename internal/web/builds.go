@@ -103,7 +103,7 @@ func (s *Server) ensureBuilds(ctx context.Context) {
 	if s.buildsReady {
 		return
 	}
-	if err := s.forge.EnsureBuilder(ctx, s.cfg.Forge.BuildOrg, fmt.Sprintf(buildWorkflow, s.cfg.Forge.BuildLabel)); err != nil {
+	if err := s.forge.EnsureBuilder(ctx, s.cfg.Forge.BuildOrg, s.builderWorkflows()); err != nil {
 		s.log.Error("forge builder repository", "err", err)
 		return
 	}
@@ -195,7 +195,7 @@ func (s *Server) startBuild(r *http.Request, fullName, repo, branch, tag, pusher
 	if err != nil || p.ForgeRepo != fullName {
 		return catalog.Build{}, http.StatusNotFound, "no project on DRED has this repository"
 	}
-	if p.Kind != catalog.KindAddon {
+	if p.Kind != catalog.KindAddon && !builtNative(p) {
 		return catalog.Build{}, http.StatusAccepted, "builds of " + string(p.Kind) + " projects are not ready yet"
 	}
 	v, err := catalog.ParseVersion(strings.TrimPrefix(tag, "v"))
@@ -231,16 +231,26 @@ func (s *Server) startBuild(r *http.Request, fullName, repo, branch, tag, pusher
 	} else if !on {
 		return catalog.Build{}, http.StatusUnprocessableEntity, "tag " + tag + " is not on " + branch + "; releases are built from the default branch"
 	}
-	toc, err := s.forge.File(ctx, repo, "toc.xml", t.CommitSHA)
-	if errors.Is(err, forge.ErrNotFound) {
-		return catalog.Build{}, http.StatusUnprocessableEntity, "no toc.xml at the top of the repository at " + tag
-	} else if err != nil {
-		s.log.Error("forge file", "project", p.ID, "tag", tag, "err", err)
-		return catalog.Build{}, http.StatusBadGateway, "the forge did not answer about tag " + tag
-	}
-	folder, err := addonzip.TocName(toc)
-	if err != nil {
-		return catalog.Build{}, http.StatusUnprocessableEntity, err.Error()
+	workflow, inputs := forge.BuildWorkflow, map[string]string{}
+	if p.Kind == catalog.KindNative {
+		var status int
+		var msg string
+		if workflow, inputs, status, msg = s.nativeDispatch(ctx, p, v); msg != "" {
+			return catalog.Build{}, status, msg
+		}
+	} else {
+		toc, err := s.forge.File(ctx, repo, "toc.xml", t.CommitSHA)
+		if errors.Is(err, forge.ErrNotFound) {
+			return catalog.Build{}, http.StatusUnprocessableEntity, "no toc.xml at the top of the repository at " + tag
+		} else if err != nil {
+			s.log.Error("forge file", "project", p.ID, "tag", tag, "err", err)
+			return catalog.Build{}, http.StatusBadGateway, "the forge did not answer about tag " + tag
+		}
+		folder, err := addonzip.TocName(toc)
+		if err != nil {
+			return catalog.Build{}, http.StatusUnprocessableEntity, err.Error()
+		}
+		inputs["folder"] = folder
 	}
 	raw := auth.RandomToken(32)
 	b, err := s.store.CreateBuild(ctx, catalog.Build{ProjectID: p.ID, Tag: tag, CommitSHA: t.CommitSHA, Version: v.String(), ActorID: actor.User.ID,
@@ -251,9 +261,8 @@ func (s *Server) startBuild(r *http.Request, fullName, repo, branch, tag, pusher
 		s.log.Error("build", "project", p.ID, "err", err)
 		return catalog.Build{}, http.StatusInternalServerError, "server error"
 	}
-	run, err := s.forge.Dispatch(ctx, s.cfg.Forge.BuildOrg, map[string]string{
-		"build": strconv.FormatInt(b.ID, 10), "folder": folder, "dred": s.cfg.BaseURL, "token": raw,
-	})
+	inputs["build"], inputs["dred"], inputs["token"] = strconv.FormatInt(b.ID, 10), s.cfg.BaseURL, raw
+	run, err := s.forge.Dispatch(ctx, s.cfg.Forge.BuildOrg, workflow, inputs)
 	if err != nil {
 		s.log.Error("forge dispatch", "project", p.ID, "build", b.ID, "err", err)
 		b.State, b.Message, b.FinishedAt = catalog.BuildFailed, "the forge did not start the build", s.now()
@@ -395,9 +404,15 @@ func (s *Server) buildResult(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	rel, refused, err := s.publish(ctx, p, b.ActorID, "forge-build", publishInput{
-		Data: data, WantVersion: b.Version, WantedBy: "The tag " + b.Tag, SourceURL: s.cfg.Forge.URL + "/" + p.ForgeRepo + "/src/commit/" + b.CommitSHA,
-	})
+	var rel catalog.Release
+	var refused *refusal
+	if p.Kind == catalog.KindNative {
+		rel, refused, err = s.publishNative(ctx, p, b, data)
+	} else {
+		rel, refused, err = s.publish(ctx, p, b.ActorID, "forge-build", publishInput{
+			Data: data, WantVersion: b.Version, WantedBy: "The tag " + b.Tag, SourceURL: s.cfg.Forge.URL + "/" + p.ForgeRepo + "/src/commit/" + b.CommitSHA,
+		})
+	}
 	if err != nil {
 		s.serverError(w, r, err)
 		return

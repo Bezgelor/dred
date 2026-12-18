@@ -304,6 +304,26 @@ type Project struct {
 	Downloads   int64 // all releases, all days
 }
 
+// ReleaseFile is a file a native mod installs, by its name in the client folder.
+type ReleaseFile struct {
+	Name   string
+	SHA256 string
+	Size   int64
+}
+
+// NativeFile maps a path in a native mod's built tree to its name in the client folder.
+type NativeFile struct{ From, To string }
+
+// NativeBuild is how DRED builds a native mod (spec 1.4), set by a moderator.
+type NativeBuild struct {
+	ProjectID   string
+	Recipe      string
+	ClientBuild int
+	Files       []NativeFile
+	UpdatedBy   int64
+	UpdatedAt   time.Time
+}
+
 // Dependency is one entry of a release's dependency list (from dred.json).
 type Dependency struct {
 	ProjectID string  `json:"id"`
@@ -326,9 +346,11 @@ type Release struct {
 	FileName        string
 	State           ReleaseState
 	WithdrawnReason string
-	KeyID           string // the key that signed its record (spec 3.5); empty if unsigned
-	Signature       []byte // Ed25519 signature of the release record
-	HoldReason      string // why a person must look at it before it is published (spec 3.4)
+	ClientBuild     int           // a native mod's target client build (spec 1.4); 0 for other kinds
+	Files           []ReleaseFile // what a native mod installs in the client folder; empty for other kinds
+	KeyID           string        // the key that signed its record (spec 3.5); empty if unsigned
+	Signature       []byte        // Ed25519 signature of the release record
+	HoldReason      string        // why a person must look at it before it is published (spec 3.4)
 	UploadedBy      int64
 	UploadAddr      string
 	SourceURL       string // the page it was imported from (a GitHub release), if any
@@ -564,6 +586,9 @@ type Store interface {
 	// record (keyID and sig empty when DRED has no signer), and stamps the
 	// project's updated time. ErrNotFound when it is not held.
 	ApproveRelease(ctx context.Context, id int64, at time.Time, keyID string, sig []byte) error
+	// NativeBuild is a native project's build settings; ErrNotFound if none.
+	NativeBuild(ctx context.Context, projectID string) (NativeBuild, error)
+	SetNativeBuild(ctx context.Context, nb NativeBuild) error
 	// FinishCheck ends a release's wait in the scan queue: to published (signed
 	// as given) or to held, whose reason the release already carries.
 	// ErrNotFound when the release is not checking.

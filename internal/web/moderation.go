@@ -108,6 +108,7 @@ type queueItem struct {
 	P        catalog.Project
 	R        catalog.Release
 	Uploader string
+	Review   *nativeReview // a native release's source diff (native.go)
 }
 
 type queueData struct {
@@ -147,7 +148,7 @@ func (s *Server) queueItems(ctx context.Context) (queueData, error) {
 		if err != nil {
 			return queueData{}, err
 		}
-		it := queueItem{P: p, R: rel}
+		it := queueItem{P: p, R: rel, Review: s.reviewOf(ctx, p, rel)}
 		if u, err := s.store.User(ctx, rel.UploadedBy); err == nil {
 			it.Uploader = u.DisplayName
 		}

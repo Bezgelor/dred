@@ -830,10 +830,10 @@ func (s *Store) CreateRelease(ctx context.Context, r catalog.Release) (catalog.R
 	}
 	defer tx.Rollback()
 	err = tx.QueryRowContext(ctx, `INSERT INTO releases (project_id, major, minor, patch, channel, api_versions, bezgelor, changelog,
-		file_sha256, file_size, file_name, state, withdrawn_reason, hold_reason, key_id, signature, uploaded_by, upload_addr, source_url, created_at, published_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+		file_sha256, file_size, file_name, state, withdrawn_reason, hold_reason, key_id, signature, uploaded_by, upload_addr, source_url, created_at, published_at, client_build)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
 		r.ProjectID, r.Version.Major, r.Version.Minor, r.Version.Patch, string(r.Channel), joinInts(r.APIVersions), r.Bezgelor, r.Changelog,
-		r.FileSHA256, r.FileSize, r.FileName, string(r.State), r.WithdrawnReason, r.HoldReason, r.KeyID, hex.EncodeToString(r.Signature), r.UploadedBy, r.UploadAddr, r.SourceURL, unix(r.CreatedAt), unix(r.PublishedAt)).Scan(&r.ID)
+		r.FileSHA256, r.FileSize, r.FileName, string(r.State), r.WithdrawnReason, r.HoldReason, r.KeyID, hex.EncodeToString(r.Signature), r.UploadedBy, r.UploadAddr, r.SourceURL, unix(r.CreatedAt), unix(r.PublishedAt), r.ClientBuild).Scan(&r.ID)
 	if s.d.IsUnique(err) {
 		return catalog.Release{}, catalog.ErrConflict
 	}
@@ -849,6 +849,14 @@ func (s *Store) CreateRelease(ctx context.Context, r catalog.Release) (catalog.R
 			return catalog.Release{}, err
 		}
 	}
+	for _, f := range r.Files {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO release_files (release_id, name, sha256, size) VALUES (?, ?, ?, ?)`, r.ID, f.Name, f.SHA256, f.Size); err != nil {
+			if s.d.IsUnique(err) {
+				return catalog.Release{}, fmt.Errorf("file %s listed twice", f.Name)
+			}
+			return catalog.Release{}, err
+		}
+	}
 	if r.State == catalog.ReleasePublished {
 		if _, err := tx.ExecContext(ctx, `UPDATE projects SET updated_at = CASE WHEN updated_at > ? THEN updated_at ELSE ? END WHERE id = ?`,
 			unix(r.PublishedAt), unix(r.PublishedAt), r.ProjectID); err != nil {
@@ -859,7 +867,7 @@ func (s *Store) CreateRelease(ctx context.Context, r catalog.Release) (catalog.R
 }
 
 const releaseCols = `r.id, r.project_id, r.major, r.minor, r.patch, r.channel, r.api_versions, r.bezgelor, r.changelog, r.file_sha256, r.file_size, r.file_name,
-	r.state, r.withdrawn_reason, r.hold_reason, r.key_id, r.signature, r.uploaded_by, r.upload_addr, r.source_url, r.created_at, r.published_at,
+	r.state, r.withdrawn_reason, r.hold_reason, r.key_id, r.signature, r.uploaded_by, r.upload_addr, r.source_url, r.created_at, r.published_at, r.client_build,
 	(SELECT CAST(COALESCE(SUM(d.count), 0) AS BIGINT) FROM download_counts d WHERE d.release_id = r.id)`
 
 func scanRelease(sc interface{ Scan(...any) error }) (catalog.Release, error) {
@@ -867,7 +875,7 @@ func scanRelease(sc interface{ Scan(...any) error }) (catalog.Release, error) {
 	var ch, api, st, sig string
 	var c, p int64
 	err := sc.Scan(&r.ID, &r.ProjectID, &r.Version.Major, &r.Version.Minor, &r.Version.Patch, &ch, &api, &r.Bezgelor, &r.Changelog,
-		&r.FileSHA256, &r.FileSize, &r.FileName, &st, &r.WithdrawnReason, &r.HoldReason, &r.KeyID, &sig, &r.UploadedBy, &r.UploadAddr, &r.SourceURL, &c, &p, &r.Downloads)
+		&r.FileSHA256, &r.FileSize, &r.FileName, &st, &r.WithdrawnReason, &r.HoldReason, &r.KeyID, &sig, &r.UploadedBy, &r.UploadAddr, &r.SourceURL, &c, &p, &r.ClientBuild, &r.Downloads)
 	r.Channel, r.APIVersions, r.State, r.CreatedAt, r.PublishedAt = catalog.Channel(ch), splitInts(api), catalog.ReleaseState(st), fromUnix(c), fromUnix(p)
 	r.Signature, _ = hex.DecodeString(sig)
 	return r, err
@@ -894,8 +902,71 @@ func (s *Store) fillDeps(ctx context.Context, rs []catalog.Release) error {
 			return err
 		}
 		rows.Close()
+		if rs[i].ClientBuild == 0 {
+			continue // only native releases have files listed
+		}
+		frows, err := s.db.QueryContext(ctx, `SELECT name, sha256, size FROM release_files WHERE release_id = ? ORDER BY name`, rs[i].ID)
+		if err != nil {
+			return err
+		}
+		for frows.Next() {
+			var f catalog.ReleaseFile
+			if err := frows.Scan(&f.Name, &f.SHA256, &f.Size); err != nil {
+				frows.Close()
+				return err
+			}
+			rs[i].Files = append(rs[i].Files, f)
+		}
+		if err := frows.Err(); err != nil {
+			frows.Close()
+			return err
+		}
+		frows.Close()
 	}
 	return nil
+}
+
+func (s *Store) NativeBuild(ctx context.Context, projectID string) (catalog.NativeBuild, error) {
+	nb := catalog.NativeBuild{ProjectID: projectID}
+	var files string
+	var at int64
+	err := s.db.QueryRowContext(ctx, `SELECT recipe, client_build, files, updated_by, updated_at FROM native_builds WHERE project_id = ?`, projectID).
+		Scan(&nb.Recipe, &nb.ClientBuild, &files, &nb.UpdatedBy, &at)
+	if err != nil {
+		return nb, notFound(err)
+	}
+	nb.UpdatedAt = fromUnix(at)
+	for _, line := range strings.Split(files, "\n") {
+		if from, to, ok := strings.Cut(line, " -> "); ok {
+			nb.Files = append(nb.Files, catalog.NativeFile{From: from, To: to})
+		}
+	}
+	return nb, nil
+}
+
+func (s *Store) SetNativeBuild(ctx context.Context, nb catalog.NativeBuild) error {
+	lines := make([]string, len(nb.Files))
+	for i, f := range nb.Files {
+		lines[i] = f.From + " -> " + f.To
+	}
+	files := strings.Join(lines, "\n")
+	var n int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM projects WHERE id = ?`, nb.ProjectID).Scan(&n); err != nil {
+		return err
+	} else if n == 0 {
+		return catalog.ErrNotFound
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE native_builds SET recipe = ?, client_build = ?, files = ?, updated_by = ?, updated_at = ? WHERE project_id = ?`,
+		nb.Recipe, nb.ClientBuild, files, nb.UpdatedBy, unix(nb.UpdatedAt), nb.ProjectID)
+	if err != nil {
+		return err
+	}
+	if k, _ := res.RowsAffected(); k > 0 {
+		return nil
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO native_builds (project_id, recipe, client_build, files, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		nb.ProjectID, nb.Recipe, nb.ClientBuild, files, nb.UpdatedBy, unix(nb.UpdatedAt))
+	return err
 }
 
 func (s *Store) Releases(ctx context.Context, projectID string, publishedOnly bool) ([]catalog.Release, error) {

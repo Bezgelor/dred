@@ -42,6 +42,7 @@ func Run(t *testing.T, open func(t *testing.T) catalog.Store) {
 		{"Handles", testHandles},
 		{"Builds", testBuilds},
 		{"ScanQueue", testScanQueue},
+		{"NativeBuilds", testNativeBuilds},
 		{"Screenshots", testScreenshots},
 		{"DeleteAndDependents", testDeleteAndDependents},
 	}
@@ -1011,5 +1012,43 @@ func testScanQueue(t *testing.T, s catalog.Store) {
 	}
 	if err := s.FinishCheck(ctx, b.ID, catalog.ReleaseWithdrawn, "", now, "", nil); err == nil {
 		t.Error("a checked release cannot go to withdrawn")
+	}
+}
+
+func testNativeBuilds(t *testing.T, s catalog.Store) {
+	owner := seedCatalogue(t, s)
+	if _, err := s.NativeBuild(ctx, "gemini-lib"); !errors.Is(err, catalog.ErrNotFound) {
+		t.Fatalf("no settings yet: %v", err)
+	}
+	at := time.Unix(1_800_300_000, 0)
+	nb := catalog.NativeBuild{ProjectID: "gemini-lib", Recipe: "meson-mingw64", ClientBuild: 16042,
+		Files: []catalog.NativeFile{{From: "build/version.dll", To: "version.dll"}, {From: "dist/settings.ini", To: "wsmod/settings.ini"}}, UpdatedBy: owner.ID, UpdatedAt: at}
+	if err := s.SetNativeBuild(ctx, nb); err != nil {
+		t.Fatal(err)
+	}
+	nb.Recipe, nb.Files = "meson-mingw64", nb.Files[:1]
+	if err := s.SetNativeBuild(ctx, nb); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.NativeBuild(ctx, "gemini-lib")
+	if err != nil || got.ClientBuild != 16042 || len(got.Files) != 1 || got.Files[0] != (catalog.NativeFile{From: "build/version.dll", To: "version.dll"}) || !got.UpdatedAt.Equal(at) {
+		t.Errorf("native build: %+v %v", got, err)
+	}
+	if err := s.SetNativeBuild(ctx, catalog.NativeBuild{ProjectID: "nobody", Recipe: "meson-mingw64"}); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("settings for a missing project: %v", err)
+	}
+	ver, _ := catalog.ParseVersion("4.0.0")
+	files := []catalog.ReleaseFile{{Name: "version.dll", SHA256: "aa", Size: 10}, {Name: "wsmod/settings.ini", SHA256: "bb", Size: 2}}
+	r, err := s.CreateRelease(ctx, catalog.Release{ProjectID: "gemini-lib", Version: ver, Channel: catalog.ChannelRelease, FileSHA256: "33", FileSize: 1, FileName: "g.zip",
+		State: catalog.ReleaseHeld, ClientBuild: 16042, Files: files, UploadedBy: owner.ID, CreatedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got2, err := s.Release(ctx, "gemini-lib", ver)
+	if err != nil || got2.ClientBuild != 16042 || len(got2.Files) != 2 || got2.Files[1] != files[1] || got2.ID != r.ID {
+		t.Errorf("native release: %+v %v", got2, err)
+	}
+	if all, _ := s.Releases(ctx, "gemini-lib", false); len(all) == 0 || all[0].Version != ver || len(all[0].Files) != 2 {
+		t.Errorf("native release in the list: %+v", all)
 	}
 }

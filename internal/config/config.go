@@ -61,6 +61,9 @@ type Forge struct {
 	HookSecret string `json:"hook_secret,omitempty"` // DRED_FORGE_HOOK_SECRET; empty: no builds
 	BuildOrg   string `json:"build_org,omitempty"`   // default "dred-ci"
 	BuildLabel string `json:"build_label,omitempty"` // default "dred-build"
+	// NativeLabel names the runners of native mod builds (spec 1.4), whose
+	// image holds the pinned native toolchain (Meson, Ninja, MinGW-w64, Wine).
+	NativeLabel string `json:"native_label,omitempty"` // default "dred-native"
 	// UnsignedTags builds tags without a verified signature: for tests only.
 	UnsignedTags bool `json:"unsigned_tags,omitempty"`
 }
@@ -374,6 +377,12 @@ func (c *Config) validate() error {
 		}
 		if !nameRe.MatchString(c.Forge.BuildLabel) {
 			return fmt.Errorf("forge.build_label %q: lower case letters, digits and dashes", c.Forge.BuildLabel)
+		}
+		if c.Forge.NativeLabel == "" {
+			c.Forge.NativeLabel = "dred-native"
+		}
+		if !nameRe.MatchString(c.Forge.NativeLabel) {
+			return fmt.Errorf("forge.native_label %q: lower case letters, digits and dashes", c.Forge.NativeLabel)
 		}
 	}
 	if len(c.ScanCommand) > 0 && strings.TrimSpace(c.ScanCommand[0]) == "" {

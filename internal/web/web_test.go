@@ -1412,7 +1412,7 @@ func TestDiscoveryListing(t *testing.T) {
 		t.Fatalf("project page: %s", body)
 	}
 	for _, path := range []string{"/p/sharper-shadows/upload", "/p/sharper-shadows/import"} {
-		if resp, body := staff.get(path); resp.StatusCode != http.StatusConflict || !strings.Contains(body, "Not built by DRED") {
+		if resp, body := staff.get(path); resp.StatusCode != http.StatusConflict || !strings.Contains(body, "Built by DRED") {
 			t.Fatalf("%s: %d", path, resp.StatusCode)
 		}
 	}
@@ -2935,12 +2935,12 @@ func TestForgeSignIn(t *testing.T) {
 // repository, the webhook, tags, compare, files, archives and dispatch.
 type buildForge struct {
 	*fakeForge
-	workflow string
-	hookURL  string
-	signed   bool
-	signer   string // the verified key's account address
-	onMain   bool
-	inputs   []map[string]string
+	workflows map[string]string // builder repository files, by name
+	hookURL   string
+	signed    bool
+	signer    string // the verified key's account address
+	onMain    bool
+	inputs    []map[string]string
 }
 
 func (f *buildForge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -2957,21 +2957,30 @@ func (f *buildForge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(status)
 		io.WriteString(w, body)
 	}
+	// A project repository's sub-path: tags, compare, files, archives.
+	repo, sub, _ := strings.Cut(strings.TrimPrefix(path, "/repos/projects/"), "/")
+	if !strings.HasPrefix(path, "/repos/projects/") {
+		repo, sub = "", ""
+	}
 	switch {
 	case path == "/orgs/dred-ci" || path == "/repos/dred-ci/builder":
 		reply(http.StatusOK, `{}`)
 	case strings.HasPrefix(path, "/repos/dred-ci/builder/contents/"):
+		name := strings.TrimPrefix(path, "/repos/dred-ci/builder/contents/.forgejo/workflows/")
+		if f.workflows == nil {
+			f.workflows = map[string]string{}
+		}
 		if r.Method == "GET" {
-			if f.workflow == "" {
+			if f.workflows[name] == "" {
 				reply(http.StatusNotFound, `{}`)
 				return
 			}
-			reply(http.StatusOK, `{"sha":"s1","content":"`+base64.StdEncoding.EncodeToString([]byte(f.workflow))+`"}`)
+			reply(http.StatusOK, `{"sha":"s1","content":"`+base64.StdEncoding.EncodeToString([]byte(f.workflows[name]))+`"}`)
 			return
 		}
 		json.NewDecoder(r.Body).Decode(&raw)
 		data, _ := base64.StdEncoding.DecodeString(raw["content"].(string))
-		f.workflow = string(data)
+		f.workflows[name] = string(data)
 		reply(http.StatusCreated, `{}`)
 	case path == "/orgs/projects/hooks":
 		if r.Method == "GET" {
@@ -2981,26 +2990,27 @@ func (f *buildForge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		json.NewDecoder(r.Body).Decode(&raw)
 		f.hookURL = raw["config"].(map[string]any)["url"].(string)
 		reply(http.StatusCreated, `{}`)
-	case strings.HasPrefix(path, "/repos/projects/kit/tags/"):
-		tag := strings.TrimPrefix(path, "/repos/projects/kit/tags/")
+	case strings.HasPrefix(sub, "tags/"):
+		tag := strings.TrimPrefix(sub, "tags/")
 		reply(http.StatusOK, `{"name":"`+tag+`","id":"tagobj-`+tag+`","commit":{"sha":"commit-`+tag+`"}}`)
-	case strings.HasPrefix(path, "/repos/projects/kit/git/tags/"):
+	case strings.HasPrefix(sub, "git/tags/"):
 		reply(http.StatusOK, fmt.Sprintf(`{"verification":{"verified":%v,"reason":"gpg.error.not_signed_commit","signer":{"email":%q}}}`, f.signed, f.signer))
-	case strings.HasPrefix(path, "/repos/projects/kit/compare/"):
+	case strings.HasPrefix(sub, "compare/"):
 		n := 1
 		if f.onMain {
 			n = 0
 		}
 		reply(http.StatusOK, fmt.Sprintf(`{"total_commits":%d}`, n))
-	case path == "/repos/projects/kit/raw/toc.xml":
+	case repo == "kit" && sub == "raw/toc.xml":
 		reply(http.StatusOK, `<Addon Name="Kit" Version="1.0.0" APIVersion="16"/>`)
-	case strings.HasPrefix(path, "/repos/projects/kit/archive/"):
-		reply(http.StatusOK, "source of "+strings.TrimPrefix(path, "/repos/projects/kit/archive/"))
-	case path == "/repos/dred-ci/builder/actions/workflows/build.yml/dispatches":
+	case strings.HasPrefix(sub, "archive/"):
+		reply(http.StatusOK, "source of "+strings.TrimPrefix(sub, "archive/"))
+	case strings.HasPrefix(path, "/repos/dred-ci/builder/actions/workflows/") && strings.HasSuffix(path, "/dispatches"):
 		var in struct {
 			Inputs map[string]string `json:"inputs"`
 		}
 		json.NewDecoder(r.Body).Decode(&in)
+		in.Inputs["(workflow)"] = strings.TrimSuffix(strings.TrimPrefix(path, "/repos/dred-ci/builder/actions/workflows/"), "/dispatches")
 		f.inputs = append(f.inputs, in.Inputs)
 		reply(http.StatusCreated, fmt.Sprintf(`{"id":%d}`, 40+len(f.inputs)))
 	default:
@@ -3017,7 +3027,7 @@ func TestForgeBuilds(t *testing.T) {
 	secret := strings.Repeat("h", 40)
 	a := newApp(t, func(c *config.Config) {
 		c.OpenUploads = true
-		c.Forge = config.Forge{URL: fs.URL, Token: "forge-admin", Org: "projects", HookSecret: secret, BuildOrg: "dred-ci", BuildLabel: "dred-build"}
+		c.Forge = config.Forge{URL: fs.URL, Token: "forge-admin", Org: "projects", HookSecret: secret, BuildOrg: "dred-ci", BuildLabel: "dred-build", NativeLabel: "dred-native"}
 	})
 	player, anon := a.browser(), a.browser()
 	player.signIn("stub", a.stub, "player-7")
@@ -3032,10 +3042,13 @@ func TestForgeBuilds(t *testing.T) {
 		t.Fatalf("create: %d\n%s", resp.StatusCode, body)
 	}
 	ff.mu.Lock()
-	workflow, hookURL := ff.workflow, ff.hookURL
+	workflow, native, hookURL := ff.workflows["build.yml"], ff.workflows["native-meson-mingw64.yml"], ff.hookURL
 	ff.mu.Unlock()
 	if !strings.Contains(workflow, "runs-on: dred-build") || !strings.Contains(workflow, "TOKEN: ${{ inputs.token }}") || strings.Contains(workflow, "%!") {
 		t.Errorf("the build workflow:\n%s", workflow)
+	}
+	if !strings.Contains(native, "runs-on: dred-native") || !strings.Contains(native, "meson test -C build") || strings.Contains(native, "%!") {
+		t.Errorf("the native workflow:\n%s", native)
 	}
 	if hookURL != a.srv.URL+"/hooks/forge" {
 		t.Errorf("hook: %q", hookURL)
@@ -3453,5 +3466,179 @@ func TestDependentsAndDeletion(t *testing.T) {
 	}
 	if _, body := staff.get("/staff/audit"); !strings.Contains(body, "release.delete") {
 		t.Errorf("the deletion is not audited")
+	}
+}
+
+// --- Native client mods built by DRED (spec 1.4) ----------------------------------
+
+func TestNativeBuilds(t *testing.T) {
+	ctx := context.Background()
+	ff := &buildForge{fakeForge: &fakeForge{private: map[string]bool{}}, onMain: true, signed: true}
+	fs := httptest.NewServer(ff)
+	defer fs.Close()
+	secret := strings.Repeat("n", 40)
+	a := newApp(t, func(c *config.Config) {
+		c.OpenUploads = true
+		c.Forge = config.Forge{URL: fs.URL, Token: "forge-admin", Org: "projects", HookSecret: secret, BuildOrg: "dred-ci", BuildLabel: "dred-build", NativeLabel: "dred-native"}
+	})
+	player, staff, anon := a.browser(), a.browser(), a.browser()
+	staff.signInStaff()
+	player.signIn("stub", a.stub, "player-7")
+	player.enrol("player-7")
+	player.post("/account/handle", url.Values{"handle": {"maker"}})
+	player.post("/account/terms", url.Values{"terms": {"on"}})
+	fu, _ := url.Parse(fs.URL)
+	ff.mu.Lock()
+	ff.signer = "maker@users.noreply." + fu.Hostname()
+	ff.mu.Unlock()
+
+	// Kept on the forge, a native mod is built by DRED: no author's page needed, not a discovery listing.
+	if resp, body := player.post("/projects", url.Values{"id": {"shades"}, "name": {"Shades"}, "kind": {"native"}, "license": {"MIT"}, "state": {"draft"}, "host": {"forge"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("create: %d\n%s", resp.StatusCode, body)
+	}
+	p, err := a.store.Project(ctx, "shades")
+	if err != nil || p.Discovery || p.ForgeRepo != "projects/shades" {
+		t.Fatalf("project: %+v %v", p, err)
+	}
+	deliver := func(tag string) (int, map[string]any) {
+		body, _ := json.Marshal(map[string]any{"ref": "refs/tags/" + tag, "after": "0123abcd", "pusher": map[string]any{"login": "maker"},
+			"repository": map[string]any{"full_name": "projects/shades", "name": "shades", "default_branch": "main"}})
+		m := hmac.New(sha256.New, []byte(secret))
+		m.Write(body)
+		req, _ := http.NewRequest(http.MethodPost, a.srv.URL+"/hooks/forge", bytes.NewReader(body))
+		req.Header.Set("X-Forgejo-Event", "push")
+		req.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(m.Sum(nil)))
+		resp, out := anon.do(req)
+		var r map[string]any
+		json.Unmarshal([]byte(out), &r)
+		return resp.StatusCode, r
+	}
+	if code, r := deliver("v0.1.0"); code != http.StatusUnprocessableEntity || !strings.Contains(fmt.Sprint(r["error"]), "has not yet set how") {
+		t.Fatalf("a tag before the build settings: %d %v", code, r)
+	}
+
+	// The settings are for moderators.
+	settings := func() url.Values {
+		return url.Values{"recipe": {"meson-mingw64"}, "client_build": {"16042"}, "files": {"build/version.dll -> version.dll\nbuild/settings.ini -> wsmod/settings.ini"}}
+	}
+	if resp, _ := player.post("/p/shades/native", settings()); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("an owner setting the build: %d", resp.StatusCode)
+	}
+	if _, body := player.get("/p/shades/edit"); strings.Contains(body, `id="native-form"`) {
+		t.Errorf("the owner sees the build settings form")
+	}
+	if _, body := staff.get("/p/shades/edit"); !strings.Contains(body, `id="native-form"`) || !strings.Contains(body, "Nothing is set yet") {
+		t.Errorf("staff do not see the build settings form")
+	}
+	for _, files := range []string{"../etc/passwd -> version.dll", "build/a.dll -> a.dll\nbuild/b.dll -> A.DLL", "build/a.dll", "build/my file.dll -> x.dll", ""} {
+		bad := url.Values{"recipe": {"meson-mingw64"}, "client_build": {"16042"}, "files": {files}}
+		if resp, _ := staff.post("/p/shades/native", bad); resp.StatusCode != http.StatusUnprocessableEntity {
+			t.Errorf("files %q: %d", files, resp.StatusCode)
+		}
+	}
+	if resp, _ := staff.post("/p/shades/native", url.Values{"recipe": {"make-anything"}, "client_build": {"16042"}, "files": {"a -> b"}}); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("an unknown recipe: %d", resp.StatusCode)
+	}
+	if resp, body := staff.post("/p/shades/native", settings()); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("settings: %d %s", resp.StatusCode, body)
+	}
+
+	job := func(method, path, token string, form map[string]string, file []byte) (*http.Response, string) {
+		var buf bytes.Buffer
+		mw := multipart.NewWriter(&buf)
+		for k, v := range form {
+			mw.WriteField(k, v)
+		}
+		if file != nil {
+			fw, _ := mw.CreateFormFile("file", "release.zip")
+			fw.Write(file)
+		}
+		mw.Close()
+		req, _ := http.NewRequest(method, a.srv.URL+path, &buf)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		req.Header.Set("Authorization", "Bearer "+token)
+		return anon.do(req)
+	}
+	// build pushes tag, plays the job with the built tree, and returns the job's reply.
+	build := func(tag string, entries ...zipEntry) (int, string) {
+		code, r := deliver(tag)
+		if code != http.StatusCreated {
+			t.Fatalf("tag %s: %d %v", tag, code, r)
+		}
+		id := int64(r["build"].(float64))
+		ff.mu.Lock()
+		in := ff.inputs[len(ff.inputs)-1]
+		ff.mu.Unlock()
+		if in["(workflow)"] != "native-meson-mingw64.yml" || in["version"] != strings.TrimPrefix(tag, "v") || in["files"] != "build/version.dll build/settings.ini" || in["folder"] != "" {
+			t.Fatalf("dispatch: %v", in)
+		}
+		job("GET", fmt.Sprintf("/forge/builds/%d/source", id), in["token"], nil, nil)
+		resp, body := job("POST", fmt.Sprintf("/forge/builds/%d/result", id), in["token"], map[string]string{"log": "meson ok"}, addonZip(t, entries...))
+		return resp.StatusCode, body
+	}
+	dll, ini := "MZ the mod", "[ssao]\nenabled=1\n"
+	if code, body := build("v0.1.0", zipEntry{"build/version.dll", dll}, zipEntry{"build/settings.ini", ini}, zipEntry{"build/junk.o", "not declared"}); code != http.StatusCreated {
+		t.Fatalf("first build: %d %s", code, body)
+	}
+	v010, _ := catalog.ParseVersion("0.1.0")
+	rel, err := a.store.Release(ctx, "shades", v010)
+	if err != nil || rel.State != catalog.ReleaseHeld || rel.HoldReason != nativeHold || rel.ClientBuild != 16042 || rel.FileName != "shades-0.1.0-win64.zip" {
+		t.Fatalf("native release: %+v %v", rel, err)
+	}
+	want := []catalog.ReleaseFile{{Name: "version.dll", SHA256: sha256Hex(dll), Size: int64(len(dll))}, {Name: "wsmod/settings.ini", SHA256: sha256Hex(ini), Size: int64(len(ini))}}
+	if len(rel.Files) != 2 || rel.Files[0] != want[0] || rel.Files[1] != want[1] {
+		t.Errorf("files: %+v", rel.Files)
+	}
+	f, err := a.srvr.blobs.Open(rel.FileSHA256, ".zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	packed, _ := io.ReadAll(f)
+	f.Close()
+	zr, _ := zip.NewReader(bytes.NewReader(packed), int64(len(packed)))
+	var names []string
+	for _, e := range zr.File {
+		names = append(names, e.Name)
+	}
+	if strings.Join(names, ",") != "version.dll,wsmod/settings.ini" {
+		t.Errorf("the release zip holds %v", names)
+	}
+
+	// The reviewer reads the whole source of a first release, then approves it.
+	if _, body := staff.get("/staff/queue"); !strings.Contains(body, "A first release: read the whole source") || !strings.Contains(body, "wsmod/settings.ini") || !strings.Contains(body, sha256Hex(dll)) {
+		t.Errorf("queue for a first native release: %s", body)
+	}
+	if resp, body := staff.post("/staff/queue/"+strconv.FormatInt(rel.ID, 10), url.Values{"action": {"approve"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("approve: %d %s", resp.StatusCode, body)
+	}
+	if _, body := anon.get("/p/shades/v/0.1.0"); !strings.Contains(body, `id="native-files"`) || !strings.Contains(body, "16042") || !strings.Contains(body, "wsmod/settings.ini") {
+		t.Errorf("release page: %s", body)
+	}
+	_, body := anon.get("/api/v1/projects/shades/releases/0.1.0")
+	var api struct {
+		ClientBuild int `json:"client_build"`
+		Files       []struct {
+			Name, SHA256 string
+			Size         int64
+		} `json:"files"`
+	}
+	if json.Unmarshal([]byte(body), &api); api.ClientBuild != 16042 || len(api.Files) != 2 || api.Files[0].SHA256 != sha256Hex(dll) {
+		t.Errorf("API: %s", body)
+	}
+
+	// The next release is reviewed as a diff from the last one published.
+	if code, body := build("v0.2.0", zipEntry{"build/version.dll", dll + " v2"}, zipEntry{"build/settings.ini", ini}); code != http.StatusCreated {
+		t.Fatalf("second build: %d %s", code, body)
+	}
+	if _, body := staff.get("/staff/queue"); !strings.Contains(body, fs.URL+"/projects/shades/compare/v0.1.0...v0.2.0") {
+		t.Errorf("queue for a later native release: %s", body)
+	}
+	// A build that leaves out a declared file is refused.
+	if code, body := build("v0.3.0", zipEntry{"build/version.dll", dll}); code != http.StatusUnprocessableEntity || !strings.Contains(body, "did not produce build/settings.ini") {
+		t.Errorf("a build missing a file: %d %s", code, body)
+	}
+	// Never uploaded by hand.
+	if resp, _ := player.get("/p/shades/upload"); resp.StatusCode != http.StatusConflict {
+		t.Errorf("upload page of a native mod: %d", resp.StatusCode)
 	}
 }

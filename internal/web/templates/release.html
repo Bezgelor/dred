@@ -25,6 +25,12 @@
     <div class="kv">Downloads<b>{{count $r.Downloads}}</b></div>
     {{if not .D.B}}{{with $r.SourceURL}}<div class="kv">From<b><a href="{{.}}" rel="nofollow noopener">GitHub release</a></b></div>{{end}}{{end}}
   </div>
+  {{if $r.Files}}<h3>Native client mod</h3>
+  <div class="card" id="native-files">
+    <p class="by">Runs native code with your full rights. DRED built it from the tagged source, and a person reviewed it before it was published.</p>
+    <div class="kv">Client build<b>{{$r.ClientBuild}}</b></div>
+    <table><tr><th>Installs</th><th>SHA-256</th></tr>{{range $r.Files}}<tr><td class="mono">{{.Name}} <small>{{bytes .Size}}</small></td><td class="mono">{{short .SHA256}}</td></tr>{{end}}</table>
+  </div>{{end}}
   {{with .D.B}}<h3>Built on the forge</h3>
   <div class="card" id="build">
     <div class="kv">Tag<b>{{.Tag}}</b></div>

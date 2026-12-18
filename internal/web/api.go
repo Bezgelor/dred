@@ -82,6 +82,16 @@ type apiRelease struct {
 	SourceURL       string               `json:"source_url,omitempty"` // the GitHub release it was imported from
 	Signed          *apiSignature        `json:"signed,omitempty"`     // the signed release record (spec 3.5)
 	Build           *apiBuild            `json:"build,omitempty"`      // how it was built on the forge (spec 7)
+	// A native mod's (spec 1.4): the client build it targets and every file it
+	// installs in the client folder; the app installs those and nothing else.
+	ClientBuild int              `json:"client_build,omitempty"`
+	Files       []apiReleaseFile `json:"files,omitempty"`
+}
+
+type apiReleaseFile struct {
+	Name   string `json:"name"`
+	SHA256 string `json:"sha256"`
+	Size   int64  `json:"size"`
 }
 
 // apiBuild says what a release was built from, so anyone can rebuild it and compare.
@@ -113,6 +123,10 @@ func (s *Server) toAPIRelease(ctx context.Context, r catalog.Release) apiRelease
 	a := apiRelease{Project: r.ProjectID, Version: r.Version.String(), Channel: r.Channel, State: r.State, WithdrawnReason: r.WithdrawnReason, SourceURL: r.SourceURL,
 		APIVersions: r.APIVersions, Bezgelor: r.Bezgelor, Dependencies: r.Dependencies, Changelog: r.Changelog,
 		PublishedAt: r.PublishedAt, Downloads: r.Downloads}
+	a.ClientBuild = r.ClientBuild
+	for _, f := range r.Files {
+		a.Files = append(a.Files, apiReleaseFile{Name: f.Name, SHA256: f.SHA256, Size: f.Size})
+	}
 	if len(r.Signature) > 0 {
 		a.Signed = &apiSignature{KeyID: r.KeyID, Signature: base64.StdEncoding.EncodeToString(r.Signature)}
 	}

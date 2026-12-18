@@ -91,8 +91,8 @@ PIDS="$PIDS $!"
 for i in $(seq 50); do [ -S "$WORK/signer.sock" ] && break; sleep 0.1; done
 [ -S "$WORK/signer.sock" ] || fail "the signing service did not start: $(cat "$WORK/signer.log")"
 ok "signer: key made once, service listening on its socket"
-"$BIN/dred" migrate -config "$WORK/dred.json" >"$WORK/migrate.log" 2>&1; grep -q "schema at version 15" "$WORK/migrate.log" || fail "migrate: $(cat "$WORK/migrate.log")"
-ok "migrate: schema at version 15"
+"$BIN/dred" migrate -config "$WORK/dred.json" >"$WORK/migrate.log" 2>&1; grep -q "schema at version 16" "$WORK/migrate.log" || fail "migrate: $(cat "$WORK/migrate.log")"
+ok "migrate: schema at version 16"
 "$BIN/dred" seed-fieldkit -config "$WORK/dred.json" | grep -q "listed bezgelor-field-kit" || fail "seed"
 "$BIN/dred" seed-fieldkit -config "$WORK/dred.json" | grep -q "nothing to do" || fail "seed is not idempotent"
 ok "seed-fieldkit: listed, and a second run changes nothing"
@@ -245,6 +245,50 @@ c "$DRED/api/v1/projects/e2e-forged/releases/1.0.0" | grep -q "\"source_sha256\"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $JOBTOKEN" "$DRED/forge/builds/$BUILD/source")" = 410 ] || fail "the job's token works after the build"
 ok "forge: the build's result became release 1.0.0 of e2e-forged, signed; its token is spent"
 
+# A native client mod kept on the forge (spec 1.4): a moderator sets its recipe
+# and files, a signed tag runs the native workflow, and the release waits for a
+# person, who approves it.
+api /repos/dred-ci/builder/contents/.forgejo/workflows/native-meson-mingw64.yml | grep -q '"name":"native-meson-mingw64.yml"' || fail "DRED did not put its native workflow on the forge"
+[ "$(code -X POST "$DRED/projects" --data-urlencode "csrf=$CSRF" -d id=e2e-native -d name="E2E Native" -d kind=native \
+	-d license=MIT -d state=listed -d host=forge --data-urlencode "summary=A native mod built by DRED")" = 303 ] || fail "create a native project on the forge"
+[ "$(code -X POST "$DRED/p/e2e-native/native" --data-urlencode "csrf=$CSRF" -d recipe=meson-mingw64 -d client_build=16042 \
+	--data-urlencode "files=build/version.dll -> version.dll")" = 303 ] || fail "native build settings"
+NSRC=$WORK/native
+git clone -q "http://kaihanga:$OWNER_TOKEN@localhost:13000/projects/e2e-native.git" "$NSRC" 2>"$WORK/clone.log" || fail "clone the native project: $(cat "$WORK/clone.log")"
+printf "project('e2e-native', 'c', version : '1.0.0')\n" >"$NSRC/meson.build"
+ng() { git -C "$NSRC" -c user.name=Kaihanga -c user.email="$OWNER_EMAIL" -c user.signingkey="$GPGKEY" "$@"; }
+ng add meson.build && ng commit -q -m "First release" && ng tag -s v1.0.0 -m "1.0.0" && ng push -q origin main v1.0.0 2>"$WORK/push.log" || fail "native push: $(cat "$WORK/push.log")"
+NRUN=""
+for i in $(seq 50); do NRUN=$(api "/repos/dred-ci/builder/actions/runs" | python3 -c '
+import json,sys
+for r in json.load(sys.stdin)["workflow_runs"]:
+    p = json.loads(r["event_payload"])
+    if "files" in p.get("inputs", {}):
+        print(r["event_payload"]); break'); [ -n "$NRUN" ] && break; sleep 0.2; done
+[ -n "$NRUN" ] || fail "no native build started on the forge: $(grep -i build "$WORK/dred.log" | tail -3)"
+NIN() { echo "$NRUN" | python3 -c "import json,sys; print(json.load(sys.stdin)['inputs']['$1'])"; }
+[ "$(NIN files)" = build/version.dll ] && [ "$(NIN version)" = 1.0.0 ] || fail "native dispatch inputs: $NRUN"
+NBUILD=$(NIN build)
+NTOKEN=$(NIN token)
+ok "forge: signed tag v1.0.0 of e2e-native started the native workflow (build $NBUILD)"
+mkdir -p "$JOB/native/build"
+curl -fs -H "Authorization: Bearer $NTOKEN" -o "$JOB/native.tar.gz" "$DRED/forge/builds/$NBUILD/source" || fail "the native job could not fetch the source"
+printf 'MZ e2e native mod\n' >"$JOB/native/build/version.dll"
+(cd "$JOB/native" && python3 -c 'import zipfile; z=zipfile.ZipFile("../native.zip","w"); z.write("build/version.dll"); z.close()') || fail "zip the native build"
+curl -s -H "Authorization: Bearer $NTOKEN" -F "file=@$JOB/native.zip" -F "log=meson by the e2e run" "$DRED/forge/builds/$NBUILD/result" | grep -q '"state":"succeeded"' || fail "the native result was not taken: $(tail -3 "$WORK/dred.log")"
+DLLSUM=$(sha256sum "$JOB/native/build/version.dll" | cut -d' ' -f1)
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$DRED/api/v1/projects/e2e-native/releases/1.0.0")" = 404 ] || fail "a native release is public before review"
+HELD=$(c "$DRED/staff/queue" | sed -n 's/.*id="held-\([0-9]*\)".*/\1/p' | head -1)
+c "$DRED/staff/queue" | grep -q "A first release: read the whole source" || fail "the native release is not in the queue with its source: $(tail -3 "$WORK/dred.log")"
+[ "$(code -X POST "$DRED/staff/queue/$HELD" --data-urlencode "csrf=$CSRF" -d action=approve)" = 303 ] || fail "approve the native release"
+NREL=$(c "$DRED/api/v1/projects/e2e-native/releases/1.0.0")
+echo "$NREL" | python3 -c '
+import json,sys
+r = json.load(sys.stdin)
+assert r["state"] == "published" and r["client_build"] == 16042 and r.get("signed"), r
+assert [f["name"] for f in r["files"]] == ["version.dll"] and r["files"][0]["sha256"] == sys.argv[1], r["files"]' "$DLLSUM" || fail "the native release in the API: $NREL"
+ok "forge: the native build became release 1.0.0 of e2e-native, held, approved by a person, signed, its files listed"
+
 # Upload: the fixture zip names bezgelor-field-kit in dred.json, so it is refused for e2e-addon...
 ZIP=$WORK/fk.zip
 curl -fs -o "$ZIP" "$DRED/p/bezgelor-field-kit/v/1.1.14/download" || fail "download"
@@ -268,8 +312,8 @@ c "$DRED/api/v1/projects/bezgelor-field-kit/releases/1.1.14" | grep -q '"signatu
 c "$DRED/api/v1/key" | grep -q '"algorithm": "ed25519"' || fail "no public key"
 grep -q '"project":"bezgelor-field-kit"' "$WORK/signed.log" || fail "the signing service did not log the record"
 ok "the release carries a signed record, the key is published, the service logged it"
-c "$DRED/api/v1/projects?q=e2e" | grep -q '"total": 2' || fail "search"
-ok "API search finds e2e-addon and e2e-forged"
+c "$DRED/api/v1/projects?q=e2e" | grep -q '"total": 3' || fail "search"
+ok "API search finds e2e-addon, e2e-forged and e2e-native"
 c "$DRED/staff/audit" | grep -q "project.create" || fail "audit"
 ok "audit log holds project.create"
 

@@ -203,6 +203,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /p/{id}/edit", s.publisher(s.editForm))
 	mux.HandleFunc("POST /p/{id}/edit", s.publisher(s.editSave))
 	mux.HandleFunc("POST /p/{id}/screenshots", s.publisher(s.addScreenshot))
+	mux.HandleFunc("POST /p/{id}/native", s.staff(s.saveNative))
 	mux.HandleFunc("POST /p/{id}/screenshots/{sid}/delete", s.publisher(s.deleteScreenshot))
 	mux.HandleFunc("GET /p/{id}/s/{name}", s.screenshot)
 	mux.HandleFunc("GET /p/{id}/upload", s.publisher(s.uploadForm))
