@@ -3104,6 +3104,17 @@ func TestForgeBuilds(t *testing.T) {
 	if resp, _ := job("GET", src, in["token"], nil, nil); resp.StatusCode != http.StatusGone {
 		t.Errorf("the token after the build: %d", resp.StatusCode)
 	}
+	// The release says what it was built from, and its log is there for whoever can see it.
+	if _, body := player.get("/p/kit/v/1.0.0"); !strings.Contains(body, `id="build"`) || !strings.Contains(body, fs.URL+"/projects/kit/commit/commit-v1.0.0") ||
+		!strings.Contains(body, sha256Hex("source of commit-v1.0.0.tar.gz")) || strings.Contains(body, "GitHub release") {
+		t.Errorf("the release page does not show its build:\n%s", body)
+	}
+	if resp, body := player.get("/p/kit/v/1.0.0/build.log"); resp.StatusCode != http.StatusOK || body != "built" || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/plain") {
+		t.Errorf("build log: %d %q", resp.StatusCode, body)
+	}
+	if resp, _ := anon.get("/p/kit/v/1.0.0/build.log"); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("a draft's build log for anyone: %d", resp.StatusCode)
+	}
 
 	// A failed build keeps its log and publishes nothing.
 	if resp, body := deliver("push", "", push("v1.0.1", "maker")); resp.StatusCode != http.StatusCreated {

@@ -415,3 +415,20 @@ func (s *Server) buildResult(w http.ResponseWriter, r *http.Request) {
 	finish(catalog.BuildSucceeded, msg)
 	writeBuildReply(w, http.StatusCreated, buildReply{Build: b.ID, State: string(b.State), Release: rel.Version.String()})
 }
+
+// releaseBuild is the forge build that made a release, if it was built there.
+func (s *Server) releaseBuild(ctx context.Context, rel catalog.Release) (catalog.Build, bool) {
+	b, err := s.store.BuildByRelease(ctx, rel.ID)
+	if err != nil {
+		if !errors.Is(err, catalog.ErrNotFound) {
+			s.log.Error("build of a release", "release", rel.ID, "err", err)
+		}
+		return b, false
+	}
+	return b, true
+}
+
+// commitURL is a commit's page on the forge.
+func (s *Server) commitURL(projectID, commit string) string {
+	return s.cfg.Forge.URL + "/" + s.cfg.Forge.Org + "/" + projectID + "/commit/" + commit
+}

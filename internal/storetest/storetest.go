@@ -884,6 +884,14 @@ func testBuilds(t *testing.T, s catalog.Store) {
 	if got, _ := s.Build(ctx, b.ID); got != b {
 		t.Errorf("after updates: %+v, want %+v", got, b)
 	}
+	if got, err := s.BuildByRelease(ctx, 3); err != nil || got.ID != b.ID {
+		t.Errorf("by release: %+v %v", got, err)
+	}
+	for _, id := range []int64{0, 4} {
+		if _, err := s.BuildByRelease(ctx, id); !errors.Is(err, catalog.ErrNotFound) {
+			t.Errorf("by release %d: %v", id, err)
+		}
+	}
 	b.State = catalog.BuildFailed
 	if err := s.UpdateBuild(ctx, b); !errors.Is(err, catalog.ErrNotFound) {
 		t.Errorf("a finished build changed: %v", err)

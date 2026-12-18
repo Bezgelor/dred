@@ -240,6 +240,8 @@ with zipfile.ZipFile(out, "w") as z:
 PY
 curl -s -H "Authorization: Bearer $JOBTOKEN" -F "file=@$JOB/release.zip" -F "log=built by the e2e run" "$DRED/forge/builds/$BUILD/result" | grep -q '"state":"succeeded"' || fail "the build's result was not taken: $(tail -3 "$WORK/dred.log")"
 c "$DRED/api/v1/projects/e2e-forged/releases/1.0.0" | grep -q '"signature": "' || fail "the built release is not published and signed"
+c "$DRED/api/v1/projects/e2e-forged/releases/1.0.0" | grep -q "\"source_sha256\": \"$(sha256sum "$JOB/src.tar.gz" | cut -d' ' -f1)\"" || fail "the API does not give the build's source hash"
+[ "$(curl -fs "$DRED/p/e2e-forged/v/1.0.0/build.log")" = "built by the e2e run" ] || fail "the build log is not published"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $JOBTOKEN" "$DRED/forge/builds/$BUILD/source")" = 410 ] || fail "the job's token works after the build"
 ok "forge: the build's result became release 1.0.0 of e2e-forged, signed; its token is spent"
 

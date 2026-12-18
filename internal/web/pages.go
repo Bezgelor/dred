@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/base64"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -246,7 +247,34 @@ func (s *Server) release(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	s.render(w, r, http.StatusOK, "release", p.Name+" "+rel.Version.String(), map[string]any{"P": p, "R": rel, "Sig": base64.StdEncoding.EncodeToString(rel.Signature)})
+	d := map[string]any{"P": p, "R": rel, "Sig": base64.StdEncoding.EncodeToString(rel.Signature)}
+	if b, ok := s.releaseBuild(r.Context(), rel); ok {
+		d["B"], d["CommitURL"] = b, s.commitURL(p.ID, b.CommitSHA)
+	}
+	s.render(w, r, http.StatusOK, "release", p.Name+" "+rel.Version.String(), d)
+}
+
+// buildLog shows the log of the build that made a release, to whoever can see the release.
+func (s *Server) buildLog(w http.ResponseWriter, r *http.Request) {
+	_, rel, ok, err := s.loadRelease(r)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	b, built := s.releaseBuild(r.Context(), rel)
+	if !ok || !built || b.LogSHA256 == "" {
+		http.NotFound(w, r)
+		return
+	}
+	f, err := s.blobs.Open(b.LogSHA256, ".log")
+	if err != nil {
+		s.log.Error("build log missing", "build", b.ID, "err", err)
+		http.Error(w, "log unavailable", http.StatusInternalServerError)
+		return
+	}
+	defer f.Close()
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	io.Copy(w, f)
 }
 
 // download serves a published release's file and counts it (a number per

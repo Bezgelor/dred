@@ -1204,6 +1204,13 @@ func (s *Store) BuildByToken(ctx context.Context, tokenHash string) (catalog.Bui
 	return scanBuild(s.db.QueryRowContext(ctx, `SELECT `+buildCols+` FROM builds WHERE token_hash = ?`, tokenHash))
 }
 
+func (s *Store) BuildByRelease(ctx context.Context, releaseID int64) (catalog.Build, error) {
+	if releaseID == 0 {
+		return catalog.Build{}, catalog.ErrNotFound
+	}
+	return scanBuild(s.db.QueryRowContext(ctx, `SELECT `+buildCols+` FROM builds WHERE release_id = ?`, releaseID))
+}
+
 func (s *Store) UpdateBuild(ctx context.Context, b catalog.Build) error {
 	return oneRow(s.db.ExecContext(ctx, `UPDATE builds SET state = ?, message = ?, run_id = ?, source_sha256 = ?, log_sha256 = ?, release_id = ?, finished_at = ?
 		WHERE id = ? AND state NOT IN ('succeeded', 'failed')`,

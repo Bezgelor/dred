@@ -587,6 +587,8 @@ type Store interface {
 	// UpdateBuild saves a build's progress; only a build that is not done
 	// changes. ErrNotFound: no such build, or it is done.
 	UpdateBuild(ctx context.Context, b Build) error
+	// BuildByRelease finds the build that made a release. ErrNotFound: it was not built on the forge.
+	BuildByRelease(ctx context.Context, releaseID int64) (Build, error)
 	// Builds lists a project's builds, newest first.
 	Builds(ctx context.Context, projectID string, limit int) ([]Build, error)
 

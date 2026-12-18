@@ -169,6 +169,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /p/{id}", s.project)
 	mux.HandleFunc("GET /p/{id}/v/{version}", s.release)
 	mux.HandleFunc("GET /p/{id}/v/{version}/download", s.limited(s.download))
+	mux.HandleFunc("GET /p/{id}/v/{version}/build.log", s.limited(s.buildLog))
 	mux.HandleFunc("GET /u/{uid}", s.author)
 
 	mux.HandleFunc("GET /signin", s.signinPage)

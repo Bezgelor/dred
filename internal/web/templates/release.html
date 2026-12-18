@@ -21,8 +21,16 @@
     {{if and $.Bezgelor $r.Bezgelor}}<div class="kv">Bezgelor server<b>{{$r.Bezgelor}}</b></div>{{end}}
     <div class="kv">Published<b>{{datetime $r.PublishedAt}}</b></div>
     <div class="kv">Downloads<b>{{count $r.Downloads}}</b></div>
-    {{with $r.SourceURL}}<div class="kv">From<b><a href="{{.}}" rel="nofollow noopener">GitHub release</a></b></div>{{end}}
+    {{if not .D.B}}{{with $r.SourceURL}}<div class="kv">From<b><a href="{{.}}" rel="nofollow noopener">GitHub release</a></b></div>{{end}}{{end}}
   </div>
+  {{with .D.B}}<h3>Built on the forge</h3>
+  <div class="card" id="build">
+    <div class="kv">Tag<b>{{.Tag}}</b></div>
+    <div class="kv">Commit<b><a class="mono" href="{{$.D.CommitURL}}" rel="noopener">{{short .CommitSHA}}</a></b></div>
+    <div style="margin-top:6px;color:var(--dim)">Source archive SHA-256</div><code>{{.SourceSHA256}}</code>
+    {{if .LogSHA256}}<p style="margin-top:6px"><a href="/p/{{$p.ID}}/v/{{$r.Version}}/build.log">Build log</a></p>{{end}}
+  </div>
+  <p class="by">Built by DRED from the signed tag; authors never upload built files.</p>{{end}}
   <h3>File</h3>
   <div class="card">
     <div class="kv">Name<b>{{$r.FileName}}</b></div>

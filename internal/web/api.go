@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -72,6 +73,16 @@ type apiRelease struct {
 	Downloads       int64                `json:"downloads"`
 	SourceURL       string               `json:"source_url,omitempty"` // the GitHub release it was imported from
 	Signed          *apiSignature        `json:"signed,omitempty"`     // the signed release record (spec 3.5)
+	Build           *apiBuild            `json:"build,omitempty"`      // how it was built on the forge (spec 7)
+}
+
+// apiBuild says what a release was built from, so anyone can rebuild it and compare.
+type apiBuild struct {
+	Tag          string `json:"tag"`
+	Commit       string `json:"commit"`
+	CommitURL    string `json:"commit_url"`
+	SourceSHA256 string `json:"source_sha256"`
+	LogURL       string `json:"log_url,omitempty"`
 }
 
 func (s *Server) toAPIProject(p catalog.Project, full bool) apiProject {
@@ -90,7 +101,7 @@ func (s *Server) toAPIProject(p catalog.Project, full bool) apiProject {
 	return a
 }
 
-func (s *Server) toAPIRelease(r catalog.Release) apiRelease {
+func (s *Server) toAPIRelease(ctx context.Context, r catalog.Release) apiRelease {
 	a := apiRelease{Project: r.ProjectID, Version: r.Version.String(), Channel: r.Channel, State: r.State, WithdrawnReason: r.WithdrawnReason, SourceURL: r.SourceURL,
 		APIVersions: r.APIVersions, Bezgelor: r.Bezgelor, Dependencies: r.Dependencies, Changelog: r.Changelog,
 		PublishedAt: r.PublishedAt, Downloads: r.Downloads}
@@ -109,6 +120,12 @@ func (s *Server) toAPIRelease(r catalog.Release) apiRelease {
 	if r.State == catalog.ReleasePublished {
 		a.File = &apiFile{Name: r.FileName, Size: r.FileSize, SHA256: r.FileSHA256,
 			URL: s.cfg.BaseURL + "/p/" + r.ProjectID + "/v/" + r.Version.String() + "/download"}
+	}
+	if b, ok := s.releaseBuild(ctx, r); ok {
+		a.Build = &apiBuild{Tag: b.Tag, Commit: b.CommitSHA, CommitURL: s.commitURL(r.ProjectID, b.CommitSHA), SourceSHA256: b.SourceSHA256}
+		if b.LogSHA256 != "" {
+			a.Build.LogURL = s.cfg.BaseURL + "/p/" + r.ProjectID + "/v/" + r.Version.String() + "/build.log"
+		}
 	}
 	return a
 }
@@ -218,7 +235,7 @@ func (s *Server) apiReleases(w http.ResponseWriter, r *http.Request) {
 		Releases []apiRelease `json:"releases"`
 	}{Releases: []apiRelease{}}
 	for _, rel := range rs {
-		out.Releases = append(out.Releases, s.toAPIRelease(rel))
+		out.Releases = append(out.Releases, s.toAPIRelease(r.Context(), rel))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -243,5 +260,5 @@ func (s *Server) apiRelease(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "server error")
 		return
 	}
-	writeJSON(w, http.StatusOK, s.toAPIRelease(rel))
+	writeJSON(w, http.StatusOK, s.toAPIRelease(r.Context(), rel))
 }
