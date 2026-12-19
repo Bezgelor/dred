@@ -11,6 +11,7 @@
   <header class="title"><span class="logo">D<b>R</b>ED</span><span class="tag" id="app-version"></span></header>
   <nav class="rail" aria-label="Sections">
     <button class="ri on" data-view="installed" title="Installed"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14 6a4 4 0 0 0 5 5l-9 9-4-4 9-9a4 4 0 0 0-1-1zM5 19l2 2"/></svg><span class="b" id="update-count" hidden></span></button>
+    <button class="ri" data-view="discover" title="Discover"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 11l9-7 9 7M5 10v10h14V10M10 20v-6h4v6"/></svg></button>
     <button class="ri" data-view="browse" title="Browse"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 5v14M5 12h14"/></svg></button>
     <span class="grow"></span>
     <button class="ri" data-view="settings" title="Game folder"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
@@ -22,6 +23,10 @@
         <div class="search"><span class="heading">Installed</span><button class="btn ghost" id="check">Check for updates</button><button class="btn" id="update-all" hidden>Update all</button></div>
         <div class="banner" id="updates-banner" hidden></div>
         <div class="rows" id="installed-rows"></div>
+      </section>
+      <section class="view" id="view-discover" hidden>
+        <form class="search" id="discover-form"><input id="discover-q" type="search" placeholder="Search WildStar addons…" autocomplete="off"><button class="btn" type="submit">Search</button></form>
+        <div class="rows" id="discover-body"></div>
       </section>
       <section class="view" id="view-browse" hidden>
         <form class="search" id="search-form"><input id="search-q" type="search" placeholder="Search WildStar addons…" autocomplete="off"><select id="search-sort" aria-label="Order"><option value="updated">Newest first</option><option value="downloads">Most downloaded</option><option value="name">By name</option></select><button class="btn" type="submit">Search</button></form>

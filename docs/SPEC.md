@@ -547,6 +547,12 @@ styling is DRED's own.
   A link whose id is not a project id is ignored. A player who has not chosen an addons folder does that first. The
   app registers the scheme for the player each time it starts, as an AppImage has no installer to do it. Web addresses on an addon's page open in the
   system browser, https and http only.
+* **Discover** answers "what should I try next?" and is where a player with nothing installed starts; everyone else
+  starts at Installed. It has a search field that leads to Browse, then three parts: **Popular, and not in your folder
+  yet** (up to four, by downloads), **Just updated** (up to four more) and **By category** (the categories of those
+  lists, each opening Browse narrowed to it). Only addons with a release made for the client's API version are shown,
+  and never one the player has. It needs nothing from the server that Browse does not. There are no paid places.
+  Staff picks and "new this week" are left for later: each needs something new on the server.
 * **What DRED adds:** a trust marker on every row and version (signed, reviewed by a person, runs outside the sandbox,
   unmanaged), an update badge on the rail, a "matches my client's API version" filter on by default, dependencies
   installed with the addon, a visible signature, backup and write sequence during updates, and roll back.

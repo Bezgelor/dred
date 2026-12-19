@@ -99,6 +99,8 @@ let folders: Folder[] = []; // as the last scan found them
 let page = 1;
 let category = ""; // the category Browse is narrowed to
 let found: ProjectList | null = null; // the page of search results on show
+let popular: Project[] = []; // what Discover draws from: the most downloaded,
+let recent: Project[] = []; // and the last updated
 let details: Details | null = null; // the addon page on show
 let wanted = ""; // the addon page last asked for
 let from = "installed"; // the screen it was opened from
@@ -116,6 +118,7 @@ async function refresh(): Promise<void> {
 function render(): void {
   renderCount();
   renderInstalled();
+  renderDiscover();
   renderBrowse();
   renderPage();
 }
@@ -287,6 +290,38 @@ const categoryChip = (c: string): HTMLElement => button(c, "chip pick", () => pi
 
 const named = (id: string, name: string): HTMLElement => button(name, "name", () => openPage(id));
 
+function projectRow(p: Project): HTMLElement {
+  const kind = p.kind === "addon" ? null : chip("Native mod", "t-nat");
+  return el("div", "row", el("div", "", el("div", "nm", named(p.id, p.name), kind), el("div", "desc", p.summary), el("div", "chips", p.author && chip(`by ${p.author}`), ...p.categories.map(categoryChip), chip(`⇩ ${p.downloads}`))), offer(p));
+}
+
+// Discover (spec 6.5): addons the player does not have, made for their game version.
+async function discover(): Promise<void> {
+  const top = (sort: string): Promise<ProjectList> => call("search", { search: { sort, fits_client: true, page: 1 } });
+  const [a, b] = await Promise.all([top("downloads"), top("updated")]);
+  popular = a.projects;
+  recent = b.projects;
+  renderDiscover();
+  setOnline(true);
+}
+
+function renderDiscover(): void {
+  const fresh = (list: Project[], but: Project[] = []): Project[] =>
+    list.filter((p) => Object.keys(p.latest).length && !state.installed.some((i) => i.project === p.id) && !but.some((x) => x.id === p.id)).slice(0, 4);
+  const most = fresh(popular);
+  const latest = fresh(recent, most);
+  // The categories these lists hold, the fullest first.
+  const count = new Map<string, number>();
+  for (const p of new Map([...popular, ...recent].map((p) => [p.id, p])).values()) for (const c of p.categories) count.set(c, (count.get(c) ?? 0) + 1);
+  const categories = [...count].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 12);
+  const body = $("discover-body");
+  body.replaceChildren();
+  if (most.length) body.append(el("div", "sub", "Popular, and not in your folder yet"), ...most.map(projectRow));
+  if (latest.length) body.append(el("div", "sub", "Just updated"), ...latest.map(projectRow));
+  if (categories.length) body.append(el("div", "sub", "By category"), el("div", "chips", ...categories.map(([c]) => categoryChip(c))));
+  if (!most.length && !latest.length) body.append(el("p", "note", "Nothing new for your game version right now."));
+}
+
 function renderBrowse(): void {
   const list = found;
   if (!list) return;
@@ -294,10 +329,7 @@ function renderBrowse(): void {
   rows.replaceChildren();
   $("category").hidden = !category;
   $("category").replaceChildren(el("span", "", "Category: ", el("b", "", category)), button("Show all", "btn ghost", () => pickCategory("")));
-  for (const p of list.projects) {
-    const kind = p.kind === "addon" ? null : chip("Native mod", "t-nat");
-    rows.append(el("div", "row", el("div", "", el("div", "nm", named(p.id, p.name), kind), el("div", "desc", p.summary), el("div", "chips", p.author && chip(`by ${p.author}`), ...p.categories.map(categoryChip), chip(`⇩ ${p.downloads}`))), offer(p)));
-  }
+  rows.append(...list.projects.map(projectRow));
   if (!list.projects.length) rows.append(el("p", "note", ($("search-fits") as HTMLInputElement).checked ? "Nothing found for your game version. Untick the box above to see everything." : "Nothing found."));
   const pages = Math.max(1, Math.ceil(list.total / Math.max(1, list.per_page)));
   $("page-info").textContent = `Page ${list.page} of ${pages}`;
@@ -386,6 +418,7 @@ async function showFolders(): Promise<void> {
 }
 
 async function useFolder(path: string): Promise<void> {
+  const first = !state.addons_dir;
   const leaving = state.addons_dir && state.addons_dir !== path && state.installed.length;
   await call("set_addons_dir", { path });
   if (state.addons_dir !== path) folders = [];
@@ -393,7 +426,13 @@ async function useFolder(path: string): Promise<void> {
   await refresh();
   await showFolders();
   await scan();
+  if (first) welcome();
   await openAsked();
+}
+
+// A player with nothing installed starts at Discover, not at an empty list.
+function welcome(): void {
+  if (!state.installed.length && !wanted) show("discover");
 }
 
 // Offers a newer version of the app itself. Addons work without it, so a failed check is only noted.
@@ -428,6 +467,7 @@ function show(view: string): void {
   for (const b of document.querySelectorAll<HTMLButtonElement>(".rail .ri")) b.classList.toggle("on", b.dataset.view === from);
   for (const v of document.querySelectorAll<HTMLElement>(".view")) v.hidden = v.id !== `view-${view}`;
   if (view === "settings") void busy(null, showFolders);
+  if (view === "discover") void busy(null, discover);
   if (view === "browse" && !$("browse-rows").childElementCount) void busy(null, search);
 }
 
@@ -444,6 +484,14 @@ function wire(): void {
       await checkUpdates();
     }),
   );
+  // A search from Discover looks through everything, in Browse.
+  $("discover-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const q = $("discover-q") as HTMLInputElement;
+    ($("search-q") as HTMLInputElement).value = q.value;
+    q.value = "";
+    void busy(null, () => pickCategory(""));
+  });
   $("search-form").addEventListener("submit", (e) => {
     e.preventDefault();
     page = 1;
@@ -496,6 +544,7 @@ window.addEventListener("DOMContentLoaded", () => {
     }
     void busy(null, openAsked);
     await scan();
+    if (from === "installed") welcome();
     setOnline(true);
     await checkUpdates();
   }).then(() => {
