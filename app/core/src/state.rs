@@ -35,6 +35,9 @@ pub struct Installed {
     /// "installed" by the app, or "adopted" when found already in place.
     pub how: String,
     pub at: u64,
+    /// The player chose this version over a newer one, so no update is offered.
+    #[serde(default)]
+    pub held: bool,
     /// Earlier versions kept for rollback, newest last.
     #[serde(default)]
     pub backups: Vec<Backup>,
@@ -119,6 +122,7 @@ mod tests {
             folders: vec!["Kit".into()],
             how: "installed".into(),
             at: 1,
+            held: false,
             backups: vec![],
         });
         s.save(&p).unwrap();

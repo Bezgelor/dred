@@ -180,7 +180,31 @@ async fn adopt_install_update_and_refuse() {
     assert_eq!(read(&addons, "Kit/toc.xml"), "kit 2");
     assert_eq!(mgr.state.get("kit").unwrap().backups.len(), 1);
 
+    // The player picks the older version: it is installed and held, until they let it go.
+    assert_eq!(mgr.install_version("kit", "1.0.0").await.unwrap(), vec!["KIT 1.0.0"]);
+    assert_eq!(read(&addons, "Kit/toc.xml"), "kit 1");
+    assert!(mgr.state.get("kit").unwrap().held);
+    assert!(mgr.updates().await.unwrap().is_empty());
+    mgr.set_held("kit", false).unwrap();
+    assert_eq!(mgr.updates().await.unwrap().len(), 1);
+    // Picking the newest holds nothing back; a rollback does.
+    assert_eq!(mgr.install_version("kit", "1.1.0").await.unwrap(), vec!["KIT 1.1.0"]);
+    assert!(!mgr.state.get("kit").unwrap().held);
+    assert_eq!(mgr.rollback("kit").unwrap(), "1.0.0");
+    assert!(mgr.state.get("kit").unwrap().held);
+    assert_eq!(mgr.install("kit", "release").await.unwrap(), vec!["KIT 1.1.0"]);
+    assert!(!mgr.state.get("kit").unwrap().held);
+    assert!(mgr.install_version("kit", "7.0.0").await.is_err());
+
+    // A server that answers with another version, however well signed, is refused.
+    let old = d.routes.lock().unwrap()["/api/v1/projects/kit/releases/1.0.0"].clone();
+    d.put("/api/v1/projects/kit/releases/1.3.0", old);
+    let err = mgr.install_version("kit", "1.3.0").await.unwrap_err().to_string();
+    assert!(err.contains("with version 1.0.0"), "{err}");
+    assert_eq!(read(&addons, "Kit/toc.xml"), "kit 2");
+
     // A file that is not what was signed is refused, and nothing changes.
+    let kept = mgr.state.get("kit").unwrap().backups.len();
     let kit3 = zip_of(&[("Kit/toc.xml", "kit 3")]);
     let evil = zip_of(&[("Kit/toc.xml", "evil")]);
     d.release("kit", "1.2.0", &kit3, &evil, serde_json::json!([]));
@@ -189,6 +213,7 @@ async fn adopt_install_update_and_refuse() {
     assert!(err.contains("larger") || err.contains("hash"), "{err}");
     assert_eq!(read(&addons, "Kit/toc.xml"), "kit 2");
     assert_eq!(mgr.state.get("kit").unwrap().version, "1.1.0");
+    assert_eq!(mgr.state.get("kit").unwrap().backups.len(), kept);
 
     // What its page shows: whether the app would accept a release, before any download.
     let keys = mgr.keys();

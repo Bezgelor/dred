@@ -133,6 +133,7 @@ impl Manager {
                     folders: vec![folder.clone()],
                     how: "adopted".into(),
                     at: state::now(),
+                    held: false,
                     backups: vec![],
                 });
             }
@@ -157,7 +158,41 @@ impl Manager {
     pub async fn install(&mut self, project: &str, channel: &str) -> Result<Vec<String>> {
         let mut plan = Vec::new();
         let mut seen = HashSet::new();
-        self.plan(project, channel, &mut plan, &mut seen, 0).await?;
+        self.plan(project, channel, None, &mut plan, &mut seen, 0).await?;
+        self.carry_out(plan).await
+    }
+
+    /// Installs the version the player picked, with the addons it requires. An
+    /// addon already managed keeps its channel. When a newer version is out, the
+    /// addon is held at this one, or the next "update all" would undo the choice.
+    pub async fn install_version(&mut self, project: &str, version: &str) -> Result<Vec<String>> {
+        let channel = match self.state.get(project) {
+            Some(i) => i.channel.clone(),
+            None => self.api.release(project, version).await?.channel,
+        };
+        let mut plan = Vec::new();
+        let mut seen = HashSet::new();
+        self.plan(project, &channel, Some(version), &mut plan, &mut seen, 0).await?;
+        let newest = plan.iter().find(|(p, _, _)| p.id == project).and_then(|(p, _, _)| best(p, &channel));
+        let done = self.carry_out(plan).await?;
+        let older = match (newest.as_deref().and_then(Version::parse), Version::parse(version)) {
+            (Some(n), Some(v)) => v < n,
+            _ => false,
+        };
+        if older {
+            self.set_held(project, true)?;
+        }
+        Ok(done)
+    }
+
+    /// Holds an addon at the version it has, or lets it be updated again.
+    pub fn set_held(&mut self, project: &str, held: bool) -> Result<()> {
+        let i = self.state.get_mut(project).ok_or_else(|| Error::Refused(format!("{project} is not installed")))?;
+        i.held = held;
+        self.save()
+    }
+
+    async fn carry_out(&mut self, plan: Vec<(Project, Release, String)>) -> Result<Vec<String>> {
         let mut done = Vec::new();
         for (p, r, ch) in plan {
             let file = r.file.clone().ok_or_else(|| Error::Refused(format!("{} {} has no file", p.name, r.version)))?;
@@ -172,6 +207,7 @@ impl Manager {
         &self,
         id: &str,
         channel: &str,
+        want: Option<&str>,
         out: &mut Vec<(Project, Release, String)>,
         seen: &mut HashSet<String>,
         depth: usize,
@@ -192,12 +228,18 @@ impl Manager {
                 p.name
             )));
         }
-        let version =
-            best(&p, channel).ok_or_else(|| Error::Refused(format!("{} has no {channel} release", p.name)))?;
+        let version = match want {
+            Some(v) => v.to_string(),
+            None => best(&p, channel).ok_or_else(|| Error::Refused(format!("{} has no {channel} release", p.name)))?,
+        };
         if self.state.get(id).is_some_and(|i| i.version == version) {
             return Ok(());
         }
         let r = self.api.release(id, &version).await?;
+        // The record is signed for its own version: an older one must not pass for this one.
+        if r.version != version {
+            return Err(Error::Unsafe(format!("the server answered {} {version} with version {}", p.name, r.version)));
+        }
         for d in &r.dependencies {
             match d.kind.as_str() {
                 "incompatible" if self.state.get(&d.id).is_some() || out.iter().any(|(q, _, _)| q.id == d.id) => {
@@ -207,7 +249,7 @@ impl Manager {
                     let have = self.state.get(&d.id).and_then(|i| Version::parse(&i.version));
                     let need = Version::parse(&d.version);
                     if have.is_none() || need.is_some_and(|n| have.is_some_and(|h| h < n)) {
-                        Box::pin(self.plan(&d.id, "release", out, seen, depth + 1)).await?;
+                        Box::pin(self.plan(&d.id, "release", None, out, seen, depth + 1)).await?;
                     }
                 }
                 _ => {}
@@ -217,10 +259,10 @@ impl Manager {
         Ok(())
     }
 
-    /// The updates waiting for the addons the app manages.
+    /// The updates waiting for the addons the app manages, but for those held.
     pub async fn updates(&self) -> Result<Vec<Update>> {
         let mut out = Vec::new();
-        for i in &self.state.installed {
+        for i in self.state.installed.iter().filter(|i| !i.held) {
             let p = match self.api.project(&i.project).await {
                 Ok(p) => p,
                 Err(Error::Server(404, _)) => continue, // taken down or made private
@@ -282,7 +324,7 @@ impl Manager {
         // the old one comes back.
         let mut backup = None;
         if let Some(prev) = &prev {
-            let dir = self.backups.join(&p.id).join(format!("{}-{}", prev.version, state::now()));
+            let dir = self.backups.join(&p.id).join(format!("{}-{}", prev.version, nanos()));
             fs::create_dir_all(&dir)?;
             let saved = match settings::save_dir(&addons) {
                 Some(s) => settings::copy(&s, &dir.join(SETTINGS), &prev.folders),
@@ -350,13 +392,15 @@ impl Manager {
             folders: x.folders,
             how: "installed".into(),
             at: state::now(),
+            held: false,
             backups,
         });
         self.save()
     }
 
     /// Puts back the version before the last update, with the saved settings it
-    /// had then. Settings made since for other characters stay as they are.
+    /// had then. Settings made since for other characters stay as they are. The
+    /// addon is then held, or the next "update all" would undo the rollback.
     pub fn rollback(&mut self, project: &str) -> Result<String> {
         let addons = self.addons()?;
         let inst =
@@ -415,6 +459,7 @@ impl Manager {
         i.channel = b.channel;
         i.folders = b.folders;
         i.backups.pop();
+        i.held = true;
         i.at = state::now();
         self.save()?;
         Ok(b.version)

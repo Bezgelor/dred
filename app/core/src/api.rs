@@ -115,6 +115,17 @@ pub struct Match {
     pub url: String,
 }
 
+/// What to look for in the catalogue; empty fields ask for everything.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Search {
+    pub q: String,
+    pub category: String,
+    /// "updated" (the server's default), "downloads" or "name".
+    pub sort: String,
+    pub page: i64,
+}
+
 #[derive(Deserialize)]
 struct ReleaseList {
     releases: Vec<Release>,
@@ -161,14 +172,13 @@ impl Client {
         decode(r).await
     }
 
-    /// A page of the catalogue, searched by `q` ("" for everything).
-    pub async fn projects(&self, q: &str, kind: &str, page: i64) -> Result<ProjectList> {
-        let mut query = vec![("page", page.max(1).to_string())];
-        if !q.is_empty() {
-            query.push(("q", q.to_string()));
-        }
-        if !kind.is_empty() {
-            query.push(("kind", kind.to_string()));
+    /// A page of the catalogue.
+    pub async fn projects(&self, s: &Search) -> Result<ProjectList> {
+        let mut query = vec![("page", s.page.max(1).to_string())];
+        for (name, value) in [("q", &s.q), ("category", &s.category), ("sort", &s.sort)] {
+            if !value.is_empty() {
+                query.push((name, value.clone()));
+            }
         }
         self.get("/api/v1/projects", &query).await
     }

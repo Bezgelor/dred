@@ -471,6 +471,9 @@ third-party authors.**
   `AddonSaveData/<account>/` and `AddonSaveData/<account>/<realm>/<character>/`, as `<Addon>_<number>_<Level>.xml`
   (seen in a real install, 2026-12-19, for the account and character levels). An update copies the addon's own and
   leaves them in place; a rollback puts the copies back over the current ones. Removing an addon leaves them.
+  A player can also install any published version from the addon's page. An addon rolled back, or put at a version
+  older than its channel's newest, is **kept there**: "update all" passes it over until the player asks for updates
+  again.
 * **Shows** what changed (changelog), what is out of date for the client's API version, and what the server says
   about addons that talk to it.
 

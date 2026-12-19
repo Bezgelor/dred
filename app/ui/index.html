@@ -24,7 +24,8 @@
         <div class="rows" id="installed-rows"></div>
       </section>
       <section class="view" id="view-browse" hidden>
-        <form class="search" id="search-form"><input id="search-q" type="search" placeholder="Search WildStar addons…" autocomplete="off"><button class="btn" type="submit">Search</button></form>
+        <form class="search" id="search-form"><input id="search-q" type="search" placeholder="Search WildStar addons…" autocomplete="off"><select id="search-sort" aria-label="Order"><option value="updated">Newest first</option><option value="downloads">Most downloaded</option><option value="name">By name</option></select><button class="btn" type="submit">Search</button></form>
+        <div class="banner offer" id="category" hidden></div>
         <div class="rows" id="browse-rows"></div>
         <div class="pager"><button class="btn ghost" id="prev" hidden>‹ Back</button><span id="page-info"></span><button class="btn ghost" id="next" hidden>More ›</button></div>
       </section>

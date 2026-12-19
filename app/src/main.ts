@@ -11,7 +11,7 @@ declare global {
 }
 
 interface Backup { version: string; channel: string; settings: number; at: number }
-interface Installed { project: string; name: string; version: string; channel: string; folders: string[]; how: string; at: number; backups: Backup[] }
+interface Installed { project: string; name: string; version: string; channel: string; folders: string[]; how: string; at: number; held: boolean; backups: Backup[] }
 interface Overview { server: string; addons_dir: string | null; installed: Installed[]; version: string; self_update: boolean }
 interface NewApp { version: string; notes: string }
 interface Candidate { path: string; source: string; exists: boolean }
@@ -93,6 +93,7 @@ let state: Overview = { server: "", addons_dir: null, installed: [], version: ""
 let updates: Update[] = [];
 let folders: Folder[] = []; // as the last scan found them
 let page = 1;
+let category = ""; // the category Browse is narrowed to
 let found: ProjectList | null = null; // the page of search results on show
 let details: Details | null = null; // the addon page on show
 let wanted = ""; // the addon page last asked for
@@ -109,9 +110,22 @@ async function refresh(): Promise<void> {
 }
 
 function render(): void {
+  renderCount();
   renderInstalled();
   renderBrowse();
   renderPage();
+}
+
+// How many updates wait: the badge, the banner and the button.
+function renderCount(): void {
+  const n = updates.length;
+  const badge = $("update-count");
+  badge.textContent = String(n);
+  badge.hidden = n === 0;
+  $("update-all").hidden = n === 0;
+  const banner = $("updates-banner");
+  banner.hidden = n === 0;
+  banner.textContent = n === 1 ? "1 update ready." : `${n} updates ready.`;
 }
 
 function renderInstalled(): void {
@@ -125,6 +139,7 @@ function renderInstalled(): void {
     const u = updates.find((x) => x.project === i.project);
     const act = el("div", "act");
     if (u) act.append(button("Update", "btn", () => install(i.project, i.channel)), el("small", "", `${u.from} → ${u.to}`));
+    else if (i.held) act.append(button("Get updates again", "btn", () => letGo(i)));
     else act.append(el("small", "", "up to date"));
     const b = i.backups.at(-1);
     if (b) {
@@ -135,7 +150,7 @@ function renderInstalled(): void {
     }
     act.append(sureButton("Remove", "Sure? Remove", () => remove(i)));
     const how = i.how === "adopted" ? chip("Adopted · matched to DRED", "t-ok") : chip("Signed · checked", "t-ok");
-    rows.append(el("div", "row", el("div", "", el("div", "nm", named(i.project, i.name)), el("div", "desc", i.folders.join(", ")), el("div", "chips", how, chip(i.channel), chip(i.version))), act));
+    rows.append(el("div", "row", el("div", "", el("div", "nm", named(i.project, i.name)), el("div", "desc", i.folders.join(", ")), el("div", "chips", how, chip(i.channel), chip(i.version), i.held && chip("Kept at this version", "t-warn"))), act));
   }
   const owned = new Set(state.installed.flatMap((i) => i.folders.map((f) => f.toLowerCase())));
   for (const f of folders.filter((f) => f.how === "unmanaged" && !owned.has(f.name.toLowerCase()))) {
@@ -154,13 +169,6 @@ async function scan(): Promise<void> {
 async function checkUpdates(): Promise<void> {
   updates = await call<Update[]>("updates");
   const n = updates.length;
-  const badge = $("update-count");
-  badge.textContent = String(n);
-  badge.hidden = n === 0;
-  $("update-all").hidden = n === 0;
-  const banner = $("updates-banner");
-  banner.hidden = n === 0;
-  banner.textContent = n === 1 ? "1 update ready." : `${n} updates ready.`;
   render();
   log(n ? `${n} update${n === 1 ? "" : "s"} found.` : "Everything is up to date.", "ok");
 }
@@ -173,9 +181,26 @@ async function install(id: string, channel: string): Promise<void> {
   await refresh();
 }
 
+// Installs the version picked on an addon's page.
+async function installVersion(p: Project, version: string): Promise<void> {
+  log(`Installing ${p.name} ${version}…`);
+  const done = await call<string[]>("install_version", { id: p.id, version });
+  updates = updates.filter((u) => u.project !== p.id);
+  await refresh();
+  const held = state.installed.find((i) => i.project === p.id)?.held;
+  log(`Installed ${done.join(", ")}.${held ? " It stays at this version until you ask for updates again." : ""}`, "ok");
+}
+
+async function letGo(i: Installed): Promise<void> {
+  await call("set_held", { id: i.project, held: false });
+  await refresh();
+  await checkUpdates();
+}
+
 async function rollback(i: Installed): Promise<void> {
   const v = await call<string>("rollback", { id: i.project });
-  log(`${i.name} is back at ${v}.`, "ok");
+  updates = updates.filter((u) => u.project !== i.project);
+  log(`${i.name} is back at ${v}, and stays there until you ask for updates again.`, "ok");
   await refresh();
 }
 
@@ -187,7 +212,8 @@ async function remove(i: Installed): Promise<void> {
 
 async function search(): Promise<void> {
   const q = ($("search-q") as HTMLInputElement).value.trim();
-  found = await call<ProjectList>("search", { q, page });
+  const sort = ($("search-sort") as HTMLSelectElement).value;
+  found = await call<ProjectList>("search", { search: { q, category, sort, page } });
   renderBrowse();
   setOnline(true);
 }
@@ -211,6 +237,16 @@ function offer(p: Project): HTMLElement {
   return act;
 }
 
+// Narrows Browse to a category, or with "" widens it again.
+function pickCategory(c: string): Promise<void> {
+  category = c;
+  page = 1;
+  show("browse");
+  return search();
+}
+
+const categoryChip = (c: string): HTMLElement => button(c, "chip pick", () => pickCategory(c));
+
 const named = (id: string, name: string): HTMLElement => button(name, "name", () => openPage(id));
 
 function renderBrowse(): void {
@@ -218,9 +254,11 @@ function renderBrowse(): void {
   if (!list) return;
   const rows = $("browse-rows");
   rows.replaceChildren();
+  $("category").hidden = !category;
+  $("category").replaceChildren(el("span", "", "Category: ", el("b", "", category)), button("Show all", "btn ghost", () => pickCategory("")));
   for (const p of list.projects) {
     const kind = p.kind === "addon" ? null : chip("Native mod", "t-nat");
-    rows.append(el("div", "row", el("div", "", el("div", "nm", named(p.id, p.name), kind), el("div", "desc", p.summary), el("div", "chips", p.author && chip(`by ${p.author}`), chip(`⇩ ${p.downloads}`))), offer(p)));
+    rows.append(el("div", "row", el("div", "", el("div", "nm", named(p.id, p.name), kind), el("div", "desc", p.summary), el("div", "chips", p.author && chip(`by ${p.author}`), ...p.categories.map(categoryChip), chip(`⇩ ${p.downloads}`))), offer(p)));
   }
   if (!list.projects.length) rows.append(el("p", "note", "Nothing found."));
   const pages = Math.max(1, Math.ceil(list.total / Math.max(1, list.per_page)));
@@ -252,7 +290,7 @@ function renderPage(): void {
   const have = state.installed.find((i) => i.project === p.id);
   const body = $("page-body");
   body.replaceChildren(
-    el("div", "row", el("div", "", el("div", "nm big", p.name), el("div", "desc", p.summary), el("div", "chips", p.author && chip(`by ${p.author}`), p.license && chip(p.license), ...p.categories.map((c) => chip(c)), chip(`⇩ ${p.downloads}`))), offer(p)),
+    el("div", "row", el("div", "", el("div", "nm big", p.name), el("div", "desc", p.summary), el("div", "chips", p.author && chip(`by ${p.author}`), p.license && chip(p.license), ...p.categories.map(categoryChip), chip(`⇩ ${p.downloads}`))), offer(p)),
   );
   const mine = releases.find((r) => r.version === have?.version);
   if (mine && mine.state !== "published") body.append(el("div", "banner", `The version you have, ${mine.version}, was withdrawn${mine.withdrawn_reason ? `: ${mine.withdrawn_reason}` : "."}`));
@@ -270,11 +308,11 @@ function renderPage(): void {
   const source = p.links.source || p.external_url;
   if (source) body.append(el("div", "card", el("div", "kv", p.links.source ? "Source" : "Its own page", el("b", "", source))));
   body.append(el("div", "sub", "Versions"));
-  for (const r of releases) body.append(versionRow(r, have));
+  for (const r of releases) body.append(versionRow(p, r, have));
   if (!releases.length) body.append(el("p", "note", "No version published yet."));
 }
 
-function versionRow(r: Release, have: Installed | undefined): HTMLElement {
+function versionRow(p: Project, r: Release, have: Installed | undefined): HTMLElement {
   const gone = r.state !== "published";
   const chips = el("div", "chips", chip(r.channel), chip(new Date(r.published_at).toLocaleDateString()));
   if (r.file) chips.append(chip(`${Math.max(1, Math.round(r.file.size / 1024))} KB`));
@@ -287,7 +325,10 @@ function versionRow(r: Release, have: Installed | undefined): HTMLElement {
     chips.append(chip(`${label[d.type] ?? d.type} ${d.id}`, d.type === "incompatible" ? "t-warn" : ""));
   }
   const text = gone ? r.withdrawn_reason : r.changelog;
-  return el("div", "row", el("div", "", el("div", "nm", r.version), text && el("div", "desc text", text), chips), el("div", "act", r.version === have?.version && el("small", "", "installed")));
+  let act: Child = null;
+  if (r.version === have?.version) act = el("small", "", "installed");
+  else if (!gone && r.trusted && r.file && p.kind === "addon" && !p.discovery) act = button("Install this one", "btn ghost", () => installVersion(p, r.version));
+  return el("div", "row", el("div", "", el("div", "nm", r.version), text && el("div", "desc text", text), chips), el("div", "act", act));
 }
 
 async function showFolders(): Promise<void> {
@@ -362,6 +403,10 @@ function wire(): void {
   );
   $("search-form").addEventListener("submit", (e) => {
     e.preventDefault();
+    page = 1;
+    void busy(null, search);
+  });
+  $("search-sort").addEventListener("change", () => {
     page = 1;
     void busy(null, search);
   });

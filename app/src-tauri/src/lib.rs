@@ -3,7 +3,7 @@
 
 mod update;
 
-use dred_core::api::{Client, Project, ProjectList, Release};
+use dred_core::api::{Client, Project, ProjectList, Release, Search};
 use dred_core::folders::{self, Candidate};
 use dred_core::manager::{Folder, Manager, Update};
 use dred_core::record::Keys;
@@ -65,8 +65,8 @@ async fn scan(app: State<'_, App>) -> Answer<Vec<Folder>> {
 }
 
 #[tauri::command]
-async fn search(app: State<'_, App>, q: String, page: i64) -> Answer<ProjectList> {
-    app.api.projects(&q, "", page).await.map_err(text)
+async fn search(app: State<'_, App>, search: Search) -> Answer<ProjectList> {
+    app.api.projects(&search).await.map_err(text)
 }
 
 /// What an addon's page shows.
@@ -95,6 +95,16 @@ async fn details(app: State<'_, App>, id: String) -> Answer<Details> {
 #[tauri::command]
 async fn install(app: State<'_, App>, id: String, channel: String) -> Answer<Vec<String>> {
     app.manager.lock().await.install(&id, &channel).await.map_err(text)
+}
+
+#[tauri::command]
+async fn install_version(app: State<'_, App>, id: String, version: String) -> Answer<Vec<String>> {
+    app.manager.lock().await.install_version(&id, &version).await.map_err(text)
+}
+
+#[tauri::command]
+async fn set_held(app: State<'_, App>, id: String, held: bool) -> Answer<()> {
+    app.manager.lock().await.set_held(&id, held).map_err(text)
 }
 
 #[tauri::command]
@@ -171,6 +181,8 @@ pub fn run() {
             search,
             details,
             install,
+            install_version,
+            set_held,
             updates,
             update_all,
             rollback,
