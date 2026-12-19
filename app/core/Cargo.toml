@@ -19,3 +19,5 @@ dirs = "6"
 
 [dev-dependencies]
 tempfile = "3"
+# Already in the app through reqwest and tauri; the HTTP test needs its runtime.
+tokio = { version = "1", features = ["rt", "macros"] }
