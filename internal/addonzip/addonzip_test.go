@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -76,6 +77,35 @@ func TestInspectWrappedAddons(t *testing.T) {
 	}
 }
 
+func TestInspectSeveralFolders(t *testing.T) {
+	// The main folder is the one whose name begins the others'; they keep
+	// their own versions, or none.
+	ui := []entry{
+		{name: "UI_Map/toc.xml", body: `<Addon Name="UI_Map" APIVersion="16"/>`},
+		{name: "UI_Map/map.lua", body: "MailSystemLib.x()"},
+		{name: "UI/toc.xml", body: `<Addon Name="UI" Version="1.2.0" APIVersion="16" Author="Someone"/>`},
+		{name: "UI_Bars/toc.xml", body: `<Addon Name="UI_Bars" Version="0.3" APIVersion="16"/>`},
+	}
+	m, err := Inspect(makeZip(t, ui...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Folder != "UI" || strings.Join(m.Folders, ",") != "UI,UI_Bars,UI_Map" || m.Version.String() != "1.2.0" || m.Author != "Someone" || m.Files != 4 {
+		t.Errorf("manifest %+v", m)
+	}
+	if strings.Join(m.Flags, ",") != "mail" {
+		t.Errorf("flags %v: every folder's Lua is read", m.Flags)
+	}
+	// dred.json says which is the main one when the names do not.
+	m, err = Inspect(makeZip(t,
+		entry{name: "Lib/toc.xml", body: `<Addon Name="Lib" Version="9" APIVersion="16"/>`},
+		entry{name: "Main/toc.xml", body: `<Addon Name="Main" Version="1.0.0" APIVersion="16"/>`},
+		entry{name: "Main/dred.json", body: `{"id":"main","version":"1.0.0"}`}))
+	if err != nil || m.Folder != "Main" || m.DRED == nil || m.DRED.ID != "main" {
+		t.Errorf("by dred.json: %+v %v", m, err)
+	}
+}
+
 func TestInspectRefuses(t *testing.T) {
 	goodToc := entry{name: "A/toc.xml", body: `<Addon Name="A" Version="1.0.0" APIVersion="16"/>`}
 	tests := []struct {
@@ -85,8 +115,14 @@ func TestInspectRefuses(t *testing.T) {
 	}{
 		{"not a zip", []byte("hello"), "not a zip"},
 		{"empty zip", makeZip(t), "no files"},
-		{"two top folders", makeZip(t, goodToc, entry{name: "B/x.lua"}), "one top folder"},
-		{"file at top", makeZip(t, entry{name: "toc.xml", body: "x"}), "one top folder"},
+		{"second folder without toc", makeZip(t, goodToc, entry{name: "AB/x.lua"}), "no toc.xml in AB/"},
+		{"second folder with another name", makeZip(t, goodToc, entry{name: "AB/toc.xml", body: `<Addon Name="A" APIVersion="16"/>`}), "does not match the folder"},
+		{"second folder for another API", makeZip(t, goodToc, entry{name: "AB/toc.xml", body: `<Addon Name="AB" APIVersion="15"/>`}), "lacks APIVersion 16"},
+		{"no main folder", makeZip(t, goodToc, entry{name: "B/toc.xml", body: `<Addon Name="B" APIVersion="16"/>`}), "put a dred.json in the main one"},
+		{"two dred.json", makeZip(t, goodToc, entry{name: "A/dred.json", body: `{}`}, entry{name: "AB/dred.json", body: `{}`}), "in both A and AB"},
+		{"folders differ in case", makeZip(t, goodToc, entry{name: "a/x.lua"}), "differ only in case"},
+		{"files differ in case", makeZip(t, goodToc, entry{name: "A/x.lua"}, entry{name: "A/X.lua"}), "twice"},
+		{"file at top", makeZip(t, entry{name: "toc.xml", body: "x"}), "not inside an addon folder"},
 		{"dot dot", makeZip(t, goodToc, entry{name: "A/../evil.lua"}), "unsafe path"},
 		{"absolute", makeZip(t, entry{name: "/A/toc.xml"}), "unsafe path"},
 		{"backslash", makeZip(t, goodToc, entry{name: `A\x.lua`}), "unsafe path"},
@@ -120,7 +156,7 @@ func TestInspectRefuses(t *testing.T) {
 func TestInspectRefusesTooManyEntries(t *testing.T) {
 	es := []entry{{name: "A/toc.xml", body: `<Addon Name="A" Version="1.0.0" APIVersion="16"/>`}}
 	for i := 0; i <= maxEntries; i++ {
-		es = append(es, entry{name: "A/f" + strings.Repeat("x", i%7) + string(rune('a'+i%26)) + ".lua"})
+		es = append(es, entry{name: "A/f" + strings.Repeat("x", i%7) + strconv.Itoa(i) + ".lua"})
 	}
 	if _, err := Inspect(makeZip(t, es...)); err == nil || !strings.Contains(err.Error(), "entries") {
 		t.Fatalf("err = %v, want too many entries", err)

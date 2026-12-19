@@ -1,7 +1,7 @@
 {{define "content"}}<div class="narrow">
 <p class="by"><a href="/p/{{.D.P.ID}}">{{.D.P.Name}}</a></p>
 <h1>Upload a release</h1>
-<p class="by" style="margin-top:4px">An addon zip with one top folder and its toc.xml; a dred.json beside it adds the channel and dependencies. The version is read from toc.xml. Up to {{.D.MaxMB}} MB. A release from a new author, or a project's first, waits in the review queue before it is public; established authors publish at once.</p>
+<p class="by" style="margin-top:4px">An addon zip: the addon's folder with its toc.xml, or several folders that belong together, each with its own. A dred.json beside the main toc.xml adds the channel and dependencies, and says which folder is the main one when their names do not. The version is read from the main toc.xml. Up to {{.D.MaxMB}} MB. A release from a new author, or a project's first, waits in the review queue before it is public; established authors publish at once.</p>
 {{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
 <form method="post" action="/p/{{.D.P.ID}}/releases" enctype="multipart/form-data" class="rivet card" style="margin-top:14px">
   <input type="hidden" name="csrf" value="{{.CSRF}}">

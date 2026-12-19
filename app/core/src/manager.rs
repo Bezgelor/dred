@@ -788,6 +788,32 @@ mod tests {
     }
 
     #[test]
+    fn several_folders_move_together() {
+        let mut f = fixture();
+        let v1 = make_zip(&[("Kit/toc.xml", b"one"), ("Kit_Map/toc.xml", b"map one"), ("Kit_Old/toc.xml", b"old")]);
+        let v2 = make_zip(&[("Kit/toc.xml", b"two"), ("Kit_Map/toc.xml", b"map two"), ("Kit_New/toc.xml", b"new")]);
+        let (r1, r2) = (release(&f.key, "1.0.0", &v1), release(&f.key, "1.1.0", &v2));
+        let names = |f: &Fixture| folder_names(&f.addons).unwrap();
+
+        // One of them is in the way: nothing is installed.
+        fs::create_dir(f.addons.join("Kit_Map")).unwrap();
+        assert!(matches!(f.m.install_verified(&project(), &r1, "release", &v1), Err(Error::Refused(_))));
+        assert_eq!(names(&f), vec!["Kit_Map"]);
+        fs::remove_dir(f.addons.join("Kit_Map")).unwrap();
+
+        f.m.install_verified(&project(), &r1, "release", &v1).unwrap();
+        assert_eq!(names(&f), vec!["Kit", "Kit_Map", "Kit_Old"]);
+        f.m.install_verified(&project(), &r2, "release", &v2).unwrap();
+        assert_eq!(names(&f), vec!["Kit", "Kit_Map", "Kit_New"], "a folder the new version dropped goes");
+        assert_eq!(read(&f, "Kit_Map/toc.xml"), "map two");
+        f.m.rollback("kit").unwrap();
+        assert_eq!(names(&f), vec!["Kit", "Kit_Map", "Kit_Old"]);
+        assert_eq!(read(&f, "Kit_Map/toc.xml"), "map one");
+        f.m.remove("kit").unwrap();
+        assert!(names(&f).is_empty());
+    }
+
+    #[test]
     fn rollback_brings_the_settings_back() {
         let mut f = fixture();
         let saves = f.addons.parent().unwrap().join("AddonSaveData/acct");

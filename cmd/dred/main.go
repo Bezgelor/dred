@@ -6,6 +6,7 @@
 //	dred role grant     [-config dred.json] PROVIDER:SUBJECT ROLE
 //	dred role revoke    [-config dred.json] PROVIDER:SUBJECT ROLE
 //	dred seed-fieldkit  [-config dred.json] [-zip FILE] [-owner PROVIDER:SUBJECT]
+//	dred import         [-config dred.json] -owner PROVIDER:SUBJECT [-yes] LIST.json
 //	dred sign-again     [-config dred.json] [-yes]
 //	dred signer init    -key FILE
 //	dred signer serve   -key FILE -socket FILE -log FILE
@@ -13,8 +14,10 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -22,6 +25,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -53,6 +57,7 @@ const usage = `usage:
   dred role grant     [-config FILE] PROVIDER:SUBJECT ROLE
   dred role revoke    [-config FILE] PROVIDER:SUBJECT ROLE
   dred seed-fieldkit  [-config FILE] [-zip FILE] [-owner PROVIDER:SUBJECT]
+  dred import         [-config FILE] -owner PROVIDER:SUBJECT [-yes] LIST.json    (check a list of addons; -yes lists and publishes them)
   dred sign-again     [-config FILE] [-yes]    (list published releases the signer's current key has not signed; -yes signs them)
   dred signer init    -key FILE                       (make the signing key; prints its id and public key)
   dred signer serve   -key FILE -socket FILE -log FILE (the signing service, a process of its own)
@@ -73,8 +78,8 @@ func run(args []string) error {
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	cfgPath := fs.String("config", os.Getenv("DRED_CONFIG"), "configuration file (JSON)")
 	zipPath := fs.String("zip", "", "seed-fieldkit: a real Field Kit zip instead of the fixture")
-	owner := fs.String("owner", "", "seed-fieldkit: PROVIDER:SUBJECT of the listing's owner")
-	yes := fs.Bool("yes", false, "sign-again: sign them, rather than only list them")
+	owner := fs.String("owner", "", "seed-fieldkit, import: PROVIDER:SUBJECT of the listing's owner")
+	yes := fs.Bool("yes", false, "sign-again, import: do it, rather than only say what would be done")
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
@@ -115,6 +120,11 @@ func run(args []string) error {
 		return changeRole(ctx, st, cmd == "role grant", fs.Arg(0), catalog.Role(fs.Arg(1)))
 	case "seed-fieldkit":
 		return seedFieldKit(ctx, cfg, st, *zipPath, *owner)
+	case "import":
+		if fs.NArg() != 1 || *owner == "" {
+			return errors.New(usage)
+		}
+		return importList(ctx, cfg, st, *owner, fs.Arg(0), *yes)
 	case "sign-again":
 		return signAgain(ctx, cfg, st, *yes)
 	}
@@ -182,21 +192,9 @@ func openStore(ctx context.Context, cfg config.Config) (*sqlstore.Store, error) 
 
 func serve(ctx context.Context, cfg config.Config, st catalog.Store) error {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	blobs, err := blob.New(cfg.FilesDir())
+	s, err := newServer(ctx, cfg, st, log)
 	if err != nil {
 		return err
-	}
-	s, err := web.New(cfg, st, blobs, auth.New(cfg.Providers), log)
-	if err != nil {
-		return err
-	}
-	if cfg.SignerSocket != "" {
-		sg, err := signing.Dial(ctx, cfg.SignerSocket)
-		if err != nil {
-			return err // a DRED set up to sign does not publish unsigned releases by accident
-		}
-		s.SetSigner(sg)
-		log.Info("signing releases", "key_id", sg.KeyID())
 	}
 	srv := &http.Server{Addr: cfg.Listen, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout: 5 * time.Minute, WriteTimeout: 5 * time.Minute, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
@@ -214,6 +212,70 @@ func serve(ctx context.Context, cfg config.Config, st catalog.Store) error {
 		defer cancel()
 		return srv.Shutdown(sctx)
 	}
+}
+
+// newServer builds the web application with its files and its signer.
+func newServer(ctx context.Context, cfg config.Config, st catalog.Store, log *slog.Logger) (*web.Server, error) {
+	blobs, err := blob.New(cfg.FilesDir())
+	if err != nil {
+		return nil, err
+	}
+	s, err := web.New(cfg, st, blobs, auth.New(cfg.Providers), log)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.SignerSocket != "" {
+		sg, err := signing.Dial(ctx, cfg.SignerSocket)
+		if err != nil {
+			return nil, err // a DRED set up to sign does not publish unsigned releases by accident
+		}
+		s.SetSigner(sg)
+		log.Info("signing releases", "key_id", sg.KeyID())
+	}
+	return s, nil
+}
+
+// importList checks the addons in a list, and with yes lists and publishes them.
+func importList(ctx context.Context, cfg config.Config, st catalog.Store, owner, list string, yes bool) error {
+	b, err := os.ReadFile(list)
+	if err != nil {
+		return err
+	}
+	var ls []web.Listing
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&ls); err != nil {
+		return fmt.Errorf("%s: %w", list, err)
+	}
+	u, err := lookup(ctx, st, owner)
+	if err != nil {
+		return err
+	}
+	s, err := newServer(ctx, cfg, st, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	if err != nil {
+		return err
+	}
+	defer s.Wait()
+	bad := 0
+	for _, l := range ls {
+		zip, err := os.ReadFile(filepath.Join(filepath.Dir(list), l.Zip))
+		did := ""
+		if err == nil {
+			did, err = s.ImportListing(ctx, u, l, zip, !yes)
+		}
+		if err != nil {
+			bad++
+			did = "REFUSED: " + err.Error()
+		}
+		fmt.Printf("%s: %s\n", l.ID, did)
+	}
+	if bad > 0 {
+		return fmt.Errorf("%d of %d refused", bad, len(ls))
+	}
+	if !yes {
+		fmt.Println("nothing was changed: run it again with -yes")
+	}
+	return nil
 }
 
 func addLocal(ctx context.Context, st catalog.Store, name string) error {

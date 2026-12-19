@@ -313,9 +313,9 @@ Every upload runs these, in order, in a job that never runs the uploaded content
 | Check | Addons | Modules |
 |---|---|---|
 | Size limit (addons 20 MB, modules 10 MB, pictures and screenshots 5 MB each) | yes | yes |
-| Archive safety: no absolute paths, `..`, drive letters, symlinks, hard links or alternate data streams; one top folder; entry count and expanded size limits (zip bombs) | yes | yes |
+| Archive safety: no absolute paths, `..`, drive letters, symlinks, hard links or alternate data streams; every file inside an addon folder; no names that differ only in case; entry count and expanded size limits (zip bombs) | yes | yes |
 | Extension allowlist: `.lua`, `.xml`, `.tga`, `.png`, `.dds`, `.ttf`, `.txt`, `.md`, `.json`; anything else refuses the upload | yes | source files only (`.ex`, `.exs`, `.eex`, `.heex`, `.md`, `.json`, migrations); no `.beam`, no native code, no `@on_load`, no NIF or port |
-| Manifest: `toc.xml` parses, its `Name` matches the folder, its `Version` matches `dred.json` and the release; `APIVersion` recorded | yes | `use Bezgelor.Module` manifest extracted with a parser, not by compiling |
+| Manifest: `toc.xml` parses, its `Name` matches the folder, its `Version` matches `dred.json` and the release; `APIVersion` recorded. A zip may hold several addon folders (an interface pack), at most 50, each with its own `toc.xml` that is also for the main folder's `APIVersion`; the main folder is the one with `dred.json`, or else the one whose name begins all the others', and its `toc.xml` gives the release its version | yes | `use Bezgelor.Module` manifest extracted with a parser, not by compiling |
 | Dependencies exist and are published | yes | yes (hex dependencies listed for review) |
 | Duplicate: the same file hash as another project's release | flag | flag |
 | Antivirus (ClamAV, on demand, decision 6) | yes | yes |
@@ -473,7 +473,8 @@ third-party authors.**
   Built on the server (2026-12-18): every addon release lists its files (path under the addons folder such as
   `BezgelorFieldKit/toc.xml`, SHA-256, size) in its API record, with `folder_sha256`, the SHA-256 of one line per
   file, `path<TAB>sha256<LF>`, sorted by path (folders are not files; paths keep their case). Releases stored before
-  this are fingerprinted at start. `POST /api/v1/fingerprints` with `{"folders": [...]}` (at most 500) answers which
+  this are fingerprinted at start. A release with several addon folders has one fingerprint over them all, so a
+  hand-installed copy of it is not adopted: the player moves the folders away and installs it from DRED. `POST /api/v1/fingerprints` with `{"folders": [...]}` (at most 500) answers which
   published releases of public projects have those fingerprints; nothing about the asker is kept.
 * **Installs, updates, removes**, per addon: channel choice (release, beta, alpha), required dependencies installed
   with it, incompatible ones refused, "update all", and a backup of the addon folder (and its saved settings) before

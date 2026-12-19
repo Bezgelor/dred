@@ -115,9 +115,9 @@ pub fn extract(data: &[u8], staging: &Path) -> Result<Extracted> {
     if files.is_empty() {
         return Err(Error::Unsafe("the zip holds no files".into()));
     }
-    if folders.len() > 1 {
-        // The server takes one folder a release, and fingerprints it as one.
-        return Err(Error::Unsafe("the zip holds more than one addon folder".into()));
+    let lower: HashSet<String> = folders.iter().map(|f| f.to_lowercase()).collect();
+    if lower.len() < folders.len() {
+        return Err(Error::Unsafe("the zip holds addon folders that differ only in case".into()));
     }
     let folder_sha256 = folder_sum(&files);
     Ok(Extracted { folders: folders.into_iter().collect(), files, folder_sha256 })
@@ -152,6 +152,16 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn extracts_several_folders() {
+        let d = tempfile::tempdir().unwrap();
+        let z = make_zip(&[("UI_Map/toc.xml", b"2"), ("UI/toc.xml", b"1")]);
+        let x = extract(&z, d.path()).unwrap();
+        assert_eq!(x.folders, vec!["UI", "UI_Map"]);
+        assert_eq!(x.files.len(), 2);
+        assert_eq!(fs::read(d.path().join("UI_Map/toc.xml")).unwrap(), b"2");
+    }
+
+    #[test]
     fn refuses_unsafe() {
         for (name, why) in [
             ("../evil.lua", "parent"),
@@ -171,8 +181,8 @@ pub(crate) mod tests {
         let z = make_zip(&[("Kit/a.lua", b"1"), ("Kit/A.lua", b"2")]);
         assert!(extract(&z, d.path()).is_err(), "case clash");
         let d = tempfile::tempdir().unwrap();
-        let z = make_zip(&[("Kit/a.lua", b"1"), ("Lib/a.lua", b"2")]);
-        assert!(extract(&z, d.path()).is_err(), "two folders");
+        let z = make_zip(&[("Kit/a.lua", b"1"), ("kit/b.lua", b"2")]);
+        assert!(extract(&z, d.path()).is_err(), "folders differ in case");
         let d = tempfile::tempdir().unwrap();
         assert!(extract(b"not a zip", d.path()).is_err());
     }

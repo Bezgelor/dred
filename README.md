@@ -204,6 +204,19 @@ secret, content type `application/json`, the Releases event. A release published
 imported at once, as the account that set the webhook up (which must still own the project, or be staff, with 2-step
 verification on). GitHub shows DRED's answer under the webhook's recent deliveries.
 
+### Importing a list of addons
+
+`dred import -owner PROVIDER:SUBJECT LIST.json` checks a list of addons, each with its zip, and with `-yes` lists them
+under that account and publishes them. They go through the same checks, scan and signing as an upload, and what is there
+already is left alone, so it can be run again. It is for bringing openly licensed work of others into the catalogue:
+give `author` the maker's name and say in the description who made it.
+
+```json
+[{"id": "some-addon", "name": "Some Addon", "author": "Its Maker", "license": "MIT", "summary": "...",
+  "description": "Made by Its Maker, not by us. ...", "source_url": "https://...", "categories": ["ui"],
+  "zip": "some-addon.zip", "channel": "beta", "changelog": "...", "forge": true}]
+```
+
 ### Projects on the forge
 
 With `forge` configured (`url` on a host name of its own, an administrator's `token` in `DRED_FORGE_TOKEN`, and the

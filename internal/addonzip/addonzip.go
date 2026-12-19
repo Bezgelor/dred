@@ -1,5 +1,5 @@
-// Package addonzip reads a WildStar addon zip without extracting it: the one
-// top folder, its toc.xml (spec 1.1) and the optional dred.json sidecar. It
+// Package addonzip reads a WildStar addon zip without extracting it: its
+// addon folders, their toc.xml (spec 1.1) and the optional dred.json sidecar. It
 // refuses what is malformed or unsafe to unpack, files outside the extension
 // allowlist and anything that begins like a program (spec 3.4), and lists the
 // review flags a moderator should look at. Antivirus is a separate step.
@@ -18,6 +18,7 @@ import (
 	"io/fs"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,6 +28,7 @@ import (
 
 const (
 	maxEntries      = 5000
+	maxFolders      = 50
 	maxExpanded     = 200 << 20 // all files, expanded
 	maxManifestSize = 1 << 20
 )
@@ -43,7 +45,8 @@ type DredJSON struct {
 
 // Manifest is what an addon zip declares.
 type Manifest struct {
-	Folder      string
+	Folder      string   // the main addon folder, which names the version
+	Folders     []string // every addon folder, sorted
 	Version     catalog.Version
 	APIVersions []int
 	Author      string
@@ -119,6 +122,8 @@ func Inspect(data []byte) (Manifest, error) {
 	var m Manifest
 	var expanded uint64
 	files := map[string]*zip.File{}
+	folders := map[string]string{} // lower case to the name as written
+	seen := map[string]bool{}
 	for _, f := range zr.File {
 		if !safeName(f.Name) {
 			return Manifest{}, fmt.Errorf("unsafe path %q", f.Name)
@@ -131,11 +136,21 @@ func Inspect(data []byte) (Manifest, error) {
 			return Manifest{}, fmt.Errorf("%q is not a plain file or folder", f.Name)
 		}
 		top, rest, _ := strings.Cut(f.Name, "/")
-		if m.Folder == "" {
-			m.Folder = top
+		if rest == "" && !strings.HasSuffix(f.Name, "/") {
+			return Manifest{}, fmt.Errorf("%q is not inside an addon folder: the zip holds folders, each with its toc.xml", f.Name)
 		}
-		if top != m.Folder || (rest == "" && !strings.HasSuffix(f.Name, "/")) {
-			return Manifest{}, fmt.Errorf("the zip must hold one top folder (found %q and %q)", m.Folder, f.Name)
+		// Windows has one folder where the zip may say two.
+		low := strings.ToLower(top)
+		if was, ok := folders[low]; !ok {
+			folders[low] = top
+			m.Folders = append(m.Folders, top)
+		} else if was != top {
+			return Manifest{}, fmt.Errorf("folders %q and %q differ only in case", was, top)
+		}
+		if p := strings.ToLower(path.Clean(f.Name)); seen[p] {
+			return Manifest{}, fmt.Errorf("%q is in the zip twice (ignoring case)", f.Name)
+		} else {
+			seen[p] = true
 		}
 		expanded += f.UncompressedSize64
 		if expanded > maxExpanded {
@@ -149,34 +164,23 @@ func Inspect(data []byte) (Manifest, error) {
 			files[path.Clean(f.Name)] = f
 		}
 	}
-
-	if !folderRe.MatchString(m.Folder) {
-		return Manifest{}, fmt.Errorf("folder name %q: letters, digits, dot, dash and underscore only", m.Folder)
+	if len(m.Folders) > maxFolders {
+		return Manifest{}, fmt.Errorf("the zip holds %d addon folders, more than %d", len(m.Folders), maxFolders)
 	}
-	tocFile := files[m.Folder+"/toc.xml"]
-	if tocFile == nil {
-		return Manifest{}, fmt.Errorf("no toc.xml in %s/", m.Folder)
-	}
-	tocData, err := readSmall(tocFile)
-	if err != nil {
-		return Manifest{}, fmt.Errorf("toc.xml: %w", err)
-	}
-	var root tocRoot
-	if err := xml.Unmarshal(tocData, &root); err != nil {
-		return Manifest{}, fmt.Errorf("toc.xml: %w", err)
-	}
-	addons := root.Addons
-	if root.XMLName.Local == "Addon" {
-		addons = append([]tocAddon{root.tocAddon}, addons...)
-	}
-	if len(addons) == 0 {
-		return Manifest{}, errors.New("toc.xml declares no <Addon>")
-	}
-	seenAPI := map[int]bool{}
-	for i, a := range addons {
-		if a.Name != m.Folder {
-			return Manifest{}, fmt.Errorf("toc.xml Name %q does not match the folder %q", a.Name, m.Folder)
+	sort.Strings(m.Folders)
+	for _, f := range m.Folders {
+		if !folderRe.MatchString(f) {
+			return Manifest{}, fmt.Errorf("folder name %q: letters, digits, dot, dash and underscore only", f)
 		}
+	}
+	if m.Folder, err = mainFolder(m.Folders, files); err != nil {
+		return Manifest{}, err
+	}
+	main, err := readToc(files, m.Folder)
+	if err != nil {
+		return Manifest{}, err
+	}
+	for i, a := range main.addons {
 		v, err := catalog.ParseVersion(a.Version)
 		if err != nil {
 			return Manifest{}, fmt.Errorf("toc.xml: %w", err)
@@ -186,16 +190,22 @@ func Inspect(data []byte) (Manifest, error) {
 		} else if v != m.Version {
 			return Manifest{}, fmt.Errorf("toc.xml versions disagree: %s and %s", m.Version, v)
 		}
-		api, err := strconv.Atoi(a.APIVersion)
-		if err != nil || api <= 0 {
-			return Manifest{}, fmt.Errorf("toc.xml APIVersion %q is not a number", a.APIVersion)
+	}
+	m.APIVersions = main.apis
+	for _, f := range m.Folders {
+		if f == m.Folder {
+			continue
 		}
-		if !seenAPI[api] {
-			seenAPI[api] = true
-			m.APIVersions = append(m.APIVersions, api)
+		t, err := readToc(files, f)
+		if err != nil {
+			return Manifest{}, err
+		}
+		for _, api := range m.APIVersions {
+			if !slices.Contains(t.apis, api) {
+				return Manifest{}, fmt.Errorf("%s/toc.xml lacks APIVersion %d, which %s has: the game would leave that folder out", f, api, m.Folder)
+			}
 		}
 	}
-	sort.Ints(m.APIVersions)
 
 	if err := checkContents(files); err != nil {
 		return Manifest{}, err
@@ -217,6 +227,77 @@ func Inspect(data []byte) (Manifest, error) {
 		m.DRED = &d
 	}
 	return m, nil
+}
+
+// mainFolder picks the folder that speaks for the release: the only one, else
+// the one holding dred.json, else the one whose name begins every other's
+// (ForgeUI beside ForgeUI_MiniMap).
+func mainFolder(folders []string, files map[string]*zip.File) (string, error) {
+	if len(folders) == 1 {
+		return folders[0], nil
+	}
+	main := ""
+	for _, f := range folders {
+		if files[f+"/dred.json"] == nil {
+			continue
+		}
+		if main != "" {
+			return "", fmt.Errorf("dred.json is in both %s and %s: only the main folder has one", main, f)
+		}
+		main = f
+	}
+	if main != "" {
+		return main, nil
+	}
+	for _, f := range folders {
+		if !slices.ContainsFunc(folders, func(o string) bool { return !strings.HasPrefix(o, f) }) {
+			return f, nil
+		}
+	}
+	return "", fmt.Errorf("the zip holds several addon folders (%s): put a dred.json in the main one", strings.Join(folders, ", "))
+}
+
+type tocFile struct {
+	addons []tocAddon
+	apis   []int // sorted, each once
+}
+
+// readToc reads a folder's toc.xml, whose every <Addon> must name the folder
+// and the client API it is for.
+func readToc(files map[string]*zip.File, folder string) (tocFile, error) {
+	f := files[folder+"/toc.xml"]
+	if f == nil {
+		return tocFile{}, fmt.Errorf("no toc.xml in %s/", folder)
+	}
+	data, err := readSmall(f)
+	if err != nil {
+		return tocFile{}, fmt.Errorf("%s/toc.xml: %w", folder, err)
+	}
+	var root tocRoot
+	if err := xml.Unmarshal(data, &root); err != nil {
+		return tocFile{}, fmt.Errorf("%s/toc.xml: %w", folder, err)
+	}
+	t := tocFile{addons: root.Addons}
+	if root.XMLName.Local == "Addon" {
+		t.addons = append([]tocAddon{root.tocAddon}, t.addons...)
+	}
+	if len(t.addons) == 0 {
+		return tocFile{}, fmt.Errorf("%s/toc.xml declares no <Addon>", folder)
+	}
+	for _, a := range t.addons {
+		if a.Name != folder {
+			return tocFile{}, fmt.Errorf("toc.xml Name %q does not match the folder %q", a.Name, folder)
+		}
+		api, err := strconv.Atoi(a.APIVersion)
+		if err != nil || api <= 0 {
+			return tocFile{}, fmt.Errorf("%s/toc.xml APIVersion %q is not a number", folder, a.APIVersion)
+		}
+		if !slices.Contains(t.apis, api) {
+			t.apis = append(t.apis, api)
+		}
+	}
+	slices.Sort(t.apis)
+	return t, nil
 }
 
 func checkDred(d *DredJSON, v catalog.Version) error {
