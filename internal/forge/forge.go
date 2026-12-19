@@ -118,7 +118,7 @@ func (c *Client) CreateRepo(ctx context.Context, name, description, license stri
 		"name": name, "description": description, "private": private, "auto_init": true,
 		"default_branch": "main", "readme": "Default", "license": license,
 	}, &r)
-	if err != nil && strings.Contains(err.Error(), "license") {
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "license") {
 		// Forgejo knows only some SPDX ids as templates: start without one.
 		err = c.do(ctx, http.MethodPost, "/orgs/"+url.PathEscape(c.Org)+"/repos", map[string]any{
 			"name": name, "description": description, "private": private, "auto_init": true,

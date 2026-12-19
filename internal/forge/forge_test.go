@@ -43,7 +43,8 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		json.NewDecoder(r.Body).Decode(&in)
 		if in.License == "WTFPL-unknown" {
-			http.Error(w, `{"message":"license not found"}`, http.StatusUnprocessableEntity)
+			// What Forgejo 15 answers for an id it has no template for.
+			http.Error(w, `{"message":"initRepository: prepareRepoCommit: getLicense[WTFPL-unknown]: GetRepoInitFile[WTFPL-unknown]: file does not exist"}`, http.StatusInternalServerError)
 			return
 		}
 		if f.repos[in.Name] {
