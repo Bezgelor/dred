@@ -203,7 +203,7 @@ on the source repository (a webhook set up from the same page) or when a moderat
 the mirror, waits for the tag, checks it is on the default branch and starts the native workflow as the person who
 set up the webhook or pressed the button. A mirror's tags are not held to the signed-tag rule, which the forge can
 only check for keys on its own accounts; the moderator's link and the review of every release stand in for it.
-Still to come: the app's install, consent and uninstall (phase 2a).
+Still to come, after the first release (which is addons only, section 8): the app's install, consent and uninstall.
 
 ---
 
@@ -602,8 +602,9 @@ releases and download counts.
    repositories, the tag-to-release CI and runners, mirrors of outside repositories. Phase 1b's uploads become
    builds from source wherever the project has source.
 
-Native client mods (section 1.4, decision 9): the DRED build job, signing and the native-mod review come with
-phase 1b (the first native mod is published then), and install, update and uninstall in the app with phase 2a.
+Native client mods (section 1.4, decision 9): the DRED build job, signing and the native-mod review were built with
+phase 1b. **The first release is addons only (Kaihanga, 2026-12-19):** the app's native-mod install, consent and
+uninstall, the native build runners and the first published native mod come after it.
 
 Later, after phase 2 and not yet specified: the app helping a player run their own Bezgelor server for testing and
 development (with server modules from DRED, section 1.2), so that improving the server is as easy to start as
