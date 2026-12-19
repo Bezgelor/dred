@@ -5,7 +5,7 @@ use crate::api::{Client, Project, Release};
 use crate::archive;
 use crate::error::{Error, Result};
 use crate::fingerprint::{fingerprint_dir, sha256_hex};
-use crate::record::{Keys, Record};
+use crate::record::Keys;
 use crate::settings;
 use crate::state::{self, Backup, Installed, State};
 use crate::version::{accepts, Version};
@@ -63,6 +63,11 @@ impl Manager {
     /// A client for the configured server, to browse without holding the manager.
     pub fn api(&self) -> Client {
         self.api.clone()
+    }
+
+    /// The keys releases are checked against.
+    pub fn keys(&self) -> Keys {
+        self.keys.clone()
     }
 
     pub fn save(&self) -> Result<()> {
@@ -247,15 +252,7 @@ impl Manager {
         if sum != file.sha256 {
             return Err(Error::Unsafe(format!("{} {} does not match its published hash", p.name, r.version)));
         }
-        let sig = r.signed.as_ref().ok_or_else(|| Error::Unsafe(format!("{} {} is not signed", p.name, r.version)))?;
-        let rec = Record {
-            project: &r.project,
-            version: &r.version,
-            channel: &r.channel,
-            sha256: &sum,
-            published_at: &r.published_at,
-        };
-        self.keys.verify(&rec, &sig.key_id, &sig.signature)?;
+        self.keys.check(r)?;
 
         let addons = self.addons()?;
         let staging = Scratch::new(&addons, "staging")?;
@@ -553,7 +550,7 @@ mod tests {
     use super::*;
     use crate::api::{FileRef, Signature};
     use crate::archive::tests::make_zip;
-    use crate::record::canonical;
+    use crate::record::{canonical, Record};
     use base64::engine::general_purpose::STANDARD as B64;
     use base64::Engine;
     use ed25519_dalek::{Signer, SigningKey};

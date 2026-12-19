@@ -2,6 +2,7 @@
 //! keys built into it, never against a key the server hands out: a server that
 //! is taken over must not be able to sign for itself.
 
+use crate::api::Release;
 use crate::error::{Error, Result};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
@@ -62,6 +63,21 @@ impl Keys {
 
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    /// Checks a release's signature over the file it names. The file itself is
+    /// checked against that hash when it is downloaded.
+    pub fn check(&self, r: &Release) -> Result<()> {
+        let unsigned = || Error::Unsafe(format!("{} {} is not signed", r.project, r.version));
+        let (file, sig) = (r.file.as_ref().ok_or_else(unsigned)?, r.signed.as_ref().ok_or_else(unsigned)?);
+        let rec = Record {
+            project: &r.project,
+            version: &r.version,
+            channel: &r.channel,
+            sha256: &file.sha256,
+            published_at: &r.published_at,
+        };
+        self.verify(&rec, &sig.key_id, &sig.signature)
     }
 
     /// Checks a record's signature (base64) by the key it names, failing closed.

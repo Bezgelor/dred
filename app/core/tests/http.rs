@@ -190,6 +190,15 @@ async fn adopt_install_update_and_refuse() {
     assert_eq!(read(&addons, "Kit/toc.xml"), "kit 2");
     assert_eq!(mgr.state.get("kit").unwrap().version, "1.1.0");
 
+    // What its page shows: whether the app would accept a release, before any download.
+    let keys = mgr.keys();
+    let mut r = mgr.api().release("kit", "1.1.0").await.unwrap();
+    assert!(keys.check(&r).is_ok());
+    r.version = "9.9.9".into();
+    assert!(keys.check(&r).is_err());
+    r.signed = None;
+    assert!(keys.check(&r).is_err());
+
     // An addon that says it cannot run beside an installed one, and a native mod.
     let rival = zip_of(&[("Rival/toc.xml", "r")]);
     d.project("rival", "addon", &[("release", "1.0.0")]);

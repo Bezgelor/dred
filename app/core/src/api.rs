@@ -24,6 +24,14 @@ pub struct Project {
     pub discovery: bool,
     pub external_url: String,
     pub links: Links,
+    pub screenshots: Vec<Screenshot>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Screenshot {
+    pub url: String,
+    pub caption: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -53,11 +61,24 @@ pub struct Release {
     pub api_versions: Vec<i64>,
     pub dependencies: Vec<Dependency>,
     pub changelog: String,
+    pub withdrawn_reason: String,
+    /// The Bezgelor server version it needs, if any.
+    pub bezgelor: String,
+    pub downloads: i64,
+    pub build: Option<Build>,
     pub file: Option<FileRef>,
     pub published_at: String,
     pub signed: Option<Signature>,
     pub folder_sha256: String,
     pub client_build: i64,
+}
+
+/// How DRED built it from source, when it did.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Build {
+    pub tag: String,
+    pub commit: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

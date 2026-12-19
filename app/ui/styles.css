@@ -1,5 +1,6 @@
 /* The DRED look (docs/mocks): gunmetal panels, rivets, an orange hazard stripe. */
 :root{--iron:#17191b;--iron2:#202326;--iron3:#2a2e32;--line:#3d4348;--steel:#8d979e;--steel2:#b9c2c8;--orange:#e0762c;--orange2:#f29a52;--rust:#9a4a26;--parch:#e4e1d8;--dim:#8f968f;--ok:#7fae5a;--warn:#e0b03c;--bad:#d0533a}
+:root{color-scheme:dark}
 *{box-sizing:border-box;margin:0}
 html,body{height:100%}
 body{background:var(--iron);font:14px/1.35 "Segoe UI",system-ui,sans-serif;color:var(--parch)}
@@ -40,7 +41,15 @@ button,input{font:inherit;color:inherit}
 .t-ok{color:var(--ok);border-color:#44602f}.t-warn{color:var(--warn);border-color:#6f5a1f}.t-nat{color:var(--orange2);border-color:var(--rust)}
 .act{display:flex;flex-direction:column;align-items:flex-end;justify-content:center;gap:5px;min-width:118px}
 .act small{color:var(--dim);font-size:11px}
-.act select{background:#111314;border:1px solid var(--line);border-radius:2px;color:var(--parch);padding:3px 6px}
+.act select{appearance:none;background:#111314 linear-gradient(var(--orange),var(--orange)) no-repeat right 8px center/8px 2px;border:1px solid var(--line);border-radius:2px;color:var(--parch);padding:4px 24px 4px 8px}
+.name{background:none;border:0;padding:0;font:inherit;letter-spacing:inherit;text-align:left;cursor:pointer}
+.name:hover,.name:focus-visible{color:var(--orange2);text-decoration:underline}
+.big{font-size:24px}
+.text{white-space:pre-wrap;overflow-wrap:anywhere}
+.shots{display:flex;gap:9px;overflow-x:auto}
+.shots figure{flex:none;max-width:320px;font-size:11.5px;color:var(--dim)}
+.shots img{display:block;height:180px;max-width:320px;object-fit:contain;background:#111314;border:1px solid var(--line);border-radius:3px}
+.sub{font:800 12px "Arial Narrow","Segoe UI",sans-serif;letter-spacing:.22em;color:var(--steel);text-transform:uppercase;margin-top:6px}
 .pager{display:flex;gap:12px;align-items:center;justify-content:center;color:var(--dim)}
 .note,.dim{color:var(--dim)}
 .side{border-left:2px solid var(--line);background:linear-gradient(#202326,#16181a);padding:16px;display:flex;flex-direction:column;gap:12px;overflow:auto}

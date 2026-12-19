@@ -1,9 +1,10 @@
 //! The DRED app's shell: Tauri commands that hand the UI's requests to the
 //! core and its answers back. Nothing here touches files itself.
 
-use dred_core::api::{Client, Project, ProjectList};
+use dred_core::api::{Client, Project, ProjectList, Release};
 use dred_core::folders::{self, Candidate};
 use dred_core::manager::{Folder, Manager, Update};
+use dred_core::record::Keys;
 use dred_core::state::{self, Installed};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -15,6 +16,7 @@ use tauri::State;
 struct App {
     manager: Mutex<Manager>,
     api: Client,
+    keys: Keys,
 }
 
 type Answer<T> = Result<T, String>;
@@ -62,9 +64,27 @@ async fn search(app: State<'_, App>, q: String, page: i64) -> Answer<ProjectList
     app.api.projects(&q, "", page).await.map_err(text)
 }
 
+/// What an addon's page shows.
+#[derive(Serialize)]
+struct Details {
+    project: Project,
+    releases: Vec<Listed>,
+}
+
+#[derive(Serialize)]
+struct Listed {
+    #[serde(flatten)]
+    release: Release,
+    /// Its signature checks against a key built into the app.
+    trusted: bool,
+}
+
 #[tauri::command]
-async fn project(app: State<'_, App>, id: String) -> Answer<Project> {
-    app.api.project(&id).await.map_err(text)
+async fn details(app: State<'_, App>, id: String) -> Answer<Details> {
+    let project = app.api.project(&id).await.map_err(text)?;
+    let releases = app.api.releases(&id).await.map_err(text)?;
+    let releases = releases.into_iter().map(|r| Listed { trusted: app.keys.check(&r).is_ok(), release: r }).collect();
+    Ok(Details { project, releases })
 }
 
 #[tauri::command]
@@ -108,17 +128,17 @@ pub fn run() {
         let _ = std::fs::rename(data.join("state.json"), data.join("state.json.unreadable"));
         Manager::open(&data).expect("a fresh state always opens")
     });
-    let api = manager.api();
+    let (api, keys) = (manager.api(), manager.keys());
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(App { manager: Mutex::new(manager), api })
+        .manage(App { manager: Mutex::new(manager), api, keys })
         .invoke_handler(tauri::generate_handler![
             overview,
             find_folders,
             set_addons_dir,
             scan,
             search,
-            project,
+            details,
             install,
             updates,
             update_all,
