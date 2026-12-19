@@ -47,6 +47,15 @@ pub struct Update {
     pub from: String,
     pub to: String,
     pub channel: String,
+    /// What the update brings, the newest first. Empty if the list could not be read.
+    pub changes: Vec<Change>,
+}
+
+/// What one release says it changed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Change {
+    pub version: String,
+    pub changelog: String,
 }
 
 /// A folder whose toc.xml is made for another game API version than the client's.
@@ -304,8 +313,11 @@ impl Manager {
                 Err(e) => return Err(e),
             };
             let (Some(to), Some(from)) = (best(&p, &i.channel), Version::parse(&i.version)) else { continue };
-            if Version::parse(&to).is_some_and(|t| t > from) {
+            if let Some(top) = Version::parse(&to).filter(|t| *t > from) {
+                // The notes are extra: an update is offered without them too.
+                let releases = self.api.releases(&i.project).await.unwrap_or_default();
                 out.push(Update {
+                    changes: changes(&releases, &i.channel, from, top),
                     project: i.project.clone(),
                     name: i.name.clone(),
                     from: i.version.clone(),
@@ -526,6 +538,22 @@ pub fn best(p: &Project, channel: &str) -> Option<String> {
         .filter_map(|v| Version::parse(v).map(|p| (p, v)))
         .max_by_key(|(p, _)| *p)
         .map(|(_, v)| v.clone())
+}
+
+/// The changelogs of the releases after `from`, up to `to`, that a player on
+/// `channel` gets: an update can pass over several.
+fn changes(releases: &[Release], channel: &str, from: Version, to: Version) -> Vec<Change> {
+    let mut all: Vec<_> = releases
+        .iter()
+        .filter(|r| r.state == "published" && accepts(channel).contains(&r.channel.as_str()))
+        .filter(|r| !r.changelog.trim().is_empty())
+        .filter_map(|r| Version::parse(&r.version).map(|v| (v, r)))
+        .filter(|(v, _)| *v > from && *v <= to)
+        .collect();
+    all.sort_by_key(|(v, _)| std::cmp::Reverse(*v));
+    all.into_iter()
+        .map(|(_, r)| Change { version: r.version.clone(), changelog: r.changelog.trim().to_string() })
+        .collect()
 }
 
 /// A toc.xml as text. They are small; what lies past the limit is not read.

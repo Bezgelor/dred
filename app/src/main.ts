@@ -20,7 +20,7 @@ interface Outdated { folder: string; api: number }
 interface NewApp { version: string; notes: string }
 interface Candidate { path: string; source: string; exists: boolean }
 interface Folder { name: string; project: string | null; version: string | null; how: string }
-interface Update { project: string; name: string; from: string; to: string; channel: string }
+interface Update { project: string; name: string; from: string; to: string; channel: string; changes: { version: string; changelog: string }[] }
 interface Project { id: string; kind: string; name: string; author: string; summary: string; description: string; license: string; categories: string[]; downloads: number; latest: Record<string, string>; discovery: boolean; external_url: string; links: { source: string }; screenshots: { url: string; caption: string }[] }
 interface Release { version: string; channel: string; state: string; api_versions: number[]; changelog: string; withdrawn_reason: string; bezgelor: string; published_at: string; dependencies: { id: string; type: string }[]; file: { size: number } | null; build: { tag: string } | null; trusted: boolean }
 interface Details { project: Project; releases: Release[] }
@@ -154,13 +154,19 @@ function renderInstalled(): void {
     }
     act.append(sureButton("Remove", "Sure? Remove", () => remove(i)));
     const how = i.how === "adopted" ? chip("Adopted · matched to DRED", "t-ok") : chip("Signed · checked", "t-ok");
-    rows.append(el("div", "row", el("div", "", el("div", "nm", named(i.project, i.name)), el("div", "desc", i.folders.join(", ")), el("div", "chips", how, channelPick(i), chip(i.version), i.held && chip("Kept at this version", "t-warn"), ...outOfDate(i.folders))), act));
+    rows.append(el("div", "row", el("div", "", el("div", "nm", named(i.project, i.name)), el("div", "desc", i.folders.join(", ")), el("div", "chips", how, channelPick(i), chip(i.version), i.held && chip("Kept at this version", "t-warn"), ...outOfDate(i.folders)), u && whatChanged(u)), act));
   }
   const owned = new Set(state.installed.flatMap((i) => i.folders.map((f) => f.toLowerCase())));
   for (const f of folders.filter((f) => f.how === "unmanaged" && !owned.has(f.name.toLowerCase()))) {
     rows.append(el("div", "row", el("div", "", el("div", "nm", f.name), el("div", "chips", chip("Not managed · no match on DRED", "t-warn"), ...outOfDate([f.name]))), el("div", "act", el("small", "", "left as it is"))));
   }
   if (!rows.childElementCount) rows.append(el("p", "note", "Nothing installed yet. Browse to find addons."));
+}
+
+// What a waiting update brings, folded away until it is asked for.
+function whatChanged(u: Update): Child {
+  if (!u.changes.length) return null;
+  return el("details", "changes", el("summary", "", "What changed"), ...u.changes.map((c) => el("div", "", el("b", "", c.version), el("div", "desc text", c.changelog))));
 }
 
 // What the game does with an addon made for another version of its API.
@@ -339,7 +345,7 @@ function renderPage(): void {
   if (p.description) body.append(el("div", "card text", p.description));
   const source = p.links.source || p.external_url;
   if (source) {
-    body.append(el("div", "card", el("div", "kv", p.links.source ? "Source" : "Its own page", el("b", "", source)), button("Open in browser", "btn", () => call("open_link", { url: source }))));
+    body.append(el("div", "card", el("div", "kv", p.links.source ? "Source" : "Its own page", el("b", "", source)), button("Open in browser", "btn ghost", () => call("open_link", { url: source }))));
   }
   body.append(el("div", "sub", "Versions"));
   for (const r of releases) body.append(versionRow(p, r, have));
@@ -387,6 +393,7 @@ async function useFolder(path: string): Promise<void> {
   await refresh();
   await showFolders();
   await scan();
+  await openAsked();
 }
 
 // Offers a newer version of the app itself. Addons work without it, so a failed check is only noted.
@@ -471,7 +478,9 @@ function wire(): void {
 }
 
 // The website's Install button: show that addon's page. Installing stays a click.
+// A player with no addons folder yet chooses that first; the link waits.
 async function openAsked(): Promise<void> {
+  if (!state.addons_dir) return;
   const id = await call<string | null>("take_asked");
   if (id) await openPage(id);
 }
@@ -485,6 +494,7 @@ window.addEventListener("DOMContentLoaded", () => {
       show("settings");
       return;
     }
+    void busy(null, openAsked);
     await scan();
     setOnline(true);
     await checkUpdates();
@@ -492,7 +502,6 @@ window.addEventListener("DOMContentLoaded", () => {
     if ($("log").querySelector(".err")) setOnline(false);
   });
   void checkApp();
-  void busy(null, openAsked);
 });
 
 export {};

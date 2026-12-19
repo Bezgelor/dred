@@ -158,7 +158,7 @@ file and `latest.json` to `out`. Copy the AppImage to `<data_dir>/app/` first an
 
 ## Decided (2026-12-19)
 
-1. **The standby's two copies:** Kaihanga keeps one, and one person he trusts keeps the other in another place. That
+1. **The standby's two copies:** Kaihanga keeps one, and one person they trust keeps the other in another place. That
    person is not given the passphrase, so a copy alone signs nothing; the passphrase is kept apart from both.
 2. **The host that runs the service:** DRED's own host, in a separate account, as described above. This does not
    survive someone becoming root there; the standby key and the "release an app that no longer trusts the key" steps

@@ -23,7 +23,7 @@ struct App {
     manager: Mutex<Manager>,
     api: Client,
     keys: Keys,
-    /// An addon a `dred://install/...` link named before the window could listen.
+    /// The addon a `dred://install/...` link named, until the window takes it.
     asked: std::sync::Mutex<Option<String>>,
 }
 
@@ -157,7 +157,7 @@ fn open_link(handle: AppHandle, url: String) -> Answer<()> {
     handle.opener().open_url(url, None::<&str>).map_err(text)
 }
 
-/// The addon a link asked for at start-up, once.
+/// The addon the last link asked for, once.
 #[tauri::command]
 fn take_asked(app: State<'_, App>) -> Option<String> {
     app.asked.lock().ok()?.take()
@@ -171,14 +171,11 @@ fn asked_for(handle: &AppHandle, urls: impl IntoIterator<Item = String>) {
         let _ = w.unminimize();
         let _ = w.set_focus();
     }
-    if handle.emit("open-project", &id).is_err() {
-        return;
+    // Kept first, then told: the window asks for it when it hears, or when it is ready.
+    if let Ok(mut asked) = handle.state::<App>().asked.lock() {
+        *asked = Some(id);
     }
-    if let Some(app) = handle.try_state::<App>() {
-        if let Ok(mut asked) = app.asked.lock() {
-            *asked = Some(id);
-        }
-    }
+    let _ = handle.emit("open-project", ());
 }
 
 /// A newer version of the app itself.
@@ -230,7 +227,7 @@ pub fn run() {
                 asked_for(&handle, urls.iter().map(|u| u.to_string()));
             }
             app.deep_link().on_open_url(move |e| asked_for(&handle, e.urls().iter().map(|u| u.to_string())));
-            // An AppImage or a bare executable is not installed, so it claims the scheme itself.
+            // An AppImage or a bare executable has no installer to claim the scheme.
             #[cfg(any(target_os = "linux", windows))]
             if let Err(e) = app.deep_link().register("dred") {
                 eprintln!("dred: the website's Install button will not open the app: {e}");

@@ -49,6 +49,10 @@ button,input{font:inherit;color:inherit}
 .pick:hover,.pick:focus-visible{color:var(--orange2);border-color:var(--rust)}
 .name{background:none;border:0;padding:0;font:inherit;letter-spacing:inherit;text-align:left;cursor:pointer}
 .name:hover,.name:focus-visible{color:var(--orange2);text-decoration:underline}
+.changes{margin-top:7px;font-size:12.5px}
+.changes summary{color:var(--steel2);cursor:pointer;width:max-content}
+.changes summary:hover,.changes summary:focus-visible{color:var(--orange2)}
+.changes>div{margin-top:6px}
 .big{font-size:24px}
 .text{white-space:pre-wrap;overflow-wrap:anywhere}
 .shots{display:flex;gap:9px;overflow-x:auto}

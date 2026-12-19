@@ -475,7 +475,7 @@ third-party authors.**
   older than its channel's newest, is **kept there**: "update all" passes it over until the player asks for updates
   again. The channel can be changed at any time. That changes no file: an addon newer than its new channel's newest
   stays as it is until a newer release passes it. Neither a rollback nor another addon's requirement changes it.
-* **Shows** what changed (changelog), what is out of date for the client's API version (read from each folder's
+* **Shows** what changed (beside a waiting update, the changelog of every release it brings, newest first), what is out of date for the client's API version (read from each folder's
   `toc.xml`, for addons the app does not manage too), and what the server says about addons that talk to it.
 
 ### 6.2 How it is built (decision 3, settled)
@@ -543,8 +543,8 @@ styling is DRED's own.
   downloads, date, size) and one primary button, and a side panel for the game, the work in progress, news and trust.
   A website "Install" button opens the app through a `dred://install/<project id>` link. The link only shows that
   addon's page, in the running app if there is one (a second start hands it over and exits); installing stays a click.
-  A link whose id is not a project id is ignored. An AppImage or a bare executable registers the scheme for the player
-  the first time it runs; an installed package does it at install time. Web addresses on an addon's page open in the
+  A link whose id is not a project id is ignored. A player who has not chosen an addons folder does that first. The
+  app registers the scheme for the player each time it starts, as an AppImage has no installer to do it. Web addresses on an addon's page open in the
   system browser, https and http only.
 * **What DRED adds:** a trust marker on every row and version (signed, reviewed by a person, runs outside the sandbox,
   unmanaged), an update badge on the rail, a "matches my client's API version" filter on by default, dependencies

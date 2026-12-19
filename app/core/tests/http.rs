@@ -176,6 +176,24 @@ async fn adopt_install_update_and_refuse() {
     d.project("kit", "addon", &[("release", "1.1.0"), ("beta", "1.0.0")]);
     let ups = mgr.updates().await.unwrap();
     assert_eq!(ups.iter().map(|u| (u.project.as_str(), u.to.as_str())).collect::<Vec<_>>(), vec![("kit", "1.1.0")]);
+    assert!(ups[0].changes.is_empty()); // the release list cannot be read: still offered
+
+    // With the list: every release on the way, newest first, but for what this player does not get.
+    let r = |version: &str, channel: &str, state: &str, changelog: &str| serde_json::json!({ "project": "kit", "version": version, "channel": channel, "state": state, "changelog": changelog });
+    let list = serde_json::json!({ "releases": [
+        r("1.0.0", "release", "published", "what they have"),
+        r("1.0.2", "release", "published", "fix two"),
+        r("1.0.10", "release", "published", "fix ten\n"),
+        r("1.0.11", "release", "withdrawn", "broken"),
+        r("1.0.12", "beta", "published", "a test"),
+        r("1.0.13", "release", "published", " "),
+        r("1.1.0", "release", "published", "new"),
+        r("1.2.0", "release", "published", "past the offer"),
+    ]});
+    d.put("/api/v1/projects/kit/releases", serde_json::to_vec(&list).unwrap());
+    let ups = mgr.updates().await.unwrap();
+    let notes: Vec<_> = ups[0].changes.iter().map(|c| (c.version.as_str(), c.changelog.as_str())).collect();
+    assert_eq!(notes, vec![("1.1.0", "new"), ("1.0.10", "fix ten"), ("1.0.2", "fix two")]);
     assert_eq!(mgr.install("kit", "release").await.unwrap(), vec!["KIT 1.1.0"]);
     assert_eq!(read(&addons, "Kit/toc.xml"), "kit 2");
     assert_eq!(mgr.state.get("kit").unwrap().backups.len(), 1);
