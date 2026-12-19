@@ -556,7 +556,9 @@ project's source, issues and CI, and where DRED's own build jobs run.
   the same way. Release zips imported from GitHub (3.3) remain for UI addons only.
 * **Runners:** isolated, ephemeral, no network after fetching declared dependencies, no secrets; the signing key
   never reaches a runner (3.5). Windows builds for native mods cross-compile on Linux with a pinned toolchain (the
-  `meson-mingw64` recipe, 1.4.2; runners labelled `forge.native_label`, default `dred-native`).
+  `meson-mingw64` recipe, 1.4.2; runners labelled `forge.native_label`, default `dred-native`). The runners themselves (rootless
+  Podman on the forge's host, and the native toolchain image) wait until the app runs (Kaihanga, 2026-12-18); until
+  then the build path is tested with the job played by the test run.
 * **Operations:** 2-step verification as for DRED; daily backups on the same schedule as DRED's (on the shared instance, restic to the Storage Box with the portal's);
   rate limits and the moderation queue for issues and comments; abandoned repositories archived, never deleted.
 
