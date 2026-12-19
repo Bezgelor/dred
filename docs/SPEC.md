@@ -520,7 +520,8 @@ on it; copying it into the app with credit is the fallback. Its code is reviewed
   code-signed on Windows and macOS (decision 5: certificates bought before the first public release), failing closed.
   The signature covers the version, so an old file cannot be offered as a new one. The app looks at the address of
   whoever ships it (`/app/latest.json` on dred.bezgelor.com), not at the DRED server the player chose; it asks before
-  it installs, and waits for any addon change to finish. On Linux only the AppImage updates itself: a package belongs
+  it installs, and waits for any addon change to finish. The website's header offers "Get the app", a page with the
+  installer for each system, as soon as that feed names one. On Linux only the AppImage updates itself: a package belongs
   to the system.
 * Sends nothing about the player beyond the download request (no account needed to download; signing in only to
   follow projects or publish).
@@ -575,7 +576,8 @@ styling is DRED's own.
   of square-cap line icons. No brass, no serif, no game art, no ads. The exception is the logo (Kaihanga's, 2026-12-19),
   red and brass: at the top left of the app it hangs out of the title bar, over what is below it, leaning 10 degrees to the left, on
   the website too. It is still until the mouse is over it; then its gears turn, its smoke drifts and its flask glows.
-  "by Bezgelor", at the top right of both, links to the Bezgelor site.
+  Bezgelor's own logo, inside the title bar at the top right of both, links to the Bezgelor site. It is grey and dim until
+  the mouse is over it; then it takes its colours, its gear turns, its smoke drifts and its flask bubbles.
 * **Native mods** (decision 9) get a consent screen: a plain statement that the mod runs outside the game's sandbox,
   how it was built (source, tag, commit, signature), that a person read it, the exact files it places, a note that
   originals are backed up, and an unticked box that must be ticked before Install is enabled. An update that changes

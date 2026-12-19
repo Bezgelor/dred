@@ -243,6 +243,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /staff/audit", s.staff(s.auditLog))
 
 	mux.HandleFunc("GET /app/{name}", s.limited(s.appFile))
+	mux.HandleFunc("GET /get", s.getApp)
 
 	mux.HandleFunc("GET /api/v1/key", s.limited(s.apiKey))
 	mux.HandleFunc("GET /api/v1/projects", s.limited(s.apiProjects))
@@ -472,6 +473,7 @@ type page struct {
 	ForgeURL  string // DRED's forge, when there is one
 	Open      bool   // uploads are open to every account with 2-step verification
 	Providers []auth.Provider
+	App       bool // this DRED offers the desktop app
 	D         any
 }
 
@@ -482,6 +484,8 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 	}
 	p := page{Site: s.cfg.SiteName, Title: title, Viewer: viewerFrom(r), CSRF: s.csrfToken(w, r), Query: r.URL.Query().Get("q"),
 		Bezgelor: s.cfg.Bezgelor.Enabled, ForgeURL: s.cfg.Forge.URL, Open: s.cfg.OpenUploads, Providers: s.providers, D: data}
+	_, files := s.appDownloads()
+	p.App = len(files) > 0
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(status)

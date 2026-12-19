@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{if .Title}}{{.Title}} · {{end}}{{.Site}}</title>
-<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
-<link rel="icon" type="image/png" href="/static/icon-192.png" sizes="192x192">
+<link rel="icon" href="/favicon.ico?v=2" sizes="16x16 32x32 48x48">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="stylesheet" href="/static/dred.css">
 </head>
@@ -19,10 +19,11 @@
   </form>
   <nav>
     <a href="/projects">Browse</a>
+    {{if .App}}<a class="get" href="/get">Get the app</a>{{end}}
     {{with .Viewer}}{{if .Publisher}}<a href="/projects/new">New project</a>{{end}}{{if .Staff}}<a href="/staff/queue">Queue</a><a href="/staff/audit">Audit</a>{{end}}{{with .User.DisplayName}}<a href="/account">{{.}}</a>{{end}}
     {{else}}<a href="/signin">Sign in</a>{{end}}
   </nav>
-  <a class="maker" href="https://bezgelor.com">by Bezgelor</a>
+  <a class="maker" href="https://bezgelor.com" title="by Bezgelor"><img class="g" src="/static/bezgelor-gear.png" alt=""><img class="art" src="/static/bezgelor.png" alt="by Bezgelor" width="200" height="177"><img class="smoke" src="/static/bezgelor-smoke.png" alt=""><img class="smoke late" src="/static/bezgelor-smoke.png" alt=""><span class="b"></span><span class="b b2"></span><span class="b b3"></span></a>
 </header>
 <main>
 {{template "content" .}}

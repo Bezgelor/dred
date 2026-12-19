@@ -256,13 +256,10 @@ func importList(ctx context.Context, cfg config.Config, st catalog.Store, owner,
 		return err
 	}
 	defer s.Wait()
+	read := func(name string) ([]byte, error) { return os.ReadFile(filepath.Join(filepath.Dir(list), name)) }
 	bad := 0
 	for _, l := range ls {
-		zip, err := os.ReadFile(filepath.Join(filepath.Dir(list), l.Zip))
-		did := ""
-		if err == nil {
-			did, err = s.ImportListing(ctx, u, l, zip, !yes)
-		}
+		did, err := s.ImportListing(ctx, u, l, read, !yes)
 		if err != nil {
 			bad++
 			did = "REFUSED: " + err.Error()

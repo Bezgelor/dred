@@ -76,4 +76,7 @@ func TestFavicon(t *testing.T) {
 	if resp, body := a.browser().get("/favicon.ico"); resp.StatusCode != http.StatusOK || !strings.HasPrefix(body, "\x00\x00\x01\x00") {
 		t.Errorf("favicon: %d", resp.StatusCode)
 	}
+	if resp, _ := a.browser().get("/static/favicon.svg"); resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "image/svg+xml") {
+		t.Errorf("favicon.svg: %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
 }

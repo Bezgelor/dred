@@ -1,0 +1,8 @@
+{{define "content"}}<div class="narrow">
+<h1>Get the DRED app</h1>
+<p class="by" style="margin-top:4px">It finds your WildStar folder, installs addons with one click, keeps them up to date and puts the old version back when an update goes wrong. It updates itself, and asks first. Version {{.D.Version}}.</p>
+{{range $i, $f := .D.Files}}<div class="maker-box" style="grid-template-columns:1fr auto;margin-top:14px">
+  <div><div class="nm">{{$f.System}}</div><div class="by">{{$f.Note}}</div></div>
+  <a class="btn{{if $i}} ghost{{end}}" href="{{$f.URL}}">Download</a>
+</div>{{end}}
+</div>{{end}}
