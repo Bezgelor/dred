@@ -27,4 +27,4 @@ The app trusts only the release keys built into it (`core/src/record.rs`). A deb
 ## Not yet in it
 
 Native mods (with the player's consent screen), the signed self-update, the launcher and client set-up of spec 6.4,
-saved-settings backups, and adopting addons whose release spans several folders.
+and code signing.

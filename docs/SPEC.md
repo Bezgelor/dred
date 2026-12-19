@@ -375,6 +375,8 @@ signature; if the service is down publishing pauses rather than going out unsign
 `/api/v1/key`, and a release's signature in its `signed` field. What the service cannot do is tell a real release
 from one a compromised web process asks it to sign: the log is what an operator compares with the catalogue.
 
+How the keys are made, kept and replaced is planned in [SIGNING.md](SIGNING.md) (proposed, not yet carried out).
+
 ### 3.6 Catalogue features
 
 Search (name, summary, author, category), filters (kind, category, API version, channel), sort (updated, downloads,
@@ -465,7 +467,10 @@ third-party authors.**
   published releases of public projects have those fingerprints; nothing about the asker is kept.
 * **Installs, updates, removes**, per addon: channel choice (release, beta, alpha), required dependencies installed
   with it, incompatible ones refused, "update all", and a backup of the addon folder (and its saved settings) before
-  each update, with one-click rollback.
+  each update, with one-click rollback. The client keeps saved settings beside the addons folder, in
+  `AddonSaveData/<account>/` and `AddonSaveData/<account>/<realm>/<character>/`, as `<Addon>_<number>_<Level>.xml`
+  (seen in a real install, 2026-12-19, for the account and character levels). An update copies the addon's own and
+  leaves them in place; a rollback puts the copies back over the current ones. Removing an addon leaves them.
 * **Shows** what changed (changelog), what is out of date for the client's API version, and what the server says
   about addons that talk to it.
 
@@ -490,7 +495,8 @@ on it; copying it into the app with credit is the fallback. Its code is reviewed
 
 ### 6.3 Rules the app keeps
 
-* Writes only inside the addon folder it was given (and its own data folder); never needs administrator rights;
+* Writes only inside the addon folder it was given (and its own data folder), and, on a rollback, the addon's own
+  files in `AddonSaveData` beside it; never needs administrator rights;
   never runs anything it downloads; no install scripts. The one exception (decision 9): a native
   mod's declared files, written into the client folder after the player's consent (section 1.4). The app itself
   still never runs them; the game loads them.

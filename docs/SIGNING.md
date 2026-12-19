@@ -1,0 +1,129 @@
+# DRED's release keys: the plan
+
+How the keys that sign releases (spec 3.5) are made, kept, checked and replaced. **Proposed 2026-12-19: nothing here
+has been carried out, and the app trusts no key yet.** Kaihanga decides the points at the end first.
+
+## What the key does
+
+The app installs a release only if its record is signed by a key built into the app. Whoever holds that key can make
+the app accept any file, provided they can also get it to players: through DRED itself, its storage, or the network
+path. So the key must not leak, and losing it must not stop releases.
+
+## Two keys from the first release
+
+| Key | Where it is | What it is for |
+|---|---|---|
+| **Active** | Only on the host that runs the signing service, in its own account. Never copied off it | Signs every release |
+| **Standby** | Never on a server. Two encrypted copies on separate media, in two places | Takes over if the active key is lost or leaks |
+
+The app ships trusting both. That is the point of the plan: an app already on players' machines accepts the standby's
+signatures the day it is needed, so losing the active key costs no app update. And the active key needs no backup,
+which removes the likeliest way for it to leak.
+
+The tradeoff: the standby is a second key that could be stolen, and it must be found, and its passphrase known, years
+from now. The yearly check below is for that.
+
+These keys sign addon releases only. The app's own updates are signed with a different key, not kept on the DRED host,
+so that taking over DRED never lets anyone replace the app. That key is planned with the self-update.
+
+## Making them
+
+**The active key**, on the DRED host. The service gets an account that nothing else uses; the web application's account
+joins its group, to reach the socket:
+
+```sh
+sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin dred-signer
+sudo usermod -aG dred-signer WEB_ACCOUNT
+sudo install -d -o dred-signer -g dred-signer -m 700 /var/lib/dred-signer
+sudo -u dred-signer dred signer init -key /var/lib/dred-signer/key
+```
+
+`init` prints the key id and the public key, never the private one, and will not overwrite a key file. Leave
+`/var/lib/dred-signer` out of the host's backups and snapshots where they can be read elsewhere, except for
+`signed.log`, which should be backed up: it is the record of everything signed.
+
+**The standby key**, on a computer that is offline and stays so until the last step is done (a live USB system will do):
+
+```sh
+cd /dev/shm                                      # memory, not the disk
+dred signer init -key standby.key
+age -p -o standby.key.age standby.key            # a long passphrase, from the password manager
+age -d standby.key.age | cmp - standby.key       # it opens again
+shred -u standby.key
+```
+
+Copy `standby.key.age` to two USB sticks, and write down the printed key id and public key. The passphrase is kept
+apart from the sticks.
+
+## Running the service
+
+A unit to start from (not yet run on a host):
+
+```ini
+[Service]
+User=dred-signer
+Group=dred-signer
+RuntimeDirectory=dred-signer
+RuntimeDirectoryMode=0750
+ExecStart=/usr/local/bin/dred signer serve -key /var/lib/dred-signer/key -socket /run/dred-signer/sock -log /var/lib/dred-signer/signed.log
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/dred-signer
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
+```
+
+DRED's `signer_socket` is `/run/dred-signer/sock`.
+
+## Building them into the app
+
+1. Both public keys go into `PINNED` in `app/core/src/record.rs`, under their key ids, in one commit.
+2. Someone other than its author compares the ids and keys in that commit with what `init` printed, not with
+   `/api/v1/key`: the server's word is what the pinned keys exist to check. A key id is the first 8 bytes of the public
+   key's SHA-256, so it can be worked out again from the key.
+3. Publish a test addon on DRED and install it with a release build of the app. Then, against a local DRED whose service
+   holds the standby key, do the same once, so that key is proved before it is needed.
+
+## When something goes wrong
+
+**The active key is lost** (the host died). Put the standby on the new host as the service's key, with `signed.log`
+from its backup, and start it. Installed apps accept it at once, and releases signed earlier stay good. Make a new
+standby and pin it in the next app release.
+
+**The active key leaked, or may have.**
+
+1. Stop the signing service. Publishing pauses.
+2. Compare `signed.log`, and what DRED is serving, with the catalogue's history. A stolen key leaves nothing in the log.
+3. Start the service with the standby key, and sign every published release again with it.
+4. Release an app that trusts the standby and a new standby, and no longer the leaked key. Until a player has that app,
+   theirs still accepts the leaked key, so tell players.
+
+Step 3 comes before step 4, or the new app would refuse the whole catalogue.
+
+**The standby leaked or cannot be found.** Make another, and release an app that trusts the new one in its place.
+
+**Nothing went wrong.** Keys are not replaced on a schedule: each change needs every player to update. Once a year, open
+both copies of the standby offline, check the key id, and write down the date.
+
+## Still to build
+
+* **Signing published releases again** (step 3 above). No command does it today. The service already allows it: it
+  refuses a *different* file for a version, not the same one twice. The same command would sign any release published
+  before DRED had a signer, which the app refuses.
+* **The app's self-update.** Without it, "release an app that no longer trusts the key" means asking players to
+  download it.
+
+## To decide
+
+1. Two keys as above, or one with an encrypted backup. One is simpler, but its backup is a copy of the live key, and
+   if it leaks every installed app refuses new releases until it is updated.
+2. Who holds the standby's two copies, and who besides Kaihanga can open one.
+3. Which host runs the service: DRED's own host in a separate account, as here, which does not survive someone
+   becoming root there; or a hardware token or a second machine, which does, at more cost and upkeep.

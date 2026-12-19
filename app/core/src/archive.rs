@@ -115,6 +115,10 @@ pub fn extract(data: &[u8], staging: &Path) -> Result<Extracted> {
     if files.is_empty() {
         return Err(Error::Unsafe("the zip holds no files".into()));
     }
+    if folders.len() > 1 {
+        // The server takes one folder a release, and fingerprints it as one.
+        return Err(Error::Unsafe("the zip holds more than one addon folder".into()));
+    }
     let folder_sha256 = folder_sum(&files);
     Ok(Extracted { folders: folders.into_iter().collect(), files, folder_sha256 })
 }
@@ -166,6 +170,9 @@ pub(crate) mod tests {
         let d = tempfile::tempdir().unwrap();
         let z = make_zip(&[("Kit/a.lua", b"1"), ("Kit/A.lua", b"2")]);
         assert!(extract(&z, d.path()).is_err(), "case clash");
+        let d = tempfile::tempdir().unwrap();
+        let z = make_zip(&[("Kit/a.lua", b"1"), ("Lib/a.lua", b"2")]);
+        assert!(extract(&z, d.path()).is_err(), "two folders");
         let d = tempfile::tempdir().unwrap();
         assert!(extract(b"not a zip", d.path()).is_err());
     }

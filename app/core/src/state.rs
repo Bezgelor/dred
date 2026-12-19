@@ -47,6 +47,9 @@ pub struct Backup {
     pub folders: Vec<String>,
     /// The folder holding the copies, in the app's data folder.
     pub path: PathBuf,
+    /// How many saved-settings files were copied with it.
+    #[serde(default)]
+    pub settings: usize,
     pub at: u64,
 }
 

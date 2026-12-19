@@ -6,6 +6,7 @@ use crate::archive;
 use crate::error::{Error, Result};
 use crate::fingerprint::{fingerprint_dir, sha256_hex};
 use crate::record::{Keys, Record};
+use crate::settings;
 use crate::state::{self, Backup, Installed, State};
 use crate::version::{accepts, Version};
 use serde::Serialize;
@@ -15,6 +16,9 @@ use std::path::{Path, PathBuf};
 
 /// Backups kept per addon.
 pub const KEEP_BACKUPS: usize = 3;
+
+/// The saved settings inside a backup: a dot name, which no addon folder has.
+const SETTINGS: &str = ".settings";
 
 pub struct Manager {
     pub state: State,
@@ -283,12 +287,26 @@ impl Manager {
         if let Some(prev) = &prev {
             let dir = self.backups.join(&p.id).join(format!("{}-{}", prev.version, state::now()));
             fs::create_dir_all(&dir)?;
+            let saved = match settings::save_dir(&addons) {
+                Some(s) => settings::copy(&s, &dir.join(SETTINGS), &prev.folders),
+                None => Ok(0),
+            };
+            let saved = match saved {
+                Ok(n) => n,
+                Err(e) => {
+                    let _ = fs::remove_dir_all(&dir);
+                    return Err(e);
+                }
+            };
             let mut moved = Vec::new();
             for f in &prev.folders {
                 let from = addons.join(checked(f)?);
                 if from.exists() {
                     if let Err(e) = move_dir(&from, &dir.join(f)) {
-                        restore(&addons, &dir, &moved);
+                        if !restore(&addons, &dir, &moved) {
+                            return Err(stranded(e, &dir));
+                        }
+                        let _ = fs::remove_dir_all(&dir);
                         return Err(e);
                     }
                     moved.push(f.clone());
@@ -299,6 +317,7 @@ impl Manager {
                 channel: prev.channel.clone(),
                 folders: moved,
                 path: dir,
+                settings: saved,
                 at: state::now(),
             });
         }
@@ -309,7 +328,9 @@ impl Manager {
                     let _ = fs::remove_dir_all(addons.join(q));
                 }
                 if let Some(b) = &backup {
-                    restore(&addons, &b.path, &b.folders);
+                    if !restore(&addons, &b.path, &b.folders) {
+                        return Err(stranded(e.into(), &b.path));
+                    }
                     let _ = fs::remove_dir_all(&b.path);
                 }
                 return Err(e.into());
@@ -337,7 +358,8 @@ impl Manager {
         self.save()
     }
 
-    /// Puts back the version before the last update.
+    /// Puts back the version before the last update, with the saved settings it
+    /// had then. Settings made since for other characters stay as they are.
     pub fn rollback(&mut self, project: &str) -> Result<String> {
         let addons = self.addons()?;
         let inst =
@@ -348,28 +370,47 @@ impl Manager {
             .cloned()
             .ok_or_else(|| Error::Refused(format!("{} has no earlier version kept", inst.name)))?;
         let aside = Scratch::new(&addons, "old")?;
-        let mut moved = Vec::new();
-        for f in &inst.folders {
-            let from = addons.join(checked(f)?);
-            if from.exists() {
-                move_dir(&from, &aside.0.join(f))?;
-                moved.push(f.clone());
-            }
+        let saves = settings::save_dir(&addons).filter(|_| b.settings > 0);
+        if let Some(s) = &saves {
+            settings::copy(s, &aside.0.join(SETTINGS), &b.folders)?;
         }
-        for (i, f) in b.folders.iter().enumerate() {
-            let to = addons.join(checked(f)?);
-            let r = if to.exists() {
-                Err(Error::Refused(format!("{f} is in the way")))
-            } else {
-                move_dir(&b.path.join(f), &to)
-            };
-            if let Err(e) = r {
-                for g in &b.folders[..i] {
-                    let _ = move_dir(&addons.join(g), &b.path.join(g));
+        let mut moved = Vec::new();
+        let mut placed = Vec::new();
+        let swap = (|| {
+            for f in &inst.folders {
+                let from = addons.join(checked(f)?);
+                if from.exists() {
+                    move_dir(&from, &aside.0.join(f))?;
+                    moved.push(f.clone());
                 }
-                restore(&addons, &aside.0, &moved);
+            }
+            for f in &b.folders {
+                let to = addons.join(checked(f)?);
+                if to.exists() {
+                    return Err(Error::Refused(format!("{f} is in the way")));
+                }
+                move_dir(&b.path.join(f), &to)?;
+                placed.push(f.clone());
+            }
+            if let Some(s) = &saves {
+                settings::copy(&b.path.join(SETTINGS), s, &b.folders)?;
+            }
+            Ok(())
+        })();
+        if let Err(e) = swap {
+            for f in &placed {
+                let _ = move_dir(&addons.join(f), &b.path.join(f));
+            }
+            let mut back = restore(&addons, &aside.0, &moved);
+            if let Some(s) = &saves {
+                back &= settings::copy(&aside.0.join(SETTINGS), s, &b.folders).is_ok();
+            }
+            if !back {
+                let e = stranded(e, &aside.0);
+                std::mem::forget(aside); // the only copy: not to be deleted
                 return Err(e);
             }
+            return Err(e);
         }
         let _ = fs::remove_dir_all(&b.path);
         let i = self.state.get_mut(project).expect("checked above");
@@ -447,9 +488,19 @@ fn move_dir(from: &Path, to: &Path) -> Result<()> {
     if fs::rename(from, to).is_ok() {
         return Ok(());
     }
-    copy_dir(from, to)?;
-    fs::remove_dir_all(from)?;
+    // Out of the way in one step before it is deleted, so a file the game holds
+    // open stops the move with the folder whole rather than half gone.
+    let gone = from.with_file_name(format!(".dred-gone-{}-{}", std::process::id(), nanos()));
+    if let Err(e) = copy_dir(from, to).and_then(|_| Ok(fs::rename(from, &gone)?)) {
+        let _ = fs::remove_dir_all(to);
+        return Err(e);
+    }
+    let _ = fs::remove_dir_all(&gone);
     Ok(())
+}
+
+fn nanos() -> u128 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
 }
 
 fn copy_dir(from: &Path, to: &Path) -> Result<()> {
@@ -466,11 +517,17 @@ fn copy_dir(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Best effort: moves folders back from `from` into the addons folder.
-fn restore(addons: &Path, from: &Path, folders: &[String]) {
-    for f in folders {
-        let _ = move_dir(&from.join(f), &addons.join(f));
-    }
+/// Moves folders back from `from` into the addons folder, and says whether all
+/// of them made it: what did not is still in `from`, which must then be kept.
+fn restore(addons: &Path, from: &Path, folders: &[String]) -> bool {
+    // Every folder is tried, whatever happened to the one before.
+    let failed = folders.iter().filter(|f| move_dir(&from.join(f), &addons.join(f)).is_err()).count();
+    failed == 0
+}
+
+/// The error for a change that failed and could not be undone.
+fn stranded(e: Error, at: &Path) -> Error {
+    Error::Refused(format!("{e}; the old files could not be put back and are kept in {}", at.display()))
 }
 
 /// A scratch folder inside the addons folder (so moves out of it stay on one
@@ -479,9 +536,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(addons: &Path, what: &str) -> Result<Scratch> {
-        let nanos =
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-        let p = addons.join(format!(".dred-{what}-{}-{nanos}", std::process::id()));
+        let p = addons.join(format!(".dred-{what}-{}-{}", std::process::id(), nanos()));
         fs::create_dir(&p)?;
         Ok(Scratch(p))
     }
@@ -577,6 +632,44 @@ mod tests {
         // The state was saved.
         let saved = State::load(&f.m.state_path).unwrap();
         assert!(saved.installed.is_empty());
+    }
+
+    #[test]
+    fn rollback_brings_the_settings_back() {
+        let mut f = fixture();
+        let saves = f.addons.parent().unwrap().join("AddonSaveData/acct");
+        fs::create_dir_all(&saves).unwrap();
+        fs::write(saves.join("Kit_0_Acct.xml"), "settings 1").unwrap();
+        fs::write(saves.join("Other_0_Acct.xml"), "other 1").unwrap();
+        let (v1, v2) = (make_zip(&[("Kit/toc.xml", b"one")]), make_zip(&[("Kit/toc.xml", b"two")]));
+        let (r1, r2) = (release(&f.key, "1.0.0", &v1), release(&f.key, "1.1.0", &v2));
+        f.m.install_verified(&project(), &r1, "release", &v1).unwrap();
+        f.m.install_verified(&project(), &r2, "release", &v2).unwrap();
+        let b = f.m.state.get("kit").unwrap().backups[0].clone();
+        assert_eq!(b.settings, 1);
+        assert_eq!(fs::read_to_string(saves.join("Kit_0_Acct.xml")).unwrap(), "settings 1", "an update leaves them");
+
+        // The new version and the player change things; another character appears.
+        for (name, body) in
+            [("Kit_0_Acct.xml", "settings 2"), ("Other_0_Acct.xml", "other 2"), ("Kit_0_Char.xml", "new")]
+        {
+            fs::write(saves.join(name), body).unwrap();
+        }
+        // A rollback that cannot finish changes nothing: the backup's folder is gone.
+        fs::rename(b.path.join("Kit"), b.path.join("Gone")).unwrap();
+        assert!(f.m.rollback("kit").is_err());
+        assert_eq!(read(&f, "Kit/toc.xml"), "two");
+        assert_eq!(fs::read_to_string(saves.join("Kit_0_Acct.xml")).unwrap(), "settings 2");
+        assert_eq!(f.m.state.get("kit").unwrap().version, "1.1.0");
+
+        fs::rename(b.path.join("Gone"), b.path.join("Kit")).unwrap();
+        f.m.rollback("kit").unwrap();
+        assert_eq!(read(&f, "Kit/toc.xml"), "one");
+        for (name, body) in
+            [("Kit_0_Acct.xml", "settings 1"), ("Other_0_Acct.xml", "other 2"), ("Kit_0_Char.xml", "new")]
+        {
+            assert_eq!(fs::read_to_string(saves.join(name)).unwrap(), body, "{name}");
+        }
     }
 
     #[test]

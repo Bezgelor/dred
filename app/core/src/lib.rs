@@ -12,6 +12,7 @@ pub mod fingerprint;
 pub mod folders;
 pub mod manager;
 pub mod record;
+pub mod settings;
 pub mod state;
 pub mod version;
 

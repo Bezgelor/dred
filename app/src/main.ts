@@ -10,7 +10,7 @@ declare global {
   }
 }
 
-interface Backup { version: string; channel: string; at: number }
+interface Backup { version: string; channel: string; settings: number; at: number }
 interface Installed { project: string; name: string; version: string; channel: string; folders: string[]; how: string; at: number; backups: Backup[] }
 interface Overview { server: string; addons_dir: string | null; installed: Installed[]; version: string }
 interface Candidate { path: string; source: string; exists: boolean }
@@ -111,7 +111,13 @@ function renderInstalled(folders: Folder[]): void {
     const act = el("div", "act");
     if (u) act.append(button("Update", "btn", () => install(i.project, i.channel)), el("small", "", `${u.from} → ${u.to}`));
     else act.append(el("small", "", "up to date"));
-    if (i.backups.length) act.append(button(`Roll back to ${i.backups[i.backups.length - 1].version}`, "btn ghost", () => rollback(i)));
+    const b = i.backups.at(-1);
+    if (b) {
+      const back = `Roll back to ${b.version}`;
+      // Saved settings go back too, over the ones made since: that is asked for twice.
+      act.append(b.settings ? sureButton(back, "Sure? Settings go back too", () => rollback(i)) : button(back, "btn ghost", () => rollback(i)));
+      if (b.settings) act.append(el("small", "", "close WildStar first"));
+    }
     act.append(sureButton("Remove", "Sure? Remove", () => remove(i)));
     const how = i.how === "adopted" ? chip("Adopted · matched to DRED", "t-ok") : chip("Signed · checked", "t-ok");
     rows.append(el("div", "row", el("div", "", el("div", "nm", i.name), el("div", "desc", i.folders.join(", ")), el("div", "chips", how, chip(i.channel), chip(i.version))), act));

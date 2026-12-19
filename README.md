@@ -177,13 +177,14 @@ Each published release can carry an Ed25519 signature over its record (project, 
 publish time), so the app can refuse a file a mirror or network path has changed. The key lives in a process of
 its own, away from the web application:
 
-    dred signer init  -key /var/lib/dred-signer/key          # prints the key id and public key; back the key up
+    dred signer init  -key /var/lib/dred-signer/key          # prints the key id and public key
     dred signer serve -key /var/lib/dred-signer/key -socket /run/dred-signer/sock -log /var/lib/dred-signer/signed.log
 
 and `signer_socket` points DRED at that socket (mode 660: give the web account the group, nobody else). The service
 signs only well-formed records, refuses a different file for a version it has signed, and logs everything it
 signs; compare that log with the catalogue to spot a forged release. The public key is at `/api/v1/key` and each
 release's signature in the API's `signed` field. A DRED with no signer publishes unsigned releases.
+[docs/SIGNING.md](docs/SIGNING.md) is the plan for keeping the key, and for losing it.
 
 ### Linked GitHub projects
 
