@@ -263,7 +263,9 @@ needs the author's permission; DRED mirrors only what the licence allows (decisi
   configured provider: a Bezgelor server (the portal gains an OIDC provider endpoint: discovery document, JWKS,
   authorisation and token endpoints, PKCE; it hands over an opaque account id, a display name and a verified
   email, nothing else), GitHub, or a local password. Accounts are keyed on provider plus subject, so signing in
-  with two providers is an explicit link, never an automatic merge on email. Publishing still requires 2-step
+  with two providers is an explicit link, never an automatic merge on email. A provider that hands over no name (a
+  Bezgelor account has only an email, which is never shown) leads to a page that asks for a public name, once,
+  before anything else. Publishing still requires 2-step
   verification, enforced by DRED.
 * **A separate service on its own subdomain:** the Go server (decision 12) with its own database (SQLite or
   PostgreSQL) and storage. It shares no database, session or code with

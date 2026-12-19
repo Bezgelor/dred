@@ -629,6 +629,10 @@ type Store interface {
 	OpenReports(ctx context.Context, limit, offset int) ([]Report, int, error)
 	// ResolveReport closes an open report with a note. ErrNotFound: no such open report.
 	ResolveReport(ctx context.Context, id, by int64, resolution string, at time.Time) error
+	// SetDisplayName gives an account made without a name its public one, once.
+	// ErrNameTaken: another account has it, in any case. ErrConflict: this
+	// account has a name already. ErrNotFound: no such account.
+	SetDisplayName(ctx context.Context, userID int64, name string) error
 	// SetHandle gives an account its forge handle, once. ErrNameTaken: another
 	// account has it. ErrConflict: this account has one already. ErrNotFound: no such account.
 	SetHandle(ctx context.Context, userID int64, handle string) error

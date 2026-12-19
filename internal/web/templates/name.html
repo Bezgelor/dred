@@ -1,0 +1,12 @@
+{{define "content"}}<div class="narrow">
+<h1>Choose your name</h1>
+<p class="by" style="margin-top:4px">This is what others see on DRED, beside the addons you publish. Your email address is never shown. You choose it once.</p>
+<form method="post" action="/account/name" id="name-form">
+  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="return" value="{{.D.Return}}">
+  {{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
+  <label for="name">Name <small>2 to 32 letters, digits and spaces; your character's name is fine</small></label>
+  <input id="name" name="name" value="{{.D.Name}}" required minlength="2" maxlength="32" autocomplete="nickname" spellcheck="false" autofocus>
+  <p style="margin-top:14px"><button class="btn" type="submit">Use this name</button></p>
+</form>
+<form method="post" action="/signout" style="margin-top:20px"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn ghost" type="submit">Sign out</button></form>
+</div>{{end}}

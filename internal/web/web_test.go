@@ -93,6 +93,7 @@ func newApp(t *testing.T, tweak func(*config.Config)) *app {
 	}
 	users := []oidcstub.User{
 		{Subject: "staff-1", Name: "Kaihanga", Email: "same@example.org", EmailVerified: true},
+		{Subject: "quiet-1", Email: "quiet@example.org", EmailVerified: true}, // a provider that hands over no name
 		{Subject: "player-7", Name: "Player Seven", Email: "p7@example.org", EmailVerified: true},
 	}
 	stub, stubSrv := newStubServer(t, users...)

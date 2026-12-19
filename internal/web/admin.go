@@ -96,6 +96,10 @@ func (s *Server) changeOwners(w http.ResponseWriter, r *http.Request) {
 	action := r.PostFormValue("action")
 	switch action {
 	case "add":
+		if u, uerr := s.store.User(r.Context(), uid); uerr == nil && u.DisplayName == "" {
+			s.errorPage(w, r, http.StatusConflict, "No name yet", "That account has not chosen its public name, so it cannot be shown as an owner. Ask its owner to sign in and choose one.")
+			return
+		}
 		err = s.store.AddProjectOwner(r.Context(), p.ID, uid)
 	case "remove":
 		err = s.store.RemoveProjectOwner(r.Context(), p.ID, uid)

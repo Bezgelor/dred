@@ -40,6 +40,7 @@ func Run(t *testing.T, open func(t *testing.T) catalog.Store) {
 		{"BansAndOwners", testBansAndOwners},
 		{"ForgeRepos", testForgeRepos},
 		{"Handles", testHandles},
+		{"DisplayNames", testDisplayNames},
 		{"Builds", testBuilds},
 		{"ScanQueue", testScanQueue},
 		{"NativeBuilds", testNativeBuilds},
@@ -834,6 +835,39 @@ func testForgeRepos(t *testing.T, s catalog.Store) {
 	}
 	if got, _ := s.Project(ctx, "gemini-lib"); got.ForgeRepo != "" {
 		t.Errorf("a project not on the forge: %q", got.ForgeRepo)
+	}
+}
+
+func testDisplayNames(t *testing.T, s catalog.Store) {
+	now := time.Unix(1_800_000_000, 0)
+	add := func(subject, name string) catalog.User {
+		u, err := s.CreateUserWithIdentity(ctx, catalog.User{DisplayName: name, CreatedAt: now}, catalog.Identity{Provider: "stub", Subject: subject, CreatedAt: now})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	named, a, b := add("n", "Named One"), add("a", ""), add("b", "")
+	if err := s.SetDisplayName(ctx, a.ID, "named ONE"); !errors.Is(err, catalog.ErrNameTaken) {
+		t.Errorf("a name someone has, in another case: %v", err)
+	}
+	if err := s.SetDisplayName(ctx, a.ID, "Fresh"); err != nil {
+		t.Fatal(err)
+	}
+	if u, _ := s.User(ctx, a.ID); u.DisplayName != "Fresh" {
+		t.Errorf("name: %q", u.DisplayName)
+	}
+	if u, _ := s.User(ctx, b.ID); u.DisplayName != "" {
+		t.Errorf("another account was named: %q", u.DisplayName)
+	}
+	if err := s.SetDisplayName(ctx, a.ID, "Again"); !errors.Is(err, catalog.ErrConflict) {
+		t.Errorf("a second name: %v", err)
+	}
+	if err := s.SetDisplayName(ctx, named.ID, "Again"); !errors.Is(err, catalog.ErrConflict) {
+		t.Errorf("renaming a named account: %v", err)
+	}
+	if err := s.SetDisplayName(ctx, 99999, "Nobody"); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("no such account: %v", err)
 	}
 }
 

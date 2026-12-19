@@ -228,6 +228,24 @@ func (s *Store) User(ctx context.Context, id int64) (catalog.User, error) {
 	return s.scanUser(s.db.QueryRowContext(ctx, `SELECT id, display_name, email, created_at, banned, handle FROM users WHERE id = ?`, id))
 }
 
+// Names are not unique in the database, as other providers' names may repeat, so two
+// people choosing the same one in the same instant may both get it.
+func (s *Store) SetDisplayName(ctx context.Context, userID int64, name string) error {
+	err := oneRow(s.db.ExecContext(ctx, `UPDATE users SET display_name = ? WHERE id = ? AND display_name = ''
+		AND NOT EXISTS (SELECT 1 FROM users o WHERE LOWER(o.display_name) = LOWER(?))`, name, userID, name))
+	if !errors.Is(err, catalog.ErrNotFound) {
+		return err
+	}
+	u, err := s.User(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if u.DisplayName != "" {
+		return catalog.ErrConflict
+	}
+	return catalog.ErrNameTaken
+}
+
 func (s *Store) SetHandle(ctx context.Context, userID int64, handle string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE users SET handle = ? WHERE id = ? AND handle = ''`, handle, userID)
 	if s.d.IsUnique(err) {

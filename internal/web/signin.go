@@ -140,7 +140,7 @@ func (s *Server) userFor(r *http.Request, provider string, c auth.Claims) (catal
 	if errors.Is(err, catalog.ErrNotFound) {
 		name := strings.TrimSpace(c.Name)
 		if name == "" || len(name) > 64 {
-			name = provider + " user"
+			name = "" // the account chooses one before it goes on (name.go)
 		}
 		u, err = s.store.CreateUserWithIdentity(ctx, catalog.User{DisplayName: name, Email: c.Email, CreatedAt: s.now()},
 			catalog.Identity{Provider: provider, Subject: c.Subject, Email: c.Email, EmailVerified: c.EmailVerified, CreatedAt: s.now()})

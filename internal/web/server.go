@@ -167,6 +167,8 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(staticFS, "static")
 	mux.Handle("GET /static/", http.StripPrefix("/static/", cacheFor(time.Hour, http.FileServerFS(static))))
+	// Browsers ask for this one by itself.
+	mux.Handle("GET /favicon.ico", cacheFor(24*time.Hour, http.FileServerFS(static)))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok\n")) })
 
 	mux.HandleFunc("GET /{$}", s.home)
@@ -183,6 +185,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /auth/{provider}/callback", s.authCallback)
 	mux.HandleFunc("POST /signout", s.signout)
 	mux.HandleFunc("GET /account", s.account)
+	mux.HandleFunc("GET /account/name", s.namePage)
+	mux.HandleFunc("POST /account/name", s.nameSave)
 	mux.HandleFunc("GET /account/handle", s.handlePage)
 	mux.HandleFunc("POST /account/handle", s.handleSave)
 	if s.idp != nil {
@@ -285,6 +289,9 @@ func (s *Server) withViewer(next http.Handler) http.Handler {
 		if c, err := s.readCookie(r, sessionCookie); err == nil && c.Value != "" {
 			if v := s.loadViewer(r.Context(), auth.HashToken(c.Value)); v != nil {
 				key := viewerKey
+				if nameless(w, r, v) {
+					return
+				}
 				if v.Pending {
 					key = pendingKey
 				}

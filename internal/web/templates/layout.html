@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{if .Title}}{{.Title}} · {{end}}{{.Site}}</title>
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" type="image/png" href="/static/icon-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="stylesheet" href="/static/dred.css">
 </head>
 <body>
@@ -16,7 +19,7 @@
   </form>
   <nav>
     <a href="/projects">Browse</a>
-    {{with .Viewer}}{{if .Publisher}}<a href="/projects/new">New project</a>{{end}}{{if .Staff}}<a href="/staff/queue">Queue</a><a href="/staff/audit">Audit</a>{{end}}<a href="/account">{{.User.DisplayName}}</a>
+    {{with .Viewer}}{{if .Publisher}}<a href="/projects/new">New project</a>{{end}}{{if .Staff}}<a href="/staff/queue">Queue</a><a href="/staff/audit">Audit</a>{{end}}{{with .User.DisplayName}}<a href="/account">{{.}}</a>{{end}}
     {{else}}<a href="/signin">Sign in</a>{{end}}
   </nav>
   <a class="maker" href="https://bezgelor.com">by Bezgelor</a>

@@ -366,7 +366,7 @@ func (s *Server) author(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, err := s.store.User(r.Context(), uid)
-	if v := viewerFrom(r); errors.Is(err, catalog.ErrNotFound) || (err == nil && u.Banned && (v == nil || !v.Admin)) {
+	if v := viewerFrom(r); errors.Is(err, catalog.ErrNotFound) || (err == nil && u.DisplayName == "") || (err == nil && u.Banned && (v == nil || !v.Admin)) {
 		s.notFound(w, r)
 		return
 	}
@@ -397,7 +397,9 @@ func (s *Server) auditLog(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if u, err := s.store.User(r.Context(), e.ActorID); err == nil {
-			actors[e.ActorID] = u.DisplayName
+			if actors[e.ActorID] = u.DisplayName; u.DisplayName == "" {
+				actors[e.ActorID] = "no name yet"
+			}
 		} else {
 			actors[e.ActorID] = ""
 		}
