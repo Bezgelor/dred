@@ -53,7 +53,10 @@ func (s *Server) appDownloads() (string, []appDownload) {
 func (s *Server) getApp(w http.ResponseWriter, r *http.Request) {
 	version, files := s.appDownloads()
 	if len(files) == 0 {
-		s.notFound(w, r)
+		s.render(w, r, http.StatusOK, "get_app", "Get the app", struct {
+			Version string
+			Files   []appDownload
+		}{})
 		return
 	}
 	// The visitor's own system first.

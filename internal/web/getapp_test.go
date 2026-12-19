@@ -10,16 +10,16 @@ import (
 	"dred/internal/config"
 )
 
-// "Get the app" is offered once there is an installer, and leads to it.
+// "Get the app" is always in the header; its page lists the installers once there are any.
 func TestGetApp(t *testing.T) {
 	data := t.TempDir()
 	a := newApp(t, func(c *config.Config) { c.DataDir = data })
 	b := a.browser()
 	const link = `href="/get"`
-	if _, body := b.get("/"); strings.Contains(body, link) {
-		t.Error("the app is offered before there is one")
+	if _, body := b.get("/"); !strings.Contains(body, link) {
+		t.Error("the header does not name the app before there is one")
 	}
-	if resp, _ := b.get("/get"); resp.StatusCode != http.StatusNotFound {
+	if resp, body := b.get("/get"); resp.StatusCode != http.StatusOK || !strings.Contains(body, "Not ready yet") || strings.Contains(body, "Download</a>") {
 		t.Errorf("/get with no app: %d", resp.StatusCode)
 	}
 	if err := os.MkdirAll(filepath.Join(data, "app"), 0o750); err != nil {
@@ -33,8 +33,8 @@ func TestGetApp(t *testing.T) {
 	}
 	for _, bad := range []string{`not json`, `{}`, `{"version":"1.0.0","platforms":{"linux-x86_64":{"url":"https://elsewhere.example/x.AppImage"}}}`} {
 		feed(bad)
-		if _, body := b.get("/"); strings.Contains(body, link) {
-			t.Errorf("the app is offered with the feed %s", bad)
+		if _, body := b.get("/get"); strings.Contains(body, "Download</a>") {
+			t.Errorf("a download is offered with the feed %s", bad)
 		}
 	}
 	feed(`{"version":"1.2.0","platforms":{"linux-x86_64":{"url":"https://dred.example/app/DRED_1.2.0_amd64.AppImage"},"windows-x86_64":{"url":"https://dred.example/app/DRED_1.2.0_x64-setup.exe"}}}`)
