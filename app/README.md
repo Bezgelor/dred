@@ -21,6 +21,15 @@ cargo test -p dred-core     # the core's tests; needs no GUI libraries
 cargo build --release --features custom-protocol -p dred-app
 ```
 
+Installers for Linux, after `npm install`:
+
+```sh
+npm run tauri build -- --bundles deb         # no downloads beyond the crates
+npm run tauri build -- --bundles appimage    # also fetches AppRun, linuxdeploy and the AppImage runtime
+```
+
+The app can only update itself on Linux when it runs from the AppImage.
+
 The app trusts only the release keys built into it (`core/src/record.rs`). A debug build also takes one key from
 `DRED_APP_DEV_KEY` (`key_id:base64`, as `GET /api/v1/key` shows it), for working against a local DRED.
 
@@ -30,5 +39,5 @@ not look for updates. A debug build takes a key and a feed from `DRED_APP_DEV_UP
 
 ## Not yet in it
 
-Native mods (with the player's consent screen), installers and their signatures, the launcher and client set-up of
-spec 6.4, and code signing.
+Native mods (with the player's consent screen), installers for Windows and macOS, signed installers, the launcher and
+client set-up of spec 6.4, and code signing.
