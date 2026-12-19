@@ -184,8 +184,15 @@ type nativeForm struct {
 	Recipe      string
 	ClientBuild string
 	Files       string
+	Mirror      string // the source repository to mirror, for a project not yet on the forge
 	Error       string
 	Saved       bool
+	// Shown, not posted: where the source is, and a mirror's webhook (mirror.go).
+	OnForge  bool
+	Mirrored string
+	Hook     *catalog.ProjectHook
+	HookURL  string
+	Hosts    []string
 }
 
 // builtNative reports whether p is a native mod DRED builds (not a discovery listing).
@@ -194,17 +201,28 @@ func builtNative(p catalog.Project) bool {
 }
 
 func (s *Server) loadNativeForm(ctx context.Context, p catalog.Project) *nativeForm {
-	if !builtNative(p) {
+	if p.Kind != catalog.KindNative || s.forge == nil {
 		return nil
 	}
-	nb, err := s.store.NativeBuild(ctx, p.ID)
-	if err != nil {
-		if !errors.Is(err, catalog.ErrNotFound) {
-			s.log.Error("native build settings", "project", p.ID, "err", err)
-		}
-		return &nativeForm{Recipe: nativeRecipes[0].Name, ClientBuild: "16042"}
+	f := &nativeForm{Recipe: nativeRecipes[0].Name, ClientBuild: "16042"}
+	if nb, err := s.store.NativeBuild(ctx, p.ID); err == nil {
+		f = &nativeForm{Recipe: nb.Recipe, ClientBuild: strconv.Itoa(nb.ClientBuild), Files: nativeFilesText(nb.Files), Saved: true}
+	} else if !errors.Is(err, catalog.ErrNotFound) {
+		s.log.Error("native build settings", "project", p.ID, "err", err)
 	}
-	return &nativeForm{Recipe: nb.Recipe, ClientBuild: strconv.Itoa(nb.ClientBuild), Files: nativeFilesText(nb.Files), Saved: true}
+	s.fillNativeForm(ctx, p, f)
+	return f
+}
+
+// fillNativeForm adds what the form shows but does not post.
+func (s *Server) fillNativeForm(ctx context.Context, p catalog.Project, f *nativeForm) {
+	f.OnForge, f.Hosts = p.ForgeRepo != "", s.cfg.Forge.MirrorHosts
+	if p.ForgeRepo != "" && p.Repo != "" {
+		f.Mirrored, f.HookURL = p.Repo, s.hookURL(p.ID)
+		if h, err := s.store.ProjectHook(ctx, p.ID); err == nil {
+			f.Hook = &h
+		}
+	}
 }
 
 // saveNative sets a native project's build, for moderators.
@@ -218,20 +236,29 @@ func (s *Server) saveNative(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !builtNative(p) {
-		s.errorPage(w, r, http.StatusConflict, "Not a built native mod", "Build settings belong to a native client mod kept on DRED's forge.")
+	if p.Kind != catalog.KindNative || s.forge == nil {
+		s.errorPage(w, r, http.StatusConflict, "Not a native mod", "Build settings belong to a native client mod, and DRED builds only with its forge.")
 		return
 	}
 	g := r.PostFormValue
-	f := nativeForm{Recipe: g("recipe"), ClientBuild: strings.TrimSpace(g("client_build")), Files: g("files")}
+	f := nativeForm{Recipe: g("recipe"), ClientBuild: strings.TrimSpace(g("client_build")), Files: g("files"), Mirror: strings.TrimSpace(g("mirror"))}
+	s.fillNativeForm(r.Context(), p, &f)
+	var mirror string
 	nb := catalog.NativeBuild{ProjectID: p.ID, Recipe: f.Recipe, UpdatedBy: viewerFrom(r).User.ID, UpdatedAt: s.now()}
 	var err error
 	if _, known := recipeNamed(f.Recipe); !known {
 		err = errors.New("Recipe: choose one of DRED's.")
 	} else if nb.ClientBuild, err = strconv.Atoi(f.ClientBuild); err != nil || nb.ClientBuild < 1 || nb.ClientBuild > 1_000_000 {
 		err = errors.New("Client build: the build number the mod targets, such as 16042.")
-	} else {
-		nb.Files, err = parseNativeFiles(f.Files)
+	} else if nb.Files, err = parseNativeFiles(f.Files); err == nil && p.ForgeRepo == "" {
+		mirror, err = mirrorURL(f.Mirror, s.cfg.Forge.MirrorHosts)
+	}
+	if err == nil && p.ForgeRepo == "" {
+		// A discovery listing becomes a project DRED builds: its source is
+		// mirrored onto the forge, and it keeps its id (spec 1.4.1).
+		if err = s.mirrorProject(r.Context(), &p, mirror); err == nil {
+			s.audit(r, nb.UpdatedBy, "project.mirror", "project:"+p.ID, mirror+" mirrored as "+p.ForgeRepo)
+		}
 	}
 	if err == nil {
 		err = s.store.SetNativeBuild(r.Context(), nb)
@@ -419,7 +446,11 @@ func (s *Server) reviewOf(ctx context.Context, p catalog.Project, rel catalog.Re
 		best, rv.Since = ov, o.Tag
 	}
 	if rv.Since != "" {
-		rv.Compare = s.cfg.Forge.URL + "/" + p.ForgeRepo + "/compare/" + rv.Since + "..." + b.Tag
+		base := s.cfg.Forge.URL + "/" + p.ForgeRepo
+		if p.Repo != "" {
+			base = p.Repo // a mirror's diff on its source host: the forge shows no compare for mirrors
+		}
+		rv.Compare = base + "/compare/" + rv.Since + "..." + b.Tag
 	}
 	return rv
 }

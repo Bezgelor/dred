@@ -195,9 +195,15 @@ timestamps, and records each file's name, SHA-256 and size with the release (API
 release is held for a person; the review queue links the forge's diff from the last published release's tag, or the
 whole source for a first release, and lists the files with their hashes.
 
-**Built (2026-12-18)** for native projects kept on the forge, with the scan queue applying as for uploads. Still to
-come: mirrors, so a native mod kept on GitHub is built the same way (section 7.1); moving a discovery listing onto a
-build in place; and the app's install, consent and uninstall (phase 2a).
+**Built (2026-12-18)** for native projects kept on the forge, with the scan queue applying as for uploads, and for
+mirrors (7.1): on a discovery listing's build settings a moderator gives its source repository (public, on a host in
+`forge.mirror_hosts`, by default github.com and codeberg.org), and DRED makes a read-only pull mirror on the forge;
+the listing stops being a discovery listing and keeps its id. A mirror's tag is built when a release is published
+on the source repository (a webhook set up from the same page) or when a moderator presses "Build tag": DRED syncs
+the mirror, waits for the tag, checks it is on the default branch and starts the native workflow as the person who
+set up the webhook or pressed the button. A mirror's tags are not held to the signed-tag rule, which the forge can
+only check for keys on its own accounts; the moderator's link and the review of every release stand in for it.
+Still to come: the app's install, consent and uninstall (phase 2a).
 
 ---
 

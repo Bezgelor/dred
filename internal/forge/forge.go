@@ -128,6 +128,26 @@ func (c *Client) CreateRepo(ctx context.Context, name, description, license stri
 	return r, err
 }
 
+// CreateMirror makes a read-only pull mirror of an outside repository
+// (cloneURL, public) in the organisation, private until its project is public.
+// Forgejo also syncs it on its own every mirrorInterval.
+func (c *Client) CreateMirror(ctx context.Context, name, cloneURL, description string, private bool) (Repo, error) {
+	var r Repo
+	err := c.do(ctx, http.MethodPost, "/repos/migrate", map[string]any{
+		"clone_addr": cloneURL, "repo_name": name, "repo_owner": c.Org, "service": "git", "mirror": true,
+		"mirror_interval": mirrorInterval, "private": private, "description": description,
+	}, &r)
+	return r, err
+}
+
+const mirrorInterval = "8h0m0s"
+
+// SyncMirror asks the forge to pull a mirror now; the pull itself runs after
+// the call returns.
+func (c *Client) SyncMirror(ctx context.Context, name string) error {
+	return c.do(ctx, http.MethodPost, "/repos/"+url.PathEscape(c.Org)+"/"+url.PathEscape(name)+"/mirror-sync", nil, nil)
+}
+
 // SetPrivate shows or hides a repository: private while its project is not public.
 func (c *Client) SetPrivate(ctx context.Context, name string, private bool) error {
 	return c.do(ctx, http.MethodPatch, "/repos/"+url.PathEscape(c.Org)+"/"+url.PathEscape(name), map[string]any{"private": private}, nil)
@@ -339,6 +359,31 @@ func (c *Client) OnBranch(ctx context.Context, repo, branch, commit string) (boo
 	}
 	err := c.do(ctx, http.MethodGet, "/repos/"+url.PathEscape(c.Org)+"/"+url.PathEscape(repo)+"/compare/"+url.PathEscape(branch)+"..."+url.PathEscape(commit), nil, &cmp)
 	return err == nil && cmp.TotalCommits == 0, err
+}
+
+// InHistory reports whether commit is among the newest max commits of
+// branch. It is for mirrors, whose compare API is closed (a mirror has no pull
+// requests, which Forgejo's compare needs).
+func (c *Client) InHistory(ctx context.Context, repo, branch, commit string, max int) (bool, error) {
+	for page, seen := 1, 0; seen < max; page++ {
+		var cs []struct {
+			SHA string `json:"sha"`
+		}
+		q := url.Values{"sha": {branch}, "limit": {"50"}, "page": {strconv.Itoa(page)}, "stat": {"false"}, "verification": {"false"}, "files": {"false"}}
+		if err := c.do(ctx, http.MethodGet, "/repos/"+url.PathEscape(c.Org)+"/"+url.PathEscape(repo)+"/commits?"+q.Encode(), nil, &cs); err != nil {
+			return false, err
+		}
+		for _, x := range cs {
+			if x.SHA == commit {
+				return true, nil
+			}
+		}
+		if len(cs) == 0 {
+			return false, nil
+		}
+		seen += len(cs)
+	}
+	return false, nil
 }
 
 // Archive streams the .tar.gz of a commit of a project's repository. The caller closes it.

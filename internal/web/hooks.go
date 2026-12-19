@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -30,8 +31,13 @@ func (s *Server) hookURL(projectID string) string {
 
 // hookSetup creates, replaces or removes a project's webhook (staff).
 func (s *Server) hookSetup(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.importProject(w, r)
-	if !ok {
+	back := "/import#webhook"
+	var p catalog.Project
+	var ok bool
+	if q, _, err := s.visibleProject(r, r.PathValue("id")); err == nil && mirrored(q) && viewerFrom(r).Staff {
+		// A mirrored native mod's hook starts builds; its settings are for moderators.
+		p, ok, back = q, true, "/edit#native"
+	} else if p, ok = s.importProject(w, r); !ok {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
@@ -62,11 +68,12 @@ func (s *Server) hookSetup(w http.ResponseWriter, r *http.Request) {
 		s.errorPage(w, r, http.StatusBadRequest, "Unknown action", "Reload the page and try again.")
 		return
 	}
-	http.Redirect(w, r, "/p/"+p.ID+"/import#webhook", http.StatusSeeOther)
+	http.Redirect(w, r, "/p/"+p.ID+back, http.StatusSeeOther)
 }
 
 type hookReply struct {
 	Imported string `json:"imported,omitempty"`
+	Building string `json:"building,omitempty"` // a mirrored native mod's tag, built on the forge
 	Skipped  string `json:"skipped,omitempty"`
 	Error    string `json:"error,omitempty"`
 }
@@ -128,6 +135,20 @@ func (s *Server) githubHook(w http.ResponseWriter, r *http.Request) {
 	p, err := s.store.Project(ctx, id)
 	if err != nil {
 		writeHookReply(w, http.StatusNotFound, hookReply{Error: "no such project"})
+		return
+	}
+	if mirrored(p) {
+		if _, path, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(p.Repo, "https://"), "http://"), "/"); !strings.EqualFold(path, ev.Repository.FullName) {
+			writeHookReply(w, http.StatusConflict, hookReply{Error: "this project mirrors " + p.Repo + ", not " + ev.Repository.FullName})
+			return
+		}
+		// A native mod is built from its tag on the forge's mirror, never imported (spec 1.4).
+		if !s.canPublishAs(r, s.loadActor(r, h.CreatedBy), p) {
+			writeHookReply(w, http.StatusForbidden, hookReply{Error: "the account that set up this webhook can no longer publish; set it up again"})
+			return
+		}
+		s.buildMirroredLater(p, ev.Release.Tag, h.CreatedBy, "github-webhook "+s.clientAddr(r))
+		writeHookReply(w, http.StatusAccepted, hookReply{Building: ev.Release.Tag})
 		return
 	}
 	repo, err := github.ParseRepo(p.Repo)
@@ -194,11 +215,15 @@ func validSignature(secret, header string, body []byte) bool {
 
 // loadActor is an account and its roles, without a session; nil if it is gone or banned.
 func (s *Server) loadActor(r *http.Request, userID int64) *viewer {
-	u, err := s.store.User(r.Context(), userID)
+	return s.actorFor(r.Context(), userID)
+}
+
+func (s *Server) actorFor(ctx context.Context, userID int64) *viewer {
+	u, err := s.store.User(ctx, userID)
 	if err != nil || u.Banned {
 		return nil
 	}
-	roles, err := s.store.Roles(r.Context(), u.ID)
+	roles, err := s.store.Roles(ctx, u.ID)
 	if err != nil {
 		return nil
 	}

@@ -198,6 +198,10 @@ func (s *Server) startBuild(r *http.Request, fullName, repo, branch, tag, pusher
 	if p.Kind != catalog.KindAddon && !builtNative(p) {
 		return catalog.Build{}, http.StatusAccepted, "builds of " + string(p.Kind) + " projects are not ready yet"
 	}
+	if p.Repo != "" {
+		// A mirror: its tags arrive by sync, not by an author's push (mirror.go).
+		return catalog.Build{}, http.StatusAccepted, "a mirror of " + p.Repo + "; its tags are built when DRED syncs it"
+	}
 	v, err := catalog.ParseVersion(strings.TrimPrefix(tag, "v"))
 	if err != nil {
 		return catalog.Build{}, http.StatusAccepted, "tag " + tag + " is not a version (v1.2.3), so nothing is built"
@@ -231,6 +235,13 @@ func (s *Server) startBuild(r *http.Request, fullName, repo, branch, tag, pusher
 	} else if !on {
 		return catalog.Build{}, http.StatusUnprocessableEntity, "tag " + tag + " is not on " + branch + "; releases are built from the default branch"
 	}
+	return s.queueBuild(ctx, p, tag, t.CommitSHA, v, actor.User.ID, s.clientAddr(r))
+}
+
+// queueBuild records a build of a checked tag and starts the class's
+// workflow on the forge.
+func (s *Server) queueBuild(ctx context.Context, p catalog.Project, tag, commit string, v catalog.Version, actorID int64, addr string) (catalog.Build, int, string) {
+	_, repo, _ := strings.Cut(p.ForgeRepo, "/")
 	workflow, inputs := forge.BuildWorkflow, map[string]string{}
 	if p.Kind == catalog.KindNative {
 		var status int
@@ -239,7 +250,7 @@ func (s *Server) startBuild(r *http.Request, fullName, repo, branch, tag, pusher
 			return catalog.Build{}, status, msg
 		}
 	} else {
-		toc, err := s.forge.File(ctx, repo, "toc.xml", t.CommitSHA)
+		toc, err := s.forge.File(ctx, repo, "toc.xml", commit)
 		if errors.Is(err, forge.ErrNotFound) {
 			return catalog.Build{}, http.StatusUnprocessableEntity, "no toc.xml at the top of the repository at " + tag
 		} else if err != nil {
@@ -253,7 +264,7 @@ func (s *Server) startBuild(r *http.Request, fullName, repo, branch, tag, pusher
 		inputs["folder"] = folder
 	}
 	raw := auth.RandomToken(32)
-	b, err := s.store.CreateBuild(ctx, catalog.Build{ProjectID: p.ID, Tag: tag, CommitSHA: t.CommitSHA, Version: v.String(), ActorID: actor.User.ID,
+	b, err := s.store.CreateBuild(ctx, catalog.Build{ProjectID: p.ID, Tag: tag, CommitSHA: commit, Version: v.String(), ActorID: actorID,
 		State: catalog.BuildQueued, CreatedAt: s.now()}, auth.HashToken(raw))
 	if errors.Is(err, catalog.ErrConflict) {
 		return catalog.Build{}, http.StatusOK, "tag " + tag + " has been built already; a release is never replaced, so raise the version"
@@ -273,8 +284,8 @@ func (s *Server) startBuild(r *http.Request, fullName, repo, branch, tag, pusher
 	if err := s.store.UpdateBuild(ctx, b); err != nil {
 		s.log.Error("build", "build", b.ID, "err", err)
 	}
-	s.store.Audit(ctx, catalog.AuditEntry{At: s.now(), ActorID: actor.User.ID, Action: "build.start",
-		Target: "project:" + p.ID + "@" + v.String(), Detail: fmt.Sprintf("tag %s commit %s, forge run %d", tag, t.CommitSHA, run), Addr: s.clientAddr(r)})
+	s.store.Audit(ctx, catalog.AuditEntry{At: s.now(), ActorID: actorID, Action: "build.start",
+		Target: "project:" + p.ID + "@" + v.String(), Detail: fmt.Sprintf("tag %s commit %s, forge run %d", tag, commit, run), Addr: addr})
 	return b, http.StatusCreated, ""
 }
 

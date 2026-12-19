@@ -557,6 +557,10 @@ type Store interface {
 	UpdateProject(ctx context.Context, p Project) error
 	// SetProjectRepo links a project to a repository ("" unlinks). ErrNotFound: no such project.
 	SetProjectRepo(ctx context.Context, id, repo string) error
+	// MirrorProject records a project's mirror on the forge (forgeRepo) of its
+	// source repository (repo): a discovery listing becomes a project DRED
+	// builds, keeping its id (spec 1.4.1). ErrNotFound: no such project.
+	MirrorProject(ctx context.Context, id, repo, forgeRepo string) error
 	// SetProjectHook creates or replaces a project's webhook.
 	SetProjectHook(ctx context.Context, h ProjectHook) error
 	// ProjectHook returns ErrNotFound when the project has none.

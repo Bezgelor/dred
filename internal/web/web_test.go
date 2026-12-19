@@ -2941,6 +2941,10 @@ type buildForge struct {
 	signer    string // the verified key's account address
 	onMain    bool
 	inputs    []map[string]string
+	// Mirrors: what was asked to be mirrored, syncs, and tags not (yet) there.
+	migrated []map[string]any
+	syncs    int
+	missing  map[string]bool
 }
 
 func (f *buildForge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -2990,11 +2994,29 @@ func (f *buildForge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		json.NewDecoder(r.Body).Decode(&raw)
 		f.hookURL = raw["config"].(map[string]any)["url"].(string)
 		reply(http.StatusCreated, `{}`)
+	case path == "/repos/migrate":
+		json.NewDecoder(r.Body).Decode(&raw)
+		f.migrated = append(f.migrated, raw)
+		f.private[raw["repo_name"].(string)] = raw["private"] == true
+		reply(http.StatusCreated, fmt.Sprintf(`{"full_name":"projects/%s","default_branch":"main"}`, raw["repo_name"]))
+	case sub == "mirror-sync":
+		f.syncs++
+		reply(http.StatusOK, `{}`)
+	case repo != "" && sub == "" && r.Method == "GET":
+		reply(http.StatusOK, `{"full_name":"projects/`+repo+`","default_branch":"main"}`)
+	case strings.HasPrefix(sub, "tags/") && f.missing[strings.TrimPrefix(sub, "tags/")]:
+		reply(http.StatusNotFound, `{}`)
 	case strings.HasPrefix(sub, "tags/"):
 		tag := strings.TrimPrefix(sub, "tags/")
 		reply(http.StatusOK, `{"name":"`+tag+`","id":"tagobj-`+tag+`","commit":{"sha":"commit-`+tag+`"}}`)
 	case strings.HasPrefix(sub, "git/tags/"):
 		reply(http.StatusOK, fmt.Sprintf(`{"verification":{"verified":%v,"reason":"gpg.error.not_signed_commit","signer":{"email":%q}}}`, f.signed, f.signer))
+	case sub == "commits":
+		page := []string{}
+		if f.onMain && r.URL.Query().Get("page") == "1" {
+			page = append(page, `{"sha":"commit-`+r.URL.Query().Get("sha")+`"}`, `{"sha":"commit-v1.0.0"}`, `{"sha":"commit-v1.1.0"}`)
+		}
+		reply(http.StatusOK, "["+strings.Join(page, ",")+"]")
 	case strings.HasPrefix(sub, "compare/"):
 		n := 1
 		if f.onMain {
@@ -3640,5 +3662,137 @@ func TestNativeBuilds(t *testing.T) {
 	// Never uploaded by hand.
 	if resp, _ := player.get("/p/shades/upload"); resp.StatusCode != http.StatusConflict {
 		t.Errorf("upload page of a native mod: %d", resp.StatusCode)
+	}
+}
+
+// --- Mirrors of outside repositories (spec 7.1) -----------------------------------
+
+func TestMirrors(t *testing.T) {
+	ctx := context.Background()
+	ff := &buildForge{fakeForge: &fakeForge{private: map[string]bool{}}, onMain: true, missing: map[string]bool{}}
+	fs := httptest.NewServer(ff)
+	defer fs.Close()
+	secret := strings.Repeat("m", 40)
+	a := newApp(t, func(c *config.Config) {
+		c.Forge = config.Forge{URL: fs.URL, Token: "forge-admin", Org: "projects", HookSecret: secret, BuildOrg: "dred-ci", BuildLabel: "dred-build",
+			NativeLabel: "dred-native", MirrorHosts: []string{"github.com"}}
+	})
+	defer func(d time.Duration) { mirrorWait = d }(mirrorWait)
+	mirrorWait = 50 * time.Millisecond
+	staff, anon := a.browser(), a.browser()
+	staff.signInStaff()
+	if resp, body := staff.post("/projects", url.Values{"id": {"shadows"}, "name": {"Shadows"}, "kind": {"native"}, "license": {"MIT"}, "state": {"listed"},
+		"external_url": {"https://example.org/shadows"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("create the listing: %d %s", resp.StatusCode, body)
+	}
+	if _, body := staff.get("/p/shadows/edit"); !strings.Contains(body, `id="mirror"`) || !strings.Contains(body, "This is a discovery listing") {
+		t.Errorf("the listing's edit page does not offer the mirror")
+	}
+	settings := func(mirror string) url.Values {
+		return url.Values{"recipe": {"meson-mingw64"}, "client_build": {"16042"}, "files": {"build/version.dll -> version.dll"}, "mirror": {mirror}}
+	}
+	for _, bad := range []string{"", "https://example.org/a/b", "https://github.com/only-owner", "ftp://github.com/a/b", "https://user@github.com/a/b"} {
+		if resp, _ := staff.post("/p/shadows/native", settings(bad)); resp.StatusCode != http.StatusUnprocessableEntity {
+			t.Errorf("mirror %q: %d", bad, resp.StatusCode)
+		}
+	}
+	if resp, body := staff.post("/p/shadows/native", settings("https://github.com/Maker/shadows.git")); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("mirror and save: %d %s", resp.StatusCode, body)
+	}
+	p, _ := a.store.Project(ctx, "shadows")
+	if p.Discovery || p.Repo != "https://github.com/Maker/shadows" || p.ForgeRepo != "projects/shadows" {
+		t.Fatalf("the listing after mirroring: %+v", p)
+	}
+	ff.mu.Lock()
+	m := ff.migrated[0]
+	ff.mu.Unlock()
+	if m["clone_addr"] != "https://github.com/Maker/shadows.git" || m["mirror"] != true || m["service"] != "git" || m["repo_owner"] != "projects" || m["private"] != false {
+		t.Errorf("migrate: %v", m)
+	}
+	if _, body := staff.get("/p/shadows/edit"); !strings.Contains(body, `id="build-tag"`) || strings.Contains(body, `id="mirror"`) || !strings.Contains(body, "A mirror of") {
+		t.Errorf("the mirrored project's edit page: no build form")
+	}
+
+	inputs := func() []map[string]string {
+		ff.mu.Lock()
+		defer ff.mu.Unlock()
+		return append([]map[string]string(nil), ff.inputs...)
+	}
+	if resp, _ := staff.post("/p/shadows/native/build", url.Values{"tag": {"latest"}}); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("a tag that is not a version: %d", resp.StatusCode)
+	}
+	if resp, _ := staff.post("/p/shadows/native/build", url.Values{"tag": {"v1.0.0"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("build tag: %d", resp.StatusCode)
+	}
+	a.srvr.Wait()
+	in := inputs()
+	if len(in) != 1 || in[0]["(workflow)"] != "native-meson-mingw64.yml" || in[0]["version"] != "1.0.0" || ff.syncs != 1 {
+		t.Fatalf("the mirror build: %v, %d syncs", in, ff.syncs)
+	}
+	if b, _ := a.store.Builds(ctx, "shadows", 5); len(b) != 1 || b[0].Tag != "v1.0.0" || b[0].CommitSHA != "commit-v1.0.0" {
+		t.Errorf("builds: %+v", b)
+	}
+	// A tag the mirror does not have, after syncing: refused, and the audit log says why.
+	ff.mu.Lock()
+	ff.missing["v2.0.0"] = true
+	ff.mu.Unlock()
+	staff.post("/p/shadows/native/build", url.Values{"tag": {"v2.0.0"}})
+	a.srvr.Wait()
+	if _, body := staff.get("/staff/audit"); !strings.Contains(body, "tag v2.0.0 is not in https://github.com/Maker/shadows") {
+		t.Errorf("the missing tag is not in the audit log")
+	}
+	// Off the default branch: refused.
+	ff.mu.Lock()
+	ff.onMain = false
+	ff.mu.Unlock()
+	staff.post("/p/shadows/native/build", url.Values{"tag": {"v1.2.0"}})
+	a.srvr.Wait()
+	ff.mu.Lock()
+	ff.onMain = true
+	ff.mu.Unlock()
+	if len(inputs()) != 1 {
+		t.Errorf("a tag off the default branch was built")
+	}
+
+	// The forge's own push hook for a mirror starts nothing: DRED builds mirrors when it syncs them.
+	body, _ := json.Marshal(map[string]any{"ref": "refs/tags/v1.3.0", "after": "0123abcd", "pusher": map[string]any{"login": "x"},
+		"repository": map[string]any{"full_name": "projects/shadows", "name": "shadows", "default_branch": "main"}})
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write(body)
+	req, _ := http.NewRequest(http.MethodPost, a.srv.URL+"/hooks/forge", bytes.NewReader(body))
+	req.Header.Set("X-Forgejo-Event", "push")
+	req.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+	if resp, out := anon.do(req); resp.StatusCode != http.StatusAccepted || !strings.Contains(out, "a mirror of") {
+		t.Errorf("forge push for a mirror: %d %s", resp.StatusCode, out)
+	}
+
+	// A release webhook from the source repository builds its tag.
+	if resp, _ := staff.post("/p/shadows/hook", url.Values{"action": {"create"}}); resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/p/shadows/edit#native" {
+		t.Fatalf("hook setup: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	h, err := a.store.ProjectHook(ctx, "shadows")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gh := func(full, tag string) (int, string) {
+		body, _ := json.Marshal(map[string]any{"action": "published", "release": map[string]any{"tag_name": tag, "html_url": "https://github.com/" + full + "/releases/" + tag},
+			"repository": map[string]any{"full_name": full}})
+		mac := hmac.New(sha256.New, []byte(h.Secret))
+		mac.Write(body)
+		req, _ := http.NewRequest(http.MethodPost, a.srv.URL+"/hooks/github/shadows", bytes.NewReader(body))
+		req.Header.Set("X-GitHub-Event", "release")
+		req.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+		resp, out := anon.do(req)
+		return resp.StatusCode, out
+	}
+	if code, out := gh("someone/else", "v1.1.0"); code != http.StatusConflict {
+		t.Errorf("a release from another repository: %d %s", code, out)
+	}
+	if code, out := gh("maker/shadows", "v1.1.0"); code != http.StatusAccepted || !strings.Contains(out, `"building":"v1.1.0"`) {
+		t.Fatalf("release webhook: %d %s", code, out)
+	}
+	a.srvr.Wait()
+	if in := inputs(); len(in) != 2 || in[1]["version"] != "1.1.0" {
+		t.Errorf("the webhook's build: %v", in)
 	}
 }

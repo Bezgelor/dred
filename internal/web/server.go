@@ -71,7 +71,7 @@ type Server struct {
 	forge      *forge.Client  // DRED's own Forgejo (spec 7); nil when none is configured
 	idp        *idProvider    // DRED as the forge's OpenID provider; nil without forge sign-in
 	hookClient *http.Client   // release announcements
-	bg         sync.WaitGroup // announcements in flight
+	bg         sync.WaitGroup // announcements, mail and mirror builds in flight
 }
 
 // Wait waits for background work (release announcements) to finish.
@@ -204,6 +204,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /p/{id}/edit", s.publisher(s.editSave))
 	mux.HandleFunc("POST /p/{id}/screenshots", s.publisher(s.addScreenshot))
 	mux.HandleFunc("POST /p/{id}/native", s.staff(s.saveNative))
+	mux.HandleFunc("POST /p/{id}/native/build", s.staff(s.buildTag))
 	mux.HandleFunc("POST /p/{id}/screenshots/{sid}/delete", s.publisher(s.deleteScreenshot))
 	mux.HandleFunc("GET /p/{id}/s/{name}", s.screenshot)
 	mux.HandleFunc("GET /p/{id}/upload", s.publisher(s.uploadForm))

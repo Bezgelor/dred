@@ -1017,6 +1017,15 @@ func testScanQueue(t *testing.T, s catalog.Store) {
 
 func testNativeBuilds(t *testing.T, s catalog.Store) {
 	owner := seedCatalogue(t, s)
+	if err := s.MirrorProject(ctx, "nobody", "https://github.com/a/b", "projects/nobody"); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("mirror of a missing project: %v", err)
+	}
+	if err := s.MirrorProject(ctx, "gemini-lib", "https://github.com/a/gemini", "projects/gemini-lib"); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s.Project(ctx, "gemini-lib"); p.Repo != "https://github.com/a/gemini" || p.ForgeRepo != "projects/gemini-lib" || p.Discovery {
+		t.Errorf("mirrored project: %+v", p)
+	}
 	if _, err := s.NativeBuild(ctx, "gemini-lib"); !errors.Is(err, catalog.ErrNotFound) {
 		t.Fatalf("no settings yet: %v", err)
 	}

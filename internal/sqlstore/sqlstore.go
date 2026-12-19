@@ -644,6 +644,11 @@ func (s *Store) SetProjectRepo(ctx context.Context, id, repo string) error {
 	return oneRow(res, err)
 }
 
+func (s *Store) MirrorProject(ctx context.Context, id, repo, forgeRepo string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE projects SET repo = ?, forge_repo = ?, discovery = 0 WHERE id = ?`, repo, forgeRepo, id)
+	return oneRow(res, err)
+}
+
 func (s *Store) SetProjectHook(ctx context.Context, h catalog.ProjectHook) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO project_hooks (project_id, secret, created_by, created_at) VALUES (?, ?, ?, ?)
 		ON CONFLICT (project_id) DO UPDATE SET secret = excluded.secret, created_by = excluded.created_by, created_at = excluded.created_at`,

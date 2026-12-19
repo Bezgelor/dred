@@ -53,6 +53,8 @@ ACCOUNT_LINKING = disabled
 ALLOWED_HOST_LIST = loopback
 [actions]
 ENABLED = true
+[migrations]
+ALLOW_LOCALNETWORKS = true
 [openid]
 ENABLE_OPENID_SIGNIN = false
 ENABLE_OPENID_SIGNUP = false
@@ -78,7 +80,7 @@ cat > "$WORK/dred.json" <<EOF
 {"listen": "127.0.0.1:18080", "base_url": "$DRED", "data_dir": "$WORK/data", "local_passwords": true,
  "admins": ["stub:1001"], "bezgelor": {"enabled": true}, "signer_socket": "$WORK/signer.sock",
  "forge": {"url": "$FORGE", "token": "$FORGE_TOKEN", "client_secret": "$FORGE_SECRET", "source_id": $FORGE_SOURCE,
-   "hook_secret": "$FORGE_HOOK_SECRET"},
+   "hook_secret": "$FORGE_HOOK_SECRET", "mirror_hosts": ["localhost:13000"]},
  "providers": [{"name": "stub", "label": "Bezgelor", "type": "oidc", "issuer": "$STUB", "client_id": "dred", "client_secret": "dev-secret"}]}
 EOF
 
@@ -289,6 +291,32 @@ assert r["state"] == "published" and r["client_build"] == 16042 and r.get("signe
 assert [f["name"] for f in r["files"]] == ["version.dll"] and r["files"][0]["sha256"] == sys.argv[1], r["files"]' "$DLLSUM" || fail "the native release in the API: $NREL"
 ok "forge: the native build became release 1.0.0 of e2e-native, held, approved by a person, signed, its files listed"
 
+# A discovery listing whose source lives elsewhere is mirrored onto the forge
+# (here the source is e2e-native's public repository) and built from a tag.
+[ "$(code -X POST "$DRED/projects" --data-urlencode "csrf=$CSRF" -d id=e2e-mirror -d name="E2E Mirror" -d kind=native -d license=MIT \
+	-d state=listed --data-urlencode "external_url=https://example.org/e2e-mirror")" = 303 ] || fail "create a discovery listing"
+[ "$(code -X POST "$DRED/p/e2e-mirror/native" --data-urlencode "csrf=$CSRF" -d recipe=meson-mingw64 -d client_build=16042 \
+	--data-urlencode "files=build/version.dll -> version.dll" --data-urlencode "mirror=$FORGE/projects/e2e-native")" = 303 ] || fail "mirror the listing: $(tail -3 "$WORK/dred.log")"
+api /repos/projects/e2e-mirror | python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["mirror"], r' || fail "the forge has no mirror of the listing's source"
+c "$DRED/api/v1/projects/e2e-mirror" | grep -q '"discovery"' && fail "the mirrored listing is still a discovery listing"
+ok "forge: discovery listing e2e-mirror is now a mirror of its source on the forge, keeping its id"
+[ "$(code -X POST "$DRED/p/e2e-mirror/native/build" --data-urlencode "csrf=$CSRF" -d tag=v1.0.0)" = 303 ] || fail "build a tag of the mirror"
+MRUN=""
+for i in $(seq 100); do MRUN=$(api "/repos/dred-ci/builder/actions/runs" | python3 -c '
+import json,sys
+for r in json.load(sys.stdin)["workflow_runs"]:
+    p = json.loads(r["event_payload"])
+    if "files" in p.get("inputs", {}) and p["inputs"]["build"] != sys.argv[1]:
+        print(r["event_payload"]); break' "$NBUILD"); [ -n "$MRUN" ] && break; sleep 0.3; done
+[ -n "$MRUN" ] || fail "no build of the mirror started: $(grep -i -E 'mirror|build' "$WORK/dred.log" | tail -3)"
+MBUILD=$(echo "$MRUN" | python3 -c "import json,sys; print(json.load(sys.stdin)['inputs']['build'])")
+MTOKEN=$(echo "$MRUN" | python3 -c "import json,sys; print(json.load(sys.stdin)['inputs']['token'])")
+curl -fs -H "Authorization: Bearer $MTOKEN" -o "$JOB/mirror.tar.gz" "$DRED/forge/builds/$MBUILD/source" || fail "the mirror job could not fetch the source"
+tar -tzf "$JOB/mirror.tar.gz" | grep -q '/meson.build$' || fail "the mirror's source lacks the synced meson.build"
+curl -s -H "Authorization: Bearer $MTOKEN" -F "file=@$JOB/native.zip" -F "log=meson by the e2e run" "$DRED/forge/builds/$MBUILD/result" | grep -q '"state":"succeeded"' || fail "the mirror build's result was not taken"
+c "$DRED/staff/queue" | grep -q 'href="/p/e2e-mirror/v/1.0.0"' || fail "the mirror's release is not in the review queue"
+ok "forge: tag v1.0.0 of the mirror was synced, built and held for review"
+
 # Upload: the fixture zip names bezgelor-field-kit in dred.json, so it is refused for e2e-addon...
 ZIP=$WORK/fk.zip
 curl -fs -o "$ZIP" "$DRED/p/bezgelor-field-kit/v/1.1.14/download" || fail "download"
@@ -312,8 +340,8 @@ c "$DRED/api/v1/projects/bezgelor-field-kit/releases/1.1.14" | grep -q '"signatu
 c "$DRED/api/v1/key" | grep -q '"algorithm": "ed25519"' || fail "no public key"
 grep -q '"project":"bezgelor-field-kit"' "$WORK/signed.log" || fail "the signing service did not log the record"
 ok "the release carries a signed record, the key is published, the service logged it"
-c "$DRED/api/v1/projects?q=e2e" | grep -q '"total": 3' || fail "search"
-ok "API search finds e2e-addon, e2e-forged and e2e-native"
+c "$DRED/api/v1/projects?q=e2e" | grep -q '"total": 4' || fail "search"
+ok "API search finds e2e-addon, e2e-forged, e2e-native and e2e-mirror"
 c "$DRED/staff/audit" | grep -q "project.create" || fail "audit"
 ok "audit log holds project.create"
 

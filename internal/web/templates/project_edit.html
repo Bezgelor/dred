@@ -22,15 +22,26 @@
 </form>
 {{with .D.Native}}<h2 id="native">Native build</h2>
 {{with .Error}}<p class="banner bad">{{.}}</p>{{end}}
-<p class="by">For moderators. A signed tag on the project's forge repository is built with this recipe, and the files listed are what the release installs in the client folder. Every release waits for a person, who reads the source changes before approving it.{{if not .Saved}} Nothing is set yet, so tags are not built.{{end}}</p>
+<p class="by">For moderators. {{if .Mirrored}}A mirror of <a href="{{.Mirrored}}" rel="noopener">{{.Mirrored}}</a>: a release published there (with the webhook below), or a tag built here, is built{{else if .OnForge}}A signed tag on the project's forge repository is built{{else}}This is a discovery listing. Give its source repository and DRED mirrors it onto the forge; its tags are then built{{end}} with this recipe, and the files listed are what the release installs in the client folder. Every release waits for a person, who reads the source changes before approving it.{{if not .Saved}} Nothing is set yet, so nothing is built.{{end}}</p>
 <form method="post" action="/p/{{$.D.P.ID}}/native" class="rivet card" id="native-form">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  {{if not .OnForge}}<label for="mirror">Source repository <small>public, on {{range $i, $h := .Hosts}}{{if $i}} or {{end}}{{$h}}{{end}}; mirrored read-only, and the listing keeps its id</small></label><input id="mirror" name="mirror" type="url" value="{{.Mirror}}" placeholder="https://github.com/owner/name" required>{{end}}
   <label for="recipe">Recipe</label><select id="recipe" name="recipe">{{range $.D.Recipes}}<option value="{{.Name}}"{{if eq $.D.Native.Recipe .Name}} selected{{end}}>{{.Name}}</option>{{end}}</select>
   {{range $.D.Recipes}}<p class="by"><b>{{.Name}}</b>: {{.About}}</p>{{end}}
   <label for="client_build">Client build <small>the build the mod targets</small></label><input id="client_build" name="client_build" value="{{.ClientBuild}}" inputmode="numeric" required>
   <label for="files">Files <small>one a line: the built file, then its name in the client folder, such as build/version.dll -&gt; version.dll</small></label><textarea id="files" name="files" required>{{.Files}}</textarea>
-  <p style="margin-top:14px"><button class="btn" type="submit">Save build settings</button></p>
-</form>{{end}}
+  <p style="margin-top:14px"><button class="btn" type="submit">{{if .OnForge}}Save build settings{{else}}Mirror and save{{end}}</button></p>
+</form>
+{{if and .Mirrored .Saved}}<form method="post" action="/p/{{$.D.P.ID}}/native/build" class="card inline" id="build-tag"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <label for="tag">Build a tag of the source repository</label> <input id="tag" name="tag" placeholder="v1.2.3" required maxlength="64"> <button class="btn ghost" type="submit">Build tag</button>
+  <p class="by">DRED syncs the mirror and starts the build; the release then waits in the review queue. If the tag is not found, the audit log says why.</p></form>
+<h3 id="mirror-hook">Builds on release</h3>
+{{if .Hook}}<p>On: a release published on the source repository is built as the account that set this up. Add this webhook there (Settings, Webhooks), content type JSON, the "Releases" event:</p>
+<div class="card"><div class="kv">Payload URL<b class="mono" id="hook-url">{{.HookURL}}</b></div><div class="kv">Secret<b class="mono" id="hook-secret">{{.Hook.Secret}}</b></div></div>
+<form method="post" action="/p/{{$.D.P.ID}}/hook" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="create"><button class="btn ghost" type="submit">New secret</button></form>
+<form method="post" action="/p/{{$.D.P.ID}}/hook" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="delete"><button class="btn ghost" type="submit">Turn off</button></form>
+{{else}}<p>Off. With a webhook on the source repository, each release published there is built here.</p>
+<form method="post" action="/p/{{$.D.P.ID}}/hook"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="create"><button class="btn" type="submit">Set up a webhook</button></form>{{end}}{{end}}{{end}}
 <h2 id="screenshots">Screenshots</h2>
 {{with .D.ShotError}}<p class="banner bad">{{.}}</p>{{end}}
 <p class="by">PNG or JPEG, up to 5 MB and 4096 by 2304 pixels, at most 8. Each is re-encoded on upload, which removes any location or camera details it carries.</p>

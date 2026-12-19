@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -28,10 +29,14 @@ const (
 // owner of the project. Webhooks and tokens act for an account without a session
 // and are checked this way on every use.
 func (s *Server) canPublishAs(r *http.Request, actor *viewer, p catalog.Project) bool {
+	return s.canPublish(r.Context(), actor, p)
+}
+
+func (s *Server) canPublish(ctx context.Context, actor *viewer, p catalog.Project) bool {
 	if actor == nil || !actor.Publisher || !(actor.Staff || ownsProject(p, actor.User.ID)) {
 		return false
 	}
-	on, err := s.twoStepOn(r.Context(), actor.User.ID)
+	on, err := s.twoStepOn(ctx, actor.User.ID)
 	return err == nil && on
 }
 
