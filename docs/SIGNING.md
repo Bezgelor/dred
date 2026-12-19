@@ -101,7 +101,11 @@ standby and pin it in the next app release.
 
 1. Stop the signing service. Publishing pauses.
 2. Compare `signed.log`, and what DRED is serving, with the catalogue's history. A stolen key leaves nothing in the log.
-3. Start the service with the standby key, and sign every published release again with it.
+3. Start the service with the standby key and the old `signed.log`, and restart DRED. `dred sign-again` then lists
+   every published release the new key has not signed; `dred sign-again -yes` signs them. It refuses a release whose
+   stored file is not the one its record names, and the service refuses one whose file is not the one in its log, so
+   look into each refusal. A version the log has never seen is signed as the catalogue gives it: that is what step 2
+   checks.
 4. Release an app that trusts the standby and a new standby, and no longer the leaked key. Until a player has that app,
    theirs still accepts the leaked key, so tell players.
 
@@ -130,9 +134,6 @@ minisign key, as Tauri's tools make it.
 
 ## Still to build
 
-* **Signing published releases again** (step 3 above). No command does it today. The service already allows it: it
-  refuses a *different* file for a version, not the same one twice. The same command would sign any release published
-  before DRED had a signer, which the app refuses.
 * **Packaging and signing the app.** The app can update itself, but nothing makes its installers and their signatures
   yet. Until that exists, "release an app that no longer trusts the key" means asking players to download it.
 

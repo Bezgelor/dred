@@ -1111,6 +1111,17 @@ func (s *Store) ApproveRelease(ctx context.Context, id int64, at time.Time, keyI
 	return tx.Commit()
 }
 
+func (s *Store) SetSignature(ctx context.Context, releaseID int64, sha256, keyID string, sig []byte) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE releases SET key_id = ?, signature = ? WHERE id = ? AND state = 'published' AND file_sha256 = ?`, keyID, hex.EncodeToString(sig), releaseID, sha256)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return errors.Join(err, catalog.ErrNotFound)
+	}
+	return nil
+}
+
 func (s *Store) FinishCheck(ctx context.Context, id int64, to catalog.ReleaseState, holdReason string, at time.Time, keyID string, sig []byte) error {
 	if to != catalog.ReleasePublished && to != catalog.ReleaseHeld {
 		return errors.New("a checked release is published or held")

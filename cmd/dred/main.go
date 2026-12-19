@@ -6,6 +6,7 @@
 //	dred role grant     [-config dred.json] PROVIDER:SUBJECT ROLE
 //	dred role revoke    [-config dred.json] PROVIDER:SUBJECT ROLE
 //	dred seed-fieldkit  [-config dred.json] [-zip FILE] [-owner PROVIDER:SUBJECT]
+//	dred sign-again     [-config dred.json] [-yes]
 //	dred signer init    -key FILE
 //	dred signer serve   -key FILE -socket FILE -log FILE
 package main
@@ -31,6 +32,7 @@ import (
 	"dred/internal/config"
 	"dred/internal/fieldkit"
 	"dred/internal/pgstore"
+	"dred/internal/resign"
 	"dred/internal/signing"
 	"dred/internal/sqlitestore"
 	"dred/internal/sqlstore"
@@ -51,6 +53,7 @@ const usage = `usage:
   dred role grant     [-config FILE] PROVIDER:SUBJECT ROLE
   dred role revoke    [-config FILE] PROVIDER:SUBJECT ROLE
   dred seed-fieldkit  [-config FILE] [-zip FILE] [-owner PROVIDER:SUBJECT]
+  dred sign-again     [-config FILE] [-yes]    (list published releases the signer's current key has not signed; -yes signs them)
   dred signer init    -key FILE                       (make the signing key; prints its id and public key)
   dred signer serve   -key FILE -socket FILE -log FILE (the signing service, a process of its own)
 
@@ -71,6 +74,7 @@ func run(args []string) error {
 	cfgPath := fs.String("config", os.Getenv("DRED_CONFIG"), "configuration file (JSON)")
 	zipPath := fs.String("zip", "", "seed-fieldkit: a real Field Kit zip instead of the fixture")
 	owner := fs.String("owner", "", "seed-fieldkit: PROVIDER:SUBJECT of the listing's owner")
+	yes := fs.Bool("yes", false, "sign-again: sign them, rather than only list them")
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
@@ -111,6 +115,8 @@ func run(args []string) error {
 		return changeRole(ctx, st, cmd == "role grant", fs.Arg(0), catalog.Role(fs.Arg(1)))
 	case "seed-fieldkit":
 		return seedFieldKit(ctx, cfg, st, *zipPath, *owner)
+	case "sign-again":
+		return signAgain(ctx, cfg, st, *yes)
 	}
 	return errors.New(usage)
 }
@@ -275,6 +281,50 @@ func changeRole(ctx context.Context, st catalog.Store, grant bool, who string, r
 	st.Audit(ctx, catalog.AuditEntry{Action: action, Target: fmt.Sprintf("user:%d", u.ID), Detail: string(r) + " (by the dred command)"})
 	roles, _ := st.Roles(ctx, u.ID)
 	fmt.Printf("user %d (%s): %v\n", u.ID, u.DisplayName, roles)
+	return nil
+}
+
+// signAgain signs the published releases the signing service's current key has not signed.
+func signAgain(ctx context.Context, cfg config.Config, st catalog.Store, yes bool) error {
+	if cfg.SignerSocket == "" {
+		return errors.New("sign-again: no signer_socket is configured")
+	}
+	sg, err := signing.Dial(ctx, cfg.SignerSocket)
+	if err != nil {
+		return err
+	}
+	blobs, err := blob.New(cfg.FilesDir())
+	if err != nil {
+		return err
+	}
+	good, results, err := resign.Run(ctx, st, blobs, sg, yes)
+	failed := 0
+	for _, r := range results {
+		name, from := r.Release.ProjectID+" "+r.Release.Version.String(), "not signed before"
+		if r.Release.KeyID != "" {
+			from = "had key " + r.Release.KeyID
+		}
+		switch {
+		case r.Err != nil:
+			failed++
+			fmt.Printf("refused     %s (%s): %v\n", name, from, r.Err)
+		case yes:
+			fmt.Printf("signed      %s (%s)\n", name, from)
+			st.Audit(ctx, catalog.AuditEntry{Action: "release.sign", Target: "project:" + r.Release.ProjectID + "@" + r.Release.Version.String(), Detail: from + ", now " + sg.KeyID() + " (by dred sign-again)"})
+		default:
+			fmt.Printf("would sign  %s (%s)\n", name, from)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Printf("key %s: %d releases were signed by it already, %d were not\n", sg.KeyID(), good, len(results))
+	if failed > 0 {
+		return fmt.Errorf("sign-again: %d releases refused; the app will not install them", failed)
+	}
+	if !yes && len(results) > 0 {
+		fmt.Println("nothing was changed: run it again with -yes to sign them")
+	}
 	return nil
 }
 

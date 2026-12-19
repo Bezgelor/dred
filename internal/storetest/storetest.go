@@ -626,6 +626,19 @@ func testModeration(t *testing.T, s catalog.Store) {
 	if got, _ := s.Release(ctx, "gemini-lib", b.Version); got.State != catalog.ReleaseWithdrawn || got.WithdrawnReason != "contains a binary" || !got.PublishedAt.IsZero() {
 		t.Errorf("rejected: %+v", got)
 	}
+	// Signing again touches a published release with that file, and nothing else.
+	if err := s.SetSignature(ctx, a.ID, got.FileSHA256, "key-2", []byte{1, 2}); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := s.Release(ctx, "gemini-lib", a.Version); again.KeyID != "key-2" || !bytes.Equal(again.Signature, []byte{1, 2}) || !again.PublishedAt.Equal(got.PublishedAt) {
+		t.Errorf("signed again: %+v", again)
+	}
+	if err := s.SetSignature(ctx, a.ID, "another file", "key-3", nil); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("signing again for another file: %v", err)
+	}
+	if err := s.SetSignature(ctx, b.ID, got.FileSHA256, "key-3", nil); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("signing a withdrawn release: %v", err)
+	}
 	if n, _ := s.PublishedBy(ctx, owner.ID); n != 4 {
 		t.Errorf("published by owner after approval: %d", n)
 	}

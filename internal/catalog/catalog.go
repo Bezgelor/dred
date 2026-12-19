@@ -591,6 +591,9 @@ type Store interface {
 	// record (keyID and sig empty when DRED has no signer), and stamps the
 	// project's updated time. ErrNotFound when it is not held.
 	ApproveRelease(ctx context.Context, id int64, at time.Time, keyID string, sig []byte) error
+	// SetSignature replaces the signed record of a published release whose file is
+	// still sha256. ErrNotFound when there is no such published release.
+	SetSignature(ctx context.Context, releaseID int64, sha256, keyID string, sig []byte) error
 	// NativeBuild is a native project's build settings; ErrNotFound if none.
 	NativeBuild(ctx context.Context, projectID string) (NativeBuild, error)
 	SetNativeBuild(ctx context.Context, nb NativeBuild) error

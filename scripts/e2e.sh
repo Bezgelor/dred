@@ -89,7 +89,8 @@ PIDS="$PIDS $!"
 "$BIN/dred" signer init -key "$WORK/signer.key" | grep -q "key id" || fail "signer init"
 [ "$("$BIN/dred" signer init -key "$WORK/signer.key" 2>&1 | grep -c 'file exists')" = 1 ] || fail "signer init overwrote a key"
 "$BIN/dred" signer serve -key "$WORK/signer.key" -socket "$WORK/signer.sock" -log "$WORK/signed.log" >"$WORK/signer.log" 2>&1 &
-PIDS="$PIDS $!"
+SIGNER=$!
+PIDS="$PIDS $SIGNER"
 for i in $(seq 50); do [ -S "$WORK/signer.sock" ] && break; sleep 0.1; done
 [ -S "$WORK/signer.sock" ] || fail "the signing service did not start: $(cat "$WORK/signer.log")"
 ok "signer: key made once, service listening on its socket"
@@ -340,6 +341,23 @@ c "$DRED/api/v1/projects/bezgelor-field-kit/releases/1.1.14" | grep -q '"signatu
 c "$DRED/api/v1/key" | grep -q '"algorithm": "ed25519"' || fail "no public key"
 grep -q '"project":"bezgelor-field-kit"' "$WORK/signed.log" || fail "the signing service did not log the record"
 ok "the release carries a signed record, the key is published, the service logged it"
+
+# The key changes: the service restarts with another one and the same log, and
+# sign-again moves the catalogue to it.
+kill "$SIGNER" && wait "$SIGNER" 2>/dev/null || true
+"$BIN/dred" signer init -key "$WORK/signer2.key" >"$WORK/signer2.txt" || fail "a second key"
+KEY2=$(awk '/^key id/ {print $3}' "$WORK/signer2.txt")
+rm -f "$WORK/signer.sock"
+"$BIN/dred" signer serve -key "$WORK/signer2.key" -socket "$WORK/signer.sock" -log "$WORK/signed.log" >>"$WORK/signer.log" 2>&1 &
+PIDS="$PIDS $!"
+for i in $(seq 50); do [ -S "$WORK/signer.sock" ] && break; sleep 0.1; done
+"$BIN/dred" sign-again -config "$WORK/dred.json" >"$WORK/again.txt" || fail "sign-again: $(cat "$WORK/again.txt")"
+grep -q "would sign  bezgelor-field-kit" "$WORK/again.txt" || fail "sign-again lists nothing: $(cat "$WORK/again.txt")"
+c "$DRED/api/v1/projects/bezgelor-field-kit/releases" | grep -q "$KEY2" && fail "listing changed a signature"
+"$BIN/dred" sign-again -config "$WORK/dred.json" -yes >"$WORK/again.txt" || fail "sign-again -yes: $(cat "$WORK/again.txt")"
+c "$DRED/api/v1/projects/bezgelor-field-kit/releases" | grep -q "$KEY2" || fail "the release does not carry the new key"
+"$BIN/dred" sign-again -config "$WORK/dred.json" | grep -q " 0 were not" || fail "sign-again left some unsigned"
+ok "sign-again: the published releases moved to a new key"
 c "$DRED/api/v1/projects?q=e2e" | grep -q '"total": 4' || fail "search"
 ok "API search finds e2e-addon, e2e-forged, e2e-native and e2e-mirror"
 c "$DRED/staff/audit" | grep -q "project.create" || fail "audit"

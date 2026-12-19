@@ -183,7 +183,9 @@ its own, away from the web application:
 and `signer_socket` points DRED at that socket (mode 660: give the web account the group, nobody else). The service
 signs only well-formed records, refuses a different file for a version it has signed, and logs everything it
 signs; compare that log with the catalogue to spot a forged release. The public key is at `/api/v1/key` and each
-release's signature in the API's `signed` field. A DRED with no signer publishes unsigned releases.
+release's signature in the API's `signed` field. A DRED with no signer publishes unsigned releases. `dred sign-again`
+lists the published releases the current key has not signed, from before a signer or before a change of key, and
+signs them with `-yes`; restart DRED after changing the key.
 [docs/SIGNING.md](docs/SIGNING.md) is the plan for keeping the key, and for losing it.
 
 ### Linked GitHub projects
