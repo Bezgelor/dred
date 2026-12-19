@@ -2,7 +2,7 @@
 {{if $p.Discovery}}<p class="banner bad" id="discovery">Not built or checked by DRED. This native client mod is listed so you can find it: DRED did not build it, has not reviewed it and does not host it. It runs native code with your full rights on your computer. Get it from its author only if you trust them.</p>{{end}}
 {{if eq $p.State "archived"}}<p class="banner">Archived: kept for the record and no longer updated.</p>{{else if ne $p.State "listed"}}<p class="banner bad">This project is {{$p.State}}: only staff and its owners can see it.</p>{{end}}
 <div class="head">
-  <div class="ic big" aria-hidden="true">{{initial $p.Name}}</div>
+  <div class="ic big" aria-hidden="true">{{with icon $p}}<img src="{{.}}" alt="">{{else}}{{initial $p.Name}}{{end}}</div>
   <div>
     <h1>{{$p.Name}}</h1>
     <div class="by">{{template "byline" $p}}</div>

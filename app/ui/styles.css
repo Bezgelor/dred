@@ -48,6 +48,7 @@ tr.over>td{border-bottom:0}
 .who{display:flex;gap:12px;align-items:center;min-width:0}.who>div:last-child{min-width:0}
 .tile{flex:none;width:40px;height:40px;border-radius:3px;border:1px solid #0006;display:grid;place-items:center;font:800 20px "Arial Narrow","Segoe UI",sans-serif;color:#f3efe6;text-shadow:0 1px 2px #0009;user-select:none}
 .tile.t0{background:linear-gradient(135deg,#8a4a24,#4a2717)}.tile.t1{background:linear-gradient(135deg,#4d6a72,#26363b)}.tile.t2{background:linear-gradient(135deg,#6b6a3a,#35351e)}.tile.t3{background:linear-gradient(135deg,#75454a,#3a2326)}.tile.t4{background:linear-gradient(135deg,#4f6b4a,#283726)}.tile.t5{background:linear-gradient(135deg,#5b5578,#2c2a3c)}
+.tile.pic{background:#1b1e20}.tile img{width:100%;height:100%;min-height:0;object-fit:contain;display:block;border-radius:2px}
 .tile.mid{width:96px;height:96px;font-size:46px}
 .tile.card-art{width:100%;height:120px;font-size:56px;border-radius:3px 3px 0 0;border-width:0 0 1px}
 .shelf{display:flex;align-items:center;gap:10px;margin:4px 0 8px}

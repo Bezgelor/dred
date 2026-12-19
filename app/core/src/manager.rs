@@ -63,6 +63,8 @@ pub struct Checked {
 pub struct Listing {
     pub project: String,
     pub author: String,
+    /// The address of its picture; empty if it has none.
+    pub icon: String,
     /// The newest version on the channel the player gets.
     pub latest: Option<String>,
 }
@@ -344,7 +346,12 @@ impl Manager {
                 Err(e) => return Err(e),
             };
             let latest = best(&p, &i.channel);
-            out.listings.push(Listing { project: i.project.clone(), author: p.author.clone(), latest: latest.clone() });
+            out.listings.push(Listing {
+                project: i.project.clone(),
+                author: p.author.clone(),
+                icon: p.icon.clone(),
+                latest: latest.clone(),
+            });
             let (Some(to), Some(from)) = (latest, Version::parse(&i.version)) else { continue };
             if i.held {
                 continue;

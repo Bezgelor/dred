@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"image"
+	"image/color"
 	"image/jpeg"
 	"image/png"
 	"io"
@@ -3384,6 +3385,123 @@ func TestScreenshots(t *testing.T) {
 	}
 	if resp, _ := staff.post(fmt.Sprintf("/p/shown/screenshots/%d/delete", hush[0].ID), url.Values{}); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("removing another project's screenshot: %d", resp.StatusCode)
+	}
+}
+
+func TestProjectPicture(t *testing.T) {
+	a := newApp(t, nil)
+	staff, anon := a.browser(), a.browser()
+	staff.signInStaff()
+	for id, state := range map[string]string{"shown": "listed", "hush": "draft"} {
+		if resp, _ := staff.post("/projects", url.Values{"id": {id}, "name": {"Name " + id}, "kind": {"addon"}, "license": {"MIT"}, "state": {state}}); resp.StatusCode != http.StatusSeeOther {
+			t.Fatalf("create %s: %d", id, resp.StatusCode)
+		}
+	}
+	send := func(b *browser, project, csrf string, data []byte) (*http.Response, string) {
+		var buf bytes.Buffer
+		mw := multipart.NewWriter(&buf)
+		mw.WriteField("csrf", csrf)
+		if data != nil {
+			fw, _ := mw.CreateFormFile("file", "pic.png")
+			fw.Write(data)
+		}
+		mw.Close()
+		req, _ := http.NewRequest(http.MethodPost, a.srv.URL+"/p/"+project+"/picture", &buf)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		return b.do(req)
+	}
+	icon := func(id string) string {
+		p, err := a.store.Project(context.Background(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return iconPath(p)
+	}
+
+	// Refused, and nothing stored.
+	for name, data := range map[string][]byte{"not an image": []byte("GIF89a no"), "too small": pngWithText(t, 300, 63, ""), "too wide": pngWithText(t, 4097, 64, ""), "no file": nil} {
+		if resp, body := send(staff, "shown", staff.csrf(), data); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, `id="set-picture"`) {
+			t.Errorf("%s: %d\n%s", name, resp.StatusCode, body)
+		}
+	}
+	if resp, _ := send(staff, "shown", "wrong", pngWithText(t, 64, 64, "")); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("without the form's token: %d", resp.StatusCode)
+	}
+	player := a.browser()
+	player.signIn("stub", a.stub, "player-7")
+	if resp, _ := send(player, "shown", player.csrf(), pngWithText(t, 64, 64, "")); resp.StatusCode == http.StatusSeeOther {
+		t.Errorf("a stranger set a picture")
+	}
+	if got := icon("shown"); got != "" {
+		t.Fatalf("a refused picture is stored: %s", got)
+	}
+
+	// A wide one: red at the sides, which are cut, around a half green, half clear middle.
+	wide := image.NewNRGBA(image.Rect(0, 0, 1200, 600))
+	for y := 0; y < 600; y++ {
+		for x := 0; x < 1200; x++ {
+			switch {
+			case x < 300 || x >= 900:
+				wide.Set(x, y, color.NRGBA{R: 255, A: 255})
+			case x < 600:
+				wide.Set(x, y, color.NRGBA{G: 200, A: 255})
+			}
+		}
+	}
+	var buf bytes.Buffer
+	png.Encode(&buf, wide)
+	if resp, body := send(staff, "shown", staff.csrf(), buf.Bytes()); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("set: %d\n%s", resp.StatusCode, body)
+	}
+	path := icon("shown")
+	resp, body := anon.get(path)
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "image/png" || !strings.Contains(resp.Header.Get("Cache-Control"), "immutable") {
+		t.Fatalf("served: %d %v", resp.StatusCode, resp.Header)
+	}
+	got, err := png.Decode(strings.NewReader(body))
+	if err != nil || got.Bounds().Dx() != 256 || got.Bounds().Dy() != 256 {
+		t.Fatalf("stored: %v %v", got, err)
+	}
+	for x, want := range map[int]color.NRGBA{0: {G: 200, A: 255}, 120: {G: 200, A: 255}, 136: {}, 255: {}} {
+		if c := color.NRGBAModel.Convert(got.At(x, 128)); c != want {
+			t.Errorf("pixel %d: %v, want %v", x, c, want)
+		}
+	}
+
+	// Lists, the page and the API show it; one without keeps its letter.
+	for _, page := range []string{"/projects", "/p/shown"} {
+		if _, body := anon.get(page); !strings.Contains(body, `<img src="`+path+`" alt=""`) {
+			t.Errorf("%s does not show it:\n%s", page, body)
+		}
+	}
+	for _, page := range []string{"/api/v1/projects", "/api/v1/projects/shown"} {
+		if _, body := anon.get(page); !strings.Contains(body, `"icon": "`+a.srv.URL+path+`"`) {
+			t.Errorf("%s does not give it:\n%s", page, body)
+		}
+	}
+	if _, body := staff.get("/p/hush"); !strings.Contains(body, `<div class="ic big" aria-hidden="true">N</div>`) {
+		t.Errorf("no letter without a picture:\n%s", body)
+	}
+
+	// A draft's is for its owners and staff, and no project serves another's.
+	send(staff, "hush", staff.csrf(), pngWithText(t, 100, 80, ""))
+	hush := icon("hush")
+	if resp, _ := anon.get(hush); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("a draft's picture for anyone: %d", resp.StatusCode)
+	}
+	if resp, _ := staff.get(hush); resp.StatusCode != http.StatusOK || resp.Header.Get("Cache-Control") != "private, no-store" {
+		t.Errorf("a draft's picture for staff: %d %q", resp.StatusCode, resp.Header.Get("Cache-Control"))
+	}
+	if resp, _ := anon.get(strings.Replace(hush, "/hush/", "/shown/", 1)); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("another project's picture through a public one: %d", resp.StatusCode)
+	}
+
+	// Removing it.
+	if resp, _ := staff.post("/p/shown/picture/delete", url.Values{}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("remove: %d", resp.StatusCode)
+	}
+	if resp, _ := anon.get(path); icon("shown") != "" || resp.StatusCode != http.StatusNotFound {
+		t.Errorf("a removed picture is served: %d", resp.StatusCode)
 	}
 }
 

@@ -42,6 +42,16 @@
 <form method="post" action="/p/{{$.D.P.ID}}/hook" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="delete"><button class="btn ghost" type="submit">Turn off</button></form>
 {{else}}<p>Off. With a webhook on the source repository, each release published there is built here.</p>
 <form method="post" action="/p/{{$.D.P.ID}}/hook"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="create"><button class="btn" type="submit">Set up a webhook</button></form>{{end}}{{end}}{{end}}
+<h2 id="picture">Picture</h2>
+{{with .D.IconError}}<p class="banner bad">{{.}}</p>{{end}}
+<p class="by">Shown beside the name here and in the app; without one, its first letter stands in. PNG or JPEG, up to 5 MB and at least 64 pixels a side; 256 by 256 is best. The middle square is kept and scaled down to that.</p>
+<form method="post" action="/p/{{.D.P.ID}}/picture" enctype="multipart/form-data" class="card" id="set-picture">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <div class="ic big" aria-hidden="true">{{with icon .D.P}}<img src="{{.}}" alt="">{{else}}{{initial .D.P.Name}}{{end}}</div>
+  <label for="picture-file">Image</label><input id="picture-file" name="file" type="file" accept="image/png,image/jpeg" required>
+  <p style="margin-top:10px"><button class="btn" type="submit">{{if .D.P.Icon}}Replace picture{{else}}Add picture{{end}}</button></p>
+</form>
+{{if .D.P.Icon}}<form method="post" action="/p/{{.D.P.ID}}/picture/delete" id="remove-picture"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn ghost" type="submit">Remove picture</button></form>{{end}}
 <h2 id="screenshots">Screenshots</h2>
 {{with .D.ShotError}}<p class="banner bad">{{.}}</p>{{end}}
 <p class="by">PNG or JPEG, up to 5 MB and 4096 by 2304 pixels, at most 8. Each is re-encoded on upload, which removes any location or camera details it carries.</p>

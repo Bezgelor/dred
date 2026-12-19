@@ -33,6 +33,7 @@ type apiProject struct {
 	Kind        catalog.Kind      `json:"kind"`
 	Name        string            `json:"name"`
 	Author      string            `json:"author,omitempty"`
+	Icon        string            `json:"icon,omitempty"` // a square PNG, at most 256 pixels a side
 	Summary     string            `json:"summary"`
 	Description string            `json:"description,omitempty"`
 	License     string            `json:"license"`
@@ -114,6 +115,9 @@ func (s *Server) toAPIProject(p catalog.Project, full bool) apiProject {
 	}
 	for _, o := range p.Owners {
 		a.Owners = append(a.Owners, apiOwner{o.ID, o.DisplayName})
+	}
+	if path := iconPath(p); path != "" {
+		a.Icon = s.cfg.BaseURL + path
 	}
 	if full {
 		a.Description = p.Description

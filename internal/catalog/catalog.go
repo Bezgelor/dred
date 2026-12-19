@@ -294,6 +294,7 @@ type Project struct {
 	DiscordURL  string
 	Repo        string // linked GitHub repository (https://github.com/owner/name), decision 13; empty if none
 	ForgeRepo   string // the project's repository on DRED's forge (org/name), spec 7.1; empty if none
+	Icon        string // SHA-256 of its picture, a square PNG in the blob store; empty if none (spec 3.2)
 	Discovery   bool   // listed for discovery only (spec 1.4.1): not built, hosted or installed by DRED
 	ExternalURL string // a discovery listing's link to its author's page
 	Categories  []string
@@ -558,6 +559,8 @@ type Store interface {
 	UpdateProject(ctx context.Context, p Project) error
 	// SetProjectRepo links a project to a repository ("" unlinks). ErrNotFound: no such project.
 	SetProjectRepo(ctx context.Context, id, repo string) error
+	// SetProjectIcon gives a project its picture by SHA-256 ("" removes it). ErrNotFound: no such project.
+	SetProjectIcon(ctx context.Context, id, sha256 string) error
 	// MirrorProject records a project's mirror on the forge (forgeRepo) of its
 	// source repository (repo): a discovery listing becomes a project DRED
 	// builds, keeping its id (spec 1.4.1). ErrNotFound: no such project.

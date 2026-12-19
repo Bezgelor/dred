@@ -21,9 +21,9 @@ interface NewApp { version: string; notes: string }
 interface Candidate { path: string; source: string; exists: boolean }
 interface Folder { name: string; project: string | null; version: string | null; how: string }
 interface Update { project: string; name: string; from: string; to: string; channel: string; changes: { version: string; changelog: string }[] }
-interface Listing { project: string; author: string; latest: string | null }
+interface Listing { project: string; author: string; icon: string; latest: string | null }
 interface Checked { updates: Update[]; listings: Listing[] }
-interface Project { id: string; kind: string; name: string; author: string; summary: string; description: string; license: string; categories: string[]; downloads: number; latest: Record<string, string>; discovery: boolean; external_url: string; updated_at: string; links: { page: string; source: string; issues: string; discord: string }; screenshots: { url: string; caption: string }[] }
+interface Project { id: string; kind: string; name: string; author: string; icon: string; summary: string; description: string; license: string; categories: string[]; downloads: number; latest: Record<string, string>; discovery: boolean; external_url: string; updated_at: string; links: { page: string; source: string; issues: string; discord: string }; screenshots: { url: string; caption: string }[] }
 interface Release { version: string; channel: string; state: string; api_versions: number[]; changelog: string; withdrawn_reason: string; bezgelor: string; published_at: string; dependencies: { id: string; type: string }[]; file: { size: number } | null; build: { tag: string } | null; trusted: boolean }
 interface Details { project: Project; releases: Release[] }
 interface ProjectList { projects: Project[]; total: number; page: number; per_page: number }
@@ -120,12 +120,22 @@ const short = new Intl.NumberFormat("en", { notation: "compact", maximumFraction
 const day = (at: string): string => (at ? new Date(at).toLocaleDateString() : "");
 const size = (bytes: number): string => (bytes < 1 << 20 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1 << 20)).toFixed(1)} MB`);
 
-// An addon's picture: its first letter, on a colour that stays its own.
-function tile(id: string, name: string, cls = ""): HTMLElement {
+// An addon's picture. Its first letter, on a colour that stays its own, stands
+// in when it has none, while it loads, and when it cannot be loaded.
+function tile(id: string, name: string, icon: string | undefined, cls = ""): HTMLElement {
   let n = 0;
   for (const c of id) n = (n * 31 + c.charCodeAt(0)) % 9973;
   const t = el("div", `tile t${n % 6} ${cls}`.trim(), name.trim().charAt(0).toUpperCase());
   t.setAttribute("aria-hidden", "true");
+  if (icon) {
+    const img = el("img") as HTMLImageElement;
+    img.alt = "";
+    img.addEventListener("load", () => {
+      t.classList.add("pic");
+      t.replaceChildren(img);
+    });
+    img.src = icon;
+  }
   return t;
 }
 
@@ -199,6 +209,7 @@ function moreFor(i: Installed, p?: Project): HTMLElement {
     !p && { label: "Open its page", run: () => openPage(i.project) },
     { label: "Open its folder", run: () => call("open_folder", { id: i.project }) },
     i.held && { label: "Get updates again", run: () => letGo(i) },
+    p?.links.discord ? { label: "Ask on Discord", run: () => openLink(p.links.discord) } : null,
     p?.links.issues ? { label: "Report a problem", run: () => openLink(p.links.issues) } : null,
     p?.links.page ? { label: "See it on the DRED site", run: () => openLink(p.links.page) } : null,
     // Saved settings go back too, over the ones made since: that is asked for twice.
@@ -227,7 +238,7 @@ function renderInstalled(): void {
     const act = u ? button("Update", "btn", () => install(i.project, i.channel)) : el("span", "", i.held ? "Kept" : "Up to date");
     const notes = u && whatChanged(u);
     const main = row(
-      el("td", "", el("div", "who", tile(i.project, i.name), el("div", "", el("div", "nm", named(i.project, i.name)), el("small", "", i.version), marks.length > 0 && el("div", "chips", ...marks)))),
+      el("td", "", el("div", "who", tile(i.project, i.name, l?.icon), el("div", "", el("div", "nm", named(i.project, i.name)), el("small", "", i.version), marks.length > 0 && el("div", "chips", ...marks)))),
       el("td", "", act),
       el("td", "", u ? u.to : (l?.latest ?? "–")),
       el("td", "", channelPick(i)),
@@ -244,7 +255,7 @@ function renderInstalled(): void {
   }
   const owned = new Set(state.installed.flatMap((i) => i.folders.map((f) => f.toLowerCase())));
   for (const f of folders.filter((f) => f.how === "unmanaged" && !owned.has(f.name.toLowerCase()) && asked(f.name))) {
-    rows.push(row(el("td", "", el("div", "who", tile(f.name, f.name), el("div", "", el("div", "nm", f.name), el("div", "chips", chip("Not from DRED", "t-warn"), ...outOfDate([f.name]))))), el("td", "", "Left as it is"), el("td", "", "–"), el("td", "", "–"), el("td", "", "–"), el("td", "more")));
+    rows.push(row(el("td", "", el("div", "who", tile(f.name, f.name, undefined), el("div", "", el("div", "nm", f.name), el("div", "chips", chip("Not from DRED", "t-warn"), ...outOfDate([f.name]))))), el("td", "", "Left as it is"), el("td", "", "–"), el("td", "", "–"), el("td", "", "–"), el("td", "more")));
   }
   if (rows.length) box.replaceChildren(table([["Name", ""], ["Action", "142px"], ["Latest version", "110px"], ["Channel", "118px"], ["Author", "130px"], ["", "44px"]], rows));
   else box.replaceChildren(el("p", "note", q ? "None of your addons match." : "Nothing installed yet. Discover and Browse have addons to try."));
@@ -386,7 +397,7 @@ const nativeMark = (p: Project): Child => p.kind !== "addon" && chip("Native mod
 
 function projectRow(p: Project): HTMLElement {
   return row(
-    el("td", "", el("div", "who", tile(p.id, p.name), el("div", "", el("div", "nm", named(p.id, p.name), nativeMark(p)), el("small", "", p.summary)))),
+    el("td", "", el("div", "who", tile(p.id, p.name, p.icon), el("div", "", el("div", "nm", named(p.id, p.name), nativeMark(p)), el("small", "", p.summary)))),
     el("td", "", action(p)),
     el("td", "", short.format(p.downloads)),
     el("td", "", day(p.updated_at)),
@@ -406,7 +417,7 @@ async function discover(): Promise<void> {
 }
 
 function card(p: Project): HTMLElement {
-  return el("div", "tcard", tile(p.id, p.name, "card-art"), el("div", "in", el("div", "nm", named(p.id, p.name)), el("div", "by", p.author ? `by ${p.author}` : "\u00a0"), el("div", "num", `⇩ ${short.format(p.downloads)}`), el("span", "grow"), action(p)));
+  return el("div", "tcard", tile(p.id, p.name, p.icon, "card-art"), el("div", "in", el("div", "nm", named(p.id, p.name)), el("div", "by", p.author ? `by ${p.author}` : "\u00a0"), el("div", "num", `⇩ ${short.format(p.downloads)}`), el("span", "grow"), action(p)));
 }
 
 function arrow(label: string, title: string, run: () => void): HTMLElement {
@@ -442,7 +453,7 @@ function banner(list: Project[]): HTMLElement {
     d.className = n === slide ? "mark on" : "mark";
     return d;
   }));
-  return el("div", "hero", arrow("‹", "Previous addon", () => turn(slide - 1)), tile(p.id, p.name, "mid"), el("div", "about", el("div", "nm big", named(p.id, p.name)), el("div", "by", "Popular, and not in your folder yet"), el("div", "desc", p.summary), marks), button("View", "btn ghost", () => openPage(p.id)), action(p, "btn"), arrow("›", "Next addon", () => turn(slide + 1)));
+  return el("div", "hero", arrow("‹", "Previous addon", () => turn(slide - 1)), tile(p.id, p.name, p.icon, "mid"), el("div", "about", el("div", "nm big", named(p.id, p.name)), el("div", "by", "Popular, and not in your folder yet"), el("div", "desc", p.summary), marks), button("View", "btn ghost", () => openPage(p.id)), action(p, "btn"), arrow("›", "Next addon", () => turn(slide + 1)));
 }
 
 function renderDiscover(): void {
@@ -506,7 +517,7 @@ function renderPage(): void {
   const newest = releases.find((r) => r.state === "published" && r.version === p.latest[on ?? ""]) ?? releases.find((r) => r.state === "published");
   const facts = [`⇩ ${short.format(p.downloads)}`, newest && day(newest.published_at), newest?.file && size(newest.file.size), p.license].filter((x) => x).join("  ·  ");
   body.replaceChildren(
-    el("div", "head", tile(p.id, p.name, "mid"), el("div", "",
+    el("div", "head", tile(p.id, p.name, p.icon, "mid"), el("div", "",
       el("div", "line", el("span", "nm big", p.name), p.author && el("span", "by", `by ${p.author}`), nativeMark(p), el("span", "grow"), offer(p)),
       el("div", "by", have ? `Installed: ${have.version}${have.held ? ", kept at this version" : ""}` : newest ? `Newest: ${newest.version}${newest.channel === "release" ? "" : ` (${newest.channel})`}` : "No version published yet"),
       el("div", "line under", el("div", "chips", ...p.categories.map(categoryChip)), el("span", "grow"), el("span", "num", facts)))),
@@ -535,7 +546,7 @@ function renderPage(): void {
 }
 
 function overview(p: Project): Child[] {
-  const to: [string, string][] = [["Its own page", p.external_url], ["Source", p.links.source], ["Report a problem", p.links.issues], ["Discord", p.links.discord], ["On the DRED site", p.links.page]];
+  const to: [string, string][] = [["Its own page", p.external_url], ["Ask on Discord", p.links.discord], ["Source", p.links.source], ["Report a problem", p.links.issues], ["On the DRED site", p.links.page]];
   const links = to.filter(([, url]) => url).map(([label, url]) => {
     const b = button(`${label} ↗`, "btn ghost", () => openLink(url));
     b.title = url;

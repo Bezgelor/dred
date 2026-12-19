@@ -31,19 +31,28 @@ const (
 	maxCaption          = 200
 )
 
-// reencode checks an uploaded picture and returns it re-encoded, with its extension and size.
-func reencode(data []byte) (out []byte, ext string, w, h int, err error) {
+// decodeImage reads an uploaded PNG or JPEG within the limits; what names it in a refusal.
+func decodeImage(data []byte, what string) (image.Image, string, error) {
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || (format != "png" && format != "jpeg") {
-		return nil, "", 0, 0, errors.New("a screenshot must be a PNG or JPEG image")
+		return nil, "", fmt.Errorf("a %s must be a PNG or JPEG image", what)
 	}
 	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width > maxScreenshotSide || cfg.Height > maxScreenshotSide || cfg.Width*cfg.Height > maxScreenshotPixels {
-		return nil, "", 0, 0, fmt.Errorf("a screenshot can be at most %d pixels a side and %d by %d in all; this one is %d by %d",
-			maxScreenshotSide, 4096, 2304, cfg.Width, cfg.Height)
+		return nil, "", fmt.Errorf("a %s can be at most %d pixels a side and %d by %d in all; this one is %d by %d",
+			what, maxScreenshotSide, 4096, 2304, cfg.Width, cfg.Height)
 	}
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
-		return nil, "", 0, 0, errors.New("the image could not be read: " + err.Error())
+		return nil, "", errors.New("the image could not be read: " + err.Error())
+	}
+	return img, format, nil
+}
+
+// reencode checks an uploaded screenshot and returns it re-encoded, with its extension and size.
+func reencode(data []byte) (out []byte, ext string, w, h int, err error) {
+	img, format, err := decodeImage(data, "screenshot")
+	if err != nil {
+		return nil, "", 0, 0, err
 	}
 	var buf bytes.Buffer
 	if format == "png" {
@@ -54,7 +63,34 @@ func reencode(data []byte) (out []byte, ext string, w, h int, err error) {
 	if err != nil {
 		return nil, "", 0, 0, err
 	}
-	return buf.Bytes(), ext, cfg.Width, cfg.Height, nil
+	return buf.Bytes(), ext, img.Bounds().Dx(), img.Bounds().Dy(), nil
+}
+
+// postedImage reads the form of an image upload and returns the file in it, or
+// the status and message of a refusal: forbidden is an expired form.
+func (s *Server) postedImage(w http.ResponseWriter, r *http.Request, what string) ([]byte, int, string) {
+	tooBig := "A " + what + " can be at most 5 MB."
+	r.Body = http.MaxBytesReader(w, r.Body, maxScreenshotBytes+64<<10)
+	if err := r.ParseMultipartForm(maxScreenshotBytes); err != nil {
+		if bodyStatus(err) == http.StatusRequestEntityTooLarge {
+			return nil, http.StatusRequestEntityTooLarge, tooBig
+		}
+		return nil, http.StatusForbidden, ""
+	}
+	if !s.checkPost(r) {
+		return nil, http.StatusForbidden, ""
+	}
+	f, _, err := r.FormFile("file")
+	if err != nil {
+		return nil, http.StatusUnprocessableEntity, "Choose an image."
+	}
+	defer f.Close()
+	data, err := io.ReadAll(f)
+	if err != nil {
+		s.log.Error("read an uploaded image", "err", err)
+		return nil, http.StatusInternalServerError, "The image could not be read. Try again."
+	}
+	return data, 0, ""
 }
 
 func (s *Server) addScreenshot(w http.ResponseWriter, r *http.Request) {
@@ -62,17 +98,12 @@ func (s *Server) addScreenshot(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxScreenshotBytes+64<<10)
-	if err := r.ParseMultipartForm(maxScreenshotBytes); err != nil {
-		if bodyStatus(err) == http.StatusRequestEntityTooLarge {
-			s.screenshotError(w, r, p, http.StatusRequestEntityTooLarge, "A screenshot can be at most 5 MB.")
-			return
-		}
-		s.errorPage(w, r, http.StatusForbidden, "Form expired", "Reload the page and try again.")
+	data, status, msg := s.postedImage(w, r, "screenshot")
+	if status == http.StatusForbidden {
+		s.errorPage(w, r, status, "Form expired", "Reload the page and try again.")
 		return
-	}
-	if !s.checkPost(r) {
-		s.errorPage(w, r, http.StatusForbidden, "Form expired", "Reload the page and try again.")
+	} else if status != 0 {
+		s.screenshotError(w, r, p, status, msg)
 		return
 	}
 	caption := strings.TrimSpace(r.FormValue("caption"))
@@ -87,17 +118,6 @@ func (s *Server) addScreenshot(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(have) >= maxScreenshots {
 		s.screenshotError(w, r, p, http.StatusConflict, fmt.Sprintf("A project has at most %d screenshots: remove one first.", maxScreenshots))
-		return
-	}
-	f, _, err := r.FormFile("file")
-	if err != nil {
-		s.screenshotError(w, r, p, http.StatusUnprocessableEntity, "Choose an image.")
-		return
-	}
-	data, err := io.ReadAll(f)
-	f.Close()
-	if err != nil {
-		s.serverError(w, r, err)
 		return
 	}
 	out, ext, wd, ht, err := reencode(data)
@@ -150,7 +170,7 @@ func (s *Server) screenshotError(w http.ResponseWriter, r *http.Request, p catal
 
 var shotName = regexp.MustCompile(`^([0-9a-f]{64})(\.png|\.jpg)$`)
 
-// screenshot serves a project's screenshot to whoever can see the project.
+// screenshot serves a project's screenshot, or its picture (icon.go), to whoever can see the project.
 // The name is the file's SHA-256, so it never changes and caches for good.
 func (s *Server) screenshot(w http.ResponseWriter, r *http.Request) {
 	m := shotName.FindStringSubmatch(r.PathValue("name"))
@@ -163,36 +183,43 @@ func (s *Server) screenshot(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if p.Icon != "" && m[1] == p.Icon && m[2] == ".png" {
+		s.serveImage(w, p, m[1], m[2])
+		return
+	}
 	shots, err := s.store.Screenshots(r.Context(), p.ID)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
 	for _, sc := range shots {
-		if sc.SHA256 != m[1] || sc.Ext != m[2] {
-			continue
-		}
-		f, err := s.blobs.Open(sc.SHA256, sc.Ext)
-		if err != nil {
-			s.log.Error("screenshot missing", "project", p.ID, "sha256", sc.SHA256, "err", err)
-			http.Error(w, "file unavailable", http.StatusInternalServerError)
+		if sc.SHA256 == m[1] && sc.Ext == m[2] {
+			s.serveImage(w, p, m[1], m[2])
 			return
 		}
-		defer f.Close()
-		ct := "image/png"
-		if sc.Ext == ".jpg" {
-			ct = "image/jpeg"
-		}
-		w.Header().Set("Content-Type", ct)
-		if p.State.Public() {
-			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		} else {
-			w.Header().Set("Cache-Control", "private, no-store")
-		}
-		io.Copy(w, f)
-		return
 	}
 	http.NotFound(w, r)
+}
+
+func (s *Server) serveImage(w http.ResponseWriter, p catalog.Project, sum, ext string) {
+	f, err := s.blobs.Open(sum, ext)
+	if err != nil {
+		s.log.Error("image missing", "project", p.ID, "sha256", sum, "err", err)
+		http.Error(w, "file unavailable", http.StatusInternalServerError)
+		return
+	}
+	defer f.Close()
+	ct := "image/png"
+	if ext == ".jpg" {
+		ct = "image/jpeg"
+	}
+	w.Header().Set("Content-Type", ct)
+	if p.State.Public() {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		w.Header().Set("Cache-Control", "private, no-store")
+	}
+	io.Copy(w, f)
 }
 
 // screenshotPath is where a screenshot is served.

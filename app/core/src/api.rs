@@ -15,6 +15,8 @@ pub struct Project {
     pub kind: String,
     pub name: String,
     pub author: String,
+    /// The address of its picture, a small square; empty if it has none.
+    pub icon: String,
     pub summary: String,
     pub description: String,
     pub license: String,

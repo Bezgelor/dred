@@ -45,6 +45,7 @@ func Run(t *testing.T, open func(t *testing.T) catalog.Store) {
 		{"NativeBuilds", testNativeBuilds},
 		{"Fingerprints", testFingerprints},
 		{"Screenshots", testScreenshots},
+		{"ProjectIcon", testProjectIcon},
 		{"DeleteAndDependents", testDeleteAndDependents},
 	}
 	for _, c := range cases {
@@ -941,6 +942,33 @@ func testScreenshots(t *testing.T, s catalog.Store) {
 	}
 	if got, _ := s.Screenshots(ctx, "gemini-lib"); len(got) != 1 || got[0].ID != b.ID {
 		t.Errorf("after delete: %+v", got)
+	}
+}
+
+func testProjectIcon(t *testing.T, s catalog.Store) {
+	seedCatalogue(t, s)
+	if err := s.SetProjectIcon(ctx, "nope", "aa"); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("an unknown project: %v", err)
+	}
+	if err := s.SetProjectIcon(ctx, "gemini-lib", "aa"); err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.Project(ctx, "gemini-lib")
+	if err != nil || p.Icon != "aa" {
+		t.Fatalf("set: %q %v", p.Icon, err)
+	}
+	p.Summary, p.Icon = "Edited", ""
+	if err := s.UpdateProject(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ = s.Project(ctx, "gemini-lib"); p.Icon != "aa" || p.Summary != "Edited" {
+		t.Errorf("an edit of the details lost the picture: %+v", p)
+	}
+	if err := s.SetProjectIcon(ctx, "gemini-lib", ""); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ = s.Project(ctx, "gemini-lib"); p.Icon != "" {
+		t.Errorf("after removing: %q", p.Icon)
 	}
 }
 

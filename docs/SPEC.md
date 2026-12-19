@@ -282,7 +282,8 @@ needs the author's permission; DRED mirrors only what the licence allows (decisi
 ### 3.2 Projects and releases
 
 * **Project:** id (stable, URL-safe), kind (addon or module), name, summary, description (Markdown, sanitised),
-  categories, owners (one or more accounts), licence (SPDX, required), links (source, issues, Discord), screenshots
+  categories, owners (one or more accounts), licence (SPDX, required), links (source, issues, Discord), a picture (one
+  square, cut from the middle of the upload and scaled down to 256 pixels), screenshots
   (re-encoded on upload to PNG or JPEG, size-limited; the re-encoding is what strips metadata), state (draft, listed, hidden, archived).
 * **Release:** version (strict SemVer, unique per project), channel (release, beta, alpha), the client API
   version(s) it declares (from `toc.xml`), the Bezgelor versions it needs (if any), dependencies (from
@@ -308,7 +309,7 @@ Every upload runs these, in order, in a job that never runs the uploaded content
 
 | Check | Addons | Modules |
 |---|---|---|
-| Size limit (addons 20 MB, modules 10 MB, screenshots 5 MB each) | yes | yes |
+| Size limit (addons 20 MB, modules 10 MB, pictures and screenshots 5 MB each) | yes | yes |
 | Archive safety: no absolute paths, `..`, drive letters, symlinks, hard links or alternate data streams; one top folder; entry count and expanded size limits (zip bombs) | yes | yes |
 | Extension allowlist: `.lua`, `.xml`, `.tga`, `.png`, `.dds`, `.ttf`, `.txt`, `.md`, `.json`; anything else refuses the upload | yes | source files only (`.ex`, `.exs`, `.eex`, `.heex`, `.md`, `.json`, migrations); no `.beam`, no native code, no `@on_load`, no NIF or port |
 | Manifest: `toc.xml` parses, its `Name` matches the folder, its `Version` matches `dred.json` and the release; `APIVersion` recorded | yes | `use Bezgelor.Module` manifest extracted with a parser, not by compiling |
@@ -544,7 +545,8 @@ styling is DRED's own.
   Addons**, **Discover** and **Browse**. My Addons and Browse are tables with a name, one action, and facts in columns.
   Less common actions are in a "⋮" menu. An addon's page has a head with its facts and main button, then Overview,
   Changelog, Gallery and Versions. Server and Native mods get tabs when they are built (6.4, 1.4).
-  Left out: comments, stars, groups and sync, which need accounts in the app or something new on the server.
+  Left out: stars, groups and sync, which need accounts in the app or something new on the server, and comments: an
+  addon's page sends players to its Discord instead (Kaihanga, 2026-12-19).
   A website "Install" button opens the app through a `dred://install/<project id>` link. The link only shows that
   addon's page, in the running app if there is one (a second start hands it over and exits); installing stays a click.
   A link whose id is not a project id is ignored. A player who has not chosen an addons folder does that first. The
@@ -554,7 +556,7 @@ styling is DRED's own.
   banner of popular addons the player does not have, one at a time; rows of cards for the latest and the popular
   addons, each with "View all"; and the categories those lists hold. Only addons with a release made for the client's
   API version are shown. It needs nothing from the server that Browse does not. There are no paid places. Staff picks
-  and addon pictures come later (a tile with the first letter stands in): each needs something new on the server.
+  come later: they need something new on the server. An addon without a picture (3.2) shows its first letter.
 * **What DRED adds:** a trust marker on every row and version (signed, reviewed by a person, runs outside the sandbox,
   unmanaged), an update badge on the rail, a "matches my client's API version" filter on by default, dependencies
   installed with the addon, a visible signature, backup and write sequence during updates, and roll back.

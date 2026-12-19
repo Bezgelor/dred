@@ -521,6 +521,7 @@ type editData struct {
 	// Screenshots, managed on the same page with forms of their own.
 	Shots     []catalog.Screenshot
 	ShotError string
+	IconError string // the project's picture (icon.go)
 	// A built native mod's build settings, for moderators (native.go).
 	Native  *nativeForm
 	Recipes []nativeRecipe

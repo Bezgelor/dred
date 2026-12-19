@@ -131,6 +131,7 @@ func (s *Server) parseTemplates() error {
 		"join":     strings.Join,
 		"ints":     joinInts,
 		"initial":  initial,
+		"icon":     iconPath,
 		"short":    func(s string) string { return s[:min(12, len(s))] },
 		"add":      func(a, b int) int { return a + b },
 		"plural": func(n int, one, many string) string {
@@ -203,6 +204,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /p/{id}/edit", s.publisher(s.editForm))
 	mux.HandleFunc("POST /p/{id}/edit", s.publisher(s.editSave))
 	mux.HandleFunc("POST /p/{id}/screenshots", s.publisher(s.addScreenshot))
+	mux.HandleFunc("POST /p/{id}/picture", s.publisher(s.saveIcon))
+	mux.HandleFunc("POST /p/{id}/picture/delete", s.publisher(s.deleteIcon))
 	mux.HandleFunc("POST /p/{id}/native", s.staff(s.saveNative))
 	mux.HandleFunc("POST /p/{id}/native/build", s.staff(s.buildTag))
 	mux.HandleFunc("POST /p/{id}/screenshots/{sid}/delete", s.publisher(s.deleteScreenshot))
