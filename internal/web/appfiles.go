@@ -1,9 +1,12 @@
 package web
 
 import (
+	"html/template"
 	"net/http"
 	"os"
 	"regexp"
+
+	"dred/internal/catalog"
 )
 
 // appFeed is the list of the newest desktop app, as Tauri's updater reads it.
@@ -45,6 +48,20 @@ func (s *Server) appFile(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	}
 	http.ServeContent(w, r, name, st.ModTime(), f)
+}
+
+// installLink opens the addon in the desktop app (spec 6.5), or is empty while this
+// DRED offers no app: a link nothing answers would only puzzle people.
+func (s *Server) installLink(p catalog.Project) template.URL {
+	if p.Kind != catalog.KindAddon || !p.State.Public() {
+		return ""
+	}
+	f, err := openAppFile(s.cfg.AppDir(), appFeed)
+	if err != nil {
+		return ""
+	}
+	f.Close()
+	return template.URL("dred://install/" + p.ID) // an id is lowercase letters, digits and hyphens
 }
 
 // openAppFile opens a file inside dir, not following a link out of it.

@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/base64"
 	"errors"
+	"html/template"
 	"io"
 	"net/http"
 	"net/url"
@@ -149,6 +150,7 @@ type projectData struct {
 	Releases   []catalog.Release
 	Latest     []channelLatest
 	Current    *catalog.Release
+	Install    template.URL // opens it in the desktop app; empty if this DRED offers none
 	Dependents []string
 	CanUpload  bool
 	CanEdit    bool
@@ -208,6 +210,7 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(d.Latest) > 0 {
 		d.Current = &d.Latest[0].Release
+		d.Install = s.installLink(p)
 	}
 	if d.Shots, err = s.store.Screenshots(r.Context(), p.ID); err != nil {
 		s.serverError(w, r, err)

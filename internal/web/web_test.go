@@ -3896,3 +3896,36 @@ func TestAppFiles(t *testing.T) {
 		}
 	}
 }
+
+// The Install button shows once DRED offers the app and the addon has a release to install.
+func TestInstallButton(t *testing.T) {
+	data := t.TempDir()
+	a := newApp(t, func(c *config.Config) { c.DataDir = data })
+	staff, anon := a.browser(), a.browser()
+	staff.signInStaff()
+	createFieldKit(t, staff, "listed")
+	const page, link = "/p/bezgelor-field-kit", `href="dred://install/bezgelor-field-kit"`
+	shown := func(when string, want bool) {
+		t.Helper()
+		resp, body := anon.get(page)
+		if resp.StatusCode != http.StatusOK || strings.Contains(body, link) != want {
+			t.Errorf("%s: %d, install link shown %v, want %v", when, resp.StatusCode, !want, want)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(data, "app"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	feed := filepath.Join(data, "app", "latest.json")
+	if err := os.WriteFile(feed, []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	shown("no release", false)
+	if resp, body := staff.upload("bezgelor-field-kit", fieldKitZip(t, "1.2.0", "release"), nil); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("upload: %d %s", resp.StatusCode, body)
+	}
+	shown("app and release", true)
+	if err := os.Remove(feed); err != nil {
+		t.Fatal(err)
+	}
+	shown("no app", false)
+}

@@ -381,7 +381,8 @@ How the keys are made, kept and replaced is planned in [SIGNING.md](SIGNING.md) 
 
 Search (name, summary, author, category), filters (kind, category, API version, channel), sort (updated, downloads,
 name), project page (description, screenshots, versions with changelogs, dependencies and dependents, licence,
-links, owners, compatibility badge for modules), author page, "works with this server" for addons that talk to the
+links, owners, compatibility badge for modules; an **Install** button that opens an addon in the desktop app, 6.5,
+shown once this DRED offers the app, 6.3), author page, "works with this server" for addons that talk to the
 server (the Field Kit's `bezgelor` field), and an **open read API** (JSON, no key, cached): projects, releases,
 files, signed records, fingerprints. Rate-limited per address, never per key.
 
