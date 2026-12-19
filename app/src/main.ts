@@ -88,6 +88,7 @@ async function busy(b: HTMLButtonElement | null, run: () => Promise<unknown>): P
 
 let state: Overview = { server: "", addons_dir: null, installed: [], version: "" };
 let updates: Update[] = [];
+let folders: Folder[] = []; // as the last scan found them
 let page = 1;
 
 async function refresh(): Promise<void> {
@@ -96,10 +97,10 @@ async function refresh(): Promise<void> {
   $("server").textContent = state.server;
   $("addons-dir").textContent = state.addons_dir ?? "not chosen";
   $("managed-count").textContent = String(state.installed.length);
-  renderInstalled([]);
+  renderInstalled();
 }
 
-function renderInstalled(folders: Folder[]): void {
+function renderInstalled(): void {
   const rows = $("installed-rows");
   rows.replaceChildren();
   if (!state.addons_dir) {
@@ -122,16 +123,16 @@ function renderInstalled(folders: Folder[]): void {
     const how = i.how === "adopted" ? chip("Adopted · matched to DRED", "t-ok") : chip("Signed · checked", "t-ok");
     rows.append(el("div", "row", el("div", "", el("div", "nm", i.name), el("div", "desc", i.folders.join(", ")), el("div", "chips", how, chip(i.channel), chip(i.version))), act));
   }
-  for (const f of folders.filter((f) => f.how === "unmanaged")) {
+  const owned = new Set(state.installed.flatMap((i) => i.folders.map((f) => f.toLowerCase())));
+  for (const f of folders.filter((f) => f.how === "unmanaged" && !owned.has(f.name.toLowerCase()))) {
     rows.append(el("div", "row", el("div", "", el("div", "nm", f.name), el("div", "chips", chip("Not managed · no match on DRED", "t-warn"))), el("div", "act", el("small", "", "left as it is"))));
   }
   if (!rows.childElementCount) rows.append(el("p", "note", "Nothing installed yet. Browse to find addons."));
 }
 
 async function scan(): Promise<void> {
-  const folders = await call<Folder[]>("scan");
+  folders = await call<Folder[]>("scan");
   await refresh();
-  renderInstalled(folders);
   const adopted = folders.filter((f) => f.how === "adopted").length;
   log(`Scanned ${folders.length} folders; ${adopted} matched to DRED.`, "ok");
 }
@@ -146,7 +147,7 @@ async function checkUpdates(): Promise<void> {
   const banner = $("updates-banner");
   banner.hidden = n === 0;
   banner.textContent = n === 1 ? "1 update ready." : `${n} updates ready.`;
-  renderInstalled([]);
+  renderInstalled();
   log(n ? `${n} update${n === 1 ? "" : "s"} found.` : "Everything is up to date.", "ok");
 }
 
@@ -216,6 +217,7 @@ async function showFolders(): Promise<void> {
 async function useFolder(path: string): Promise<void> {
   const leaving = state.addons_dir && state.addons_dir !== path && state.installed.length;
   await call("set_addons_dir", { path });
+  if (state.addons_dir !== path) folders = [];
   log(leaving ? `Using ${path}. The addons in the old folder are no longer tracked; their files are untouched.` : `Using ${path}.`, "ok");
   await refresh();
   await showFolders();
