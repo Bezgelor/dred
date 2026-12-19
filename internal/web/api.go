@@ -86,6 +86,8 @@ type apiRelease struct {
 	// installs in the client folder; the app installs those and nothing else.
 	ClientBuild int              `json:"client_build,omitempty"`
 	Files       []apiReleaseFile `json:"files,omitempty"`
+	// An addon's folder fingerprint (spec 6.1): files lists its files then, by path under the addons folder.
+	FolderSHA256 string `json:"folder_sha256,omitempty"`
 }
 
 type apiReleaseFile struct {
@@ -123,7 +125,7 @@ func (s *Server) toAPIRelease(ctx context.Context, r catalog.Release) apiRelease
 	a := apiRelease{Project: r.ProjectID, Version: r.Version.String(), Channel: r.Channel, State: r.State, WithdrawnReason: r.WithdrawnReason, SourceURL: r.SourceURL,
 		APIVersions: r.APIVersions, Bezgelor: r.Bezgelor, Dependencies: r.Dependencies, Changelog: r.Changelog,
 		PublishedAt: r.PublishedAt, Downloads: r.Downloads}
-	a.ClientBuild = r.ClientBuild
+	a.ClientBuild, a.FolderSHA256 = r.ClientBuild, r.FolderSHA256
 	for _, f := range r.Files {
 		a.Files = append(a.Files, apiReleaseFile{Name: f.Name, SHA256: f.SHA256, Size: f.Size})
 	}

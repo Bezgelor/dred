@@ -8,6 +8,8 @@ package addonzip
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -364,4 +366,56 @@ func reviewFlags(files map[string]*zip.File) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// FileSum is one file of an addon zip, by its path under the addons folder
+// (Folder/sub/name), with its SHA-256 and size.
+type FileSum struct {
+	Path   string
+	SHA256 string
+	Size   int64
+}
+
+// Fingerprint hashes every file of an addon zip and combines them into the
+// folder's fingerprint (spec 6.1), which the app computes the same way over an
+// installed folder to recognise an addon put there by hand: the SHA-256 of
+// one line per file, "path<TAB>sha256<LF>", sorted by path. Folders are not
+// files; paths keep their case.
+func Fingerprint(data []byte) ([]FileSum, string, error) {
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return nil, "", fmt.Errorf("not a zip file: %w", err)
+	}
+	var out []FileSum
+	for _, f := range zr.File {
+		if f.FileInfo().IsDir() {
+			continue
+		}
+		if !safeName(f.Name) {
+			return nil, "", fmt.Errorf("unsafe path %q", f.Name)
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return nil, "", err
+		}
+		h := sha256.New()
+		n, err := io.Copy(h, io.LimitReader(rc, maxExpanded+1))
+		rc.Close()
+		if err != nil {
+			return nil, "", fmt.Errorf("%s: %w", f.Name, err)
+		}
+		out = append(out, FileSum{Path: path.Clean(f.Name), SHA256: hex.EncodeToString(h.Sum(nil)), Size: n})
+	}
+	return out, FolderSum(out), nil
+}
+
+// FolderSum combines file sums into a folder's fingerprint (see Fingerprint).
+func FolderSum(files []FileSum) string {
+	sorted := append([]FileSum(nil), files...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Path < sorted[j].Path })
+	h := sha256.New()
+	for _, f := range sorted {
+		io.WriteString(h, f.Path+"\t"+f.SHA256+"\n")
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }

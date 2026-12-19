@@ -458,6 +458,11 @@ third-party authors.**
   and the prefix `bezgelor-linux.sh` creates); the Wine or CrossOver bottle on macOS; or a folder the player picks.
 * **Adopts what is there:** hashes each installed addon's files and matches them against DRED's fingerprints
   (SHA-256 per file, combined per folder), so addons installed by hand become managed.
+  Built on the server (2026-12-18): every addon release lists its files (path under the addons folder such as
+  `BezgelorFieldKit/toc.xml`, SHA-256, size) in its API record, with `folder_sha256`, the SHA-256 of one line per
+  file, `path<TAB>sha256<LF>`, sorted by path (folders are not files; paths keep their case). Releases stored before
+  this are fingerprinted at start. `POST /api/v1/fingerprints` with `{"folders": [...]}` (at most 500) answers which
+  published releases of public projects have those fingerprints; nothing about the asker is kept.
 * **Installs, updates, removes**, per addon: channel choice (release, beta, alpha), required dependencies installed
   with it, incompatible ones refused, "update all", and a backup of the addon folder (and its saved settings) before
   each update, with one-click rollback.

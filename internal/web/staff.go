@@ -390,6 +390,9 @@ func (s *Server) publish(ctx context.Context, p catalog.Project, actor int64, ad
 	if err != nil {
 		return catalog.Release{}, &refusal{http.StatusUnprocessableEntity, err.Error()}, nil
 	}
+	if rel.Files, rel.FolderSHA256, err = fingerprint(in.Data); err != nil {
+		return catalog.Release{}, &refusal{http.StatusUnprocessableEntity, "The zip was refused: " + err.Error() + "."}, nil
+	}
 	if in.WantVersion != "" && in.WantVersion != m.Version.String() {
 		who := in.WantedBy
 		if who == "" {

@@ -347,7 +347,8 @@ type Release struct {
 	State           ReleaseState
 	WithdrawnReason string
 	ClientBuild     int           // a native mod's target client build (spec 1.4); 0 for other kinds
-	Files           []ReleaseFile // what a native mod installs in the client folder; empty for other kinds
+	Files           []ReleaseFile // every file it installs: a native mod's in the client folder, an addon's under the addons folder
+	FolderSHA256    string        // an addon's folder fingerprint (spec 6.1); empty for other kinds or until computed
 	KeyID           string        // the key that signed its record (spec 3.5); empty if unsigned
 	Signature       []byte        // Ed25519 signature of the release record
 	HoldReason      string        // why a person must look at it before it is published (spec 3.4)
@@ -593,6 +594,12 @@ type Store interface {
 	// NativeBuild is a native project's build settings; ErrNotFound if none.
 	NativeBuild(ctx context.Context, projectID string) (NativeBuild, error)
 	SetNativeBuild(ctx context.Context, nb NativeBuild) error
+	// ReleasesByFolder finds the published releases whose folder fingerprint is one of sums.
+	ReleasesByFolder(ctx context.Context, sums []string) ([]Release, error)
+	// Unfingerprinted lists addon releases (not deleted) without a folder fingerprint, oldest first.
+	Unfingerprinted(ctx context.Context, limit int) ([]Release, error)
+	// SetFingerprint records a release's file list and folder fingerprint, once.
+	SetFingerprint(ctx context.Context, releaseID int64, folderSHA256 string, files []ReleaseFile) error
 	// FinishCheck ends a release's wait in the scan queue: to published (signed
 	// as given) or to held, whose reason the release already carries.
 	// ErrNotFound when the release is not checking.

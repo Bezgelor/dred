@@ -241,6 +241,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/projects/{id}/releases", s.limited(s.apiReleases))
 	mux.HandleFunc("POST /api/v1/projects/{id}/releases", s.limited(s.apiUpload))
 	mux.HandleFunc("GET /api/v1/projects/{id}/releases/{version}", s.limited(s.apiRelease))
+	mux.HandleFunc("POST /api/v1/fingerprints", s.limited(s.apiFingerprints))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusNotFound, "not found")
 	})

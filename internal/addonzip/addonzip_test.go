@@ -3,6 +3,8 @@ package addonzip
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 	"testing"
 )
@@ -168,5 +170,34 @@ func TestReviewFlags(t *testing.T) {
 	m, err = Inspect(makeZip(t, entry{name: "BezgelorFieldKit/toc.xml", body: toc}, entry{name: "BezgelorFieldKit/README.md", body: "uses MarketplaceLib"}))
 	if err != nil || len(m.Flags) != 0 {
 		t.Fatalf("README: %v %v", m.Flags, err)
+	}
+}
+
+func TestFingerprint(t *testing.T) {
+	// A fixed example, so the app's implementation can check itself against it.
+	a := makeZip(t, entry{name: "Kit/"}, entry{name: "Kit/toc.xml", body: "toc"}, entry{name: "Kit/sub/a.lua", body: "-- a"})
+	files, folder, err := Fingerprint(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 2 || files[0].Path != "Kit/toc.xml" || files[0].Size != 3 || files[1].Path != "Kit/sub/a.lua" {
+		t.Fatalf("files: %+v", files)
+	}
+	sum := func(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToString(h[:]) }
+	want := sum("Kit/sub/a.lua\t" + sum("-- a") + "\nKit/toc.xml\t" + sum("toc") + "\n")
+	if folder != want || files[0].SHA256 != sum("toc") {
+		t.Errorf("folder %s, want %s", folder, want)
+	}
+	// The order in the zip does not matter; a changed byte does.
+	b := makeZip(t, entry{name: "Kit/sub/a.lua", body: "-- a"}, entry{name: "Kit/toc.xml", body: "toc"})
+	if _, fb, _ := Fingerprint(b); fb != folder {
+		t.Errorf("order changed the fingerprint")
+	}
+	c := makeZip(t, entry{name: "Kit/sub/a.lua", body: "-- b"}, entry{name: "Kit/toc.xml", body: "toc"})
+	if _, fc, _ := Fingerprint(c); fc == folder {
+		t.Errorf("a changed file kept the fingerprint")
+	}
+	if _, _, err := Fingerprint(makeZip(t, entry{name: "../x", body: "x"})); err == nil {
+		t.Errorf("an unsafe path was fingerprinted")
 	}
 }

@@ -43,6 +43,7 @@ func Run(t *testing.T, open func(t *testing.T) catalog.Store) {
 		{"Builds", testBuilds},
 		{"ScanQueue", testScanQueue},
 		{"NativeBuilds", testNativeBuilds},
+		{"Fingerprints", testFingerprints},
 		{"Screenshots", testScreenshots},
 		{"DeleteAndDependents", testDeleteAndDependents},
 	}
@@ -1059,5 +1060,41 @@ func testNativeBuilds(t *testing.T, s catalog.Store) {
 	}
 	if all, _ := s.Releases(ctx, "gemini-lib", false); len(all) == 0 || all[0].Version != ver || len(all[0].Files) != 2 {
 		t.Errorf("native release in the list: %+v", all)
+	}
+}
+
+func testFingerprints(t *testing.T, s catalog.Store) {
+	owner := seedCatalogue(t, s)
+	before, err := s.Unfingerprinted(ctx, 100)
+	if err != nil || len(before) == 0 {
+		t.Fatalf("seeded releases without fingerprints: %d %v", len(before), err)
+	}
+	ver, _ := catalog.ParseVersion("5.0.0")
+	files := []catalog.ReleaseFile{{Name: "Gemini/toc.xml", SHA256: "aa", Size: 3}}
+	r, err := s.CreateRelease(ctx, catalog.Release{ProjectID: "gemini-lib", Version: ver, Channel: catalog.ChannelRelease, FileSHA256: "44", FileSize: 1, FileName: "g.zip",
+		State: catalog.ReleasePublished, PublishedAt: time.Unix(1_800_400_000, 0), Files: files, FolderSHA256: "f1", UploadedBy: owner.ID, CreatedAt: time.Unix(1_800_400_000, 0)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.ReleasesByFolder(ctx, []string{"f1", "nothing"})
+	if err != nil || len(got) != 1 || got[0].ID != r.ID {
+		t.Fatalf("by folder: %+v %v", got, err)
+	}
+	if one, _ := s.Release(ctx, "gemini-lib", ver); len(one.Files) != 1 || one.FolderSHA256 != "f1" {
+		t.Errorf("addon release files: %+v", one)
+	}
+	old := before[0]
+	if err := s.SetFingerprint(ctx, old.ID, "f0", []catalog.ReleaseFile{{Name: "X/toc.xml", SHA256: "bb", Size: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetFingerprint(ctx, old.ID, "f9", nil); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("a second fingerprint: %v", err)
+	}
+	after, _ := s.Unfingerprinted(ctx, 100)
+	if len(after) != len(before)-1 {
+		t.Errorf("unfingerprinted %d after one, want %d", len(after), len(before)-1)
+	}
+	if got, _ := s.ReleasesByFolder(ctx, nil); got != nil {
+		t.Errorf("no folders asked: %+v", got)
 	}
 }

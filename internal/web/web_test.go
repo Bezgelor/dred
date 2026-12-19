@@ -39,6 +39,7 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 
+	"dred/internal/addonzip"
 	"dred/internal/auth"
 	"dred/internal/blob"
 	"dred/internal/catalog"
@@ -3794,5 +3795,69 @@ func TestMirrors(t *testing.T) {
 	a.srvr.Wait()
 	if in := inputs(); len(in) != 2 || in[1]["version"] != "1.1.0" {
 		t.Errorf("the webhook's build: %v", in)
+	}
+}
+
+// --- Fingerprints for the app (spec 6.1) ------------------------------------------
+
+func TestFingerprints(t *testing.T) {
+	ctx := context.Background()
+	a := newApp(t, nil)
+	staff, anon := a.browser(), a.browser()
+	staff.signInStaff()
+	createFieldKit(t, staff, "listed")
+	// A release stored before fingerprints were kept: the backfill reads its file.
+	sum, size, err := a.srvr.blobs.Put(bytes.NewReader(fieldKitZip(t, "1.1.14", "release")), ".zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v114, _ := catalog.ParseVersion("1.1.14")
+	if _, err := a.store.CreateRelease(ctx, catalog.Release{ProjectID: "bezgelor-field-kit", Version: v114, Channel: catalog.ChannelRelease, FileSHA256: sum, FileSize: size,
+		FileName: "k.zip", State: catalog.ReleasePublished, PublishedAt: a.now(), CreatedAt: a.now()}); err != nil {
+		t.Fatal(err)
+	}
+	a.srvr.Backfill(ctx)
+	seeded, err := a.store.Release(ctx, "bezgelor-field-kit", v114)
+	if err != nil || seeded.FolderSHA256 == "" || len(seeded.Files) == 0 || !strings.HasPrefix(seeded.Files[0].Name, "BezgelorFieldKit/") {
+		t.Fatalf("backfilled release: %+v %v", seeded, err)
+	}
+	// An upload is fingerprinted as it is stored.
+	zip := fieldKitZip(t, "1.2.0", "release")
+	if resp, body := staff.upload("bezgelor-field-kit", zip, nil); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("upload: %d %s", resp.StatusCode, body)
+	}
+	v120, _ := catalog.ParseVersion("1.2.0")
+	rel, _ := a.store.Release(ctx, "bezgelor-field-kit", v120)
+	_, want, _ := addonzip.Fingerprint(zip)
+	if rel.FolderSHA256 != want {
+		t.Fatalf("upload fingerprint %q, want %q", rel.FolderSHA256, want)
+	}
+	post := func(body string) (*http.Response, string) {
+		req, _ := http.NewRequest(http.MethodPost, a.srv.URL+"/api/v1/fingerprints", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		return anon.do(req)
+	}
+	resp, body := post(`{"folders": ["` + want + `", "` + strings.Repeat("0", 64) + `"]}`)
+	var out struct {
+		Matches []struct{ Folder, Project, Version, URL string } `json:"matches"`
+	}
+	json.Unmarshal([]byte(body), &out)
+	if resp.StatusCode != http.StatusOK || len(out.Matches) != 1 || out.Matches[0].Project != "bezgelor-field-kit" || out.Matches[0].Version != "1.2.0" {
+		t.Errorf("fingerprint lookup: %d %s", resp.StatusCode, body)
+	}
+	if _, body := anon.get("/api/v1/projects/bezgelor-field-kit/releases/1.2.0"); !strings.Contains(body, `"folder_sha256": "`+want+`"`) || !strings.Contains(body, `"BezgelorFieldKit/toc.xml"`) {
+		t.Errorf("the release API lacks the fingerprint: %s", body)
+	}
+	for _, bad := range []string{`{"folders": ["XYZ"]}`, `not json`, `{"folders": [` + strings.Repeat(`"`+want+`",`, 500) + `"` + want + `"]}`} {
+		if resp, _ := post(bad); resp.StatusCode < 400 {
+			t.Errorf("bad request %.40q: %d", bad, resp.StatusCode)
+		}
+	}
+	// A hidden project's releases are not matched.
+	if resp, _ := staff.post("/p/bezgelor-field-kit/state", url.Values{"state": {"hidden"}, "reason": {"test"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("hide: %d", resp.StatusCode)
+	}
+	if _, body := post(`{"folders": ["` + want + `"]}`); !strings.Contains(body, `"matches": []`) {
+		t.Errorf("a hidden project matched: %s", body)
 	}
 }
