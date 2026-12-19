@@ -109,7 +109,10 @@ systemd-run --pipe --wait --quiet -p User=dred -p SupplementaryGroups=dred-signe
 
 `deploy/dred-backup` sends the databases, release files, settings and the signing log to another machine every night. It
 keeps 7 days, 5 weeks and 12 months. Restic encrypts it all first. With a Hetzner Storage Box, give root an SSH key of
-its own, add it to the box, and connect once to accept the box's host key. Then:
+its own, add it to the box, and connect once to accept the box's host key, after checking it against the ones Hetzner
+publishes. A box shared with other things needs a sub-account for DRED with a folder of its own, SSH on, and access from
+outside Hetzner's network left off: the key is then added from the server itself, with
+`ssh -p 23 USER@BOX install-ssh-key < KEY.pub` and the sub-account's password, once. Then:
 
 ```sh
 install -m 755 deploy/dred-backup /usr/local/sbin/
