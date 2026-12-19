@@ -1,6 +1,8 @@
 //! The DRED app's shell: Tauri commands that hand the UI's requests to the
 //! core and its answers back. Nothing here touches files itself.
 
+mod update;
+
 use dred_core::api::{Client, Project, ProjectList, Release};
 use dred_core::folders::{self, Candidate};
 use dred_core::manager::{Folder, Manager, Update};
@@ -9,7 +11,7 @@ use dred_core::state::{self, Installed};
 use serde::Serialize;
 use std::path::PathBuf;
 use tauri::async_runtime::Mutex;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 /// The manager does one change at a time; browsing uses its own client and
 /// never waits for one.
@@ -31,6 +33,8 @@ struct Overview {
     addons_dir: Option<PathBuf>,
     installed: Vec<Installed>,
     version: &'static str,
+    /// This build looks for new versions of itself.
+    self_update: bool,
 }
 
 #[tauri::command]
@@ -41,6 +45,7 @@ async fn overview(app: State<'_, App>) -> Answer<Overview> {
         addons_dir: m.state.addons_dir.clone(),
         installed: m.state.installed.clone(),
         version: env!("CARGO_PKG_VERSION"),
+        self_update: update::Source::built_in().is_some(),
     })
 }
 
@@ -120,6 +125,31 @@ async fn remove(app: State<'_, App>, id: String) -> Answer<()> {
     app.manager.lock().await.remove(&id).map_err(text)
 }
 
+/// A newer version of the app itself.
+#[derive(Serialize)]
+struct NewApp {
+    version: String,
+    notes: String,
+}
+
+#[tauri::command]
+async fn app_update(handle: AppHandle) -> Answer<Option<NewApp>> {
+    let found = update::find(&handle).await.map_err(text)?;
+    Ok(found.map(|u| NewApp { version: u.version, notes: u.body.unwrap_or_default() }))
+}
+
+/// Installs the version the player was shown, and starts it.
+#[tauri::command]
+async fn install_app_update(handle: AppHandle, app: State<'_, App>, version: String) -> Answer<()> {
+    let found = update::find(&handle).await.map_err(text)?.filter(|u| u.version == version);
+    let u = found.ok_or("that version is no longer on offer; check again")?;
+    let bytes = u.download(|_, _| {}, || {}).await.map_err(|e| format!("the app was not updated: {e}"))?;
+    // Held until the app is gone, so that no addon is left half changed.
+    let _busy = app.manager.lock().await;
+    u.install(bytes).map_err(|e| format!("the app was not updated: {e}"))?;
+    handle.restart()
+}
+
 pub fn run() {
     let manager = Manager::open(&state::data_dir()).unwrap_or_else(|e| {
         // A state file the app cannot read must not stop it: start clean and keep the old file.
@@ -131,6 +161,7 @@ pub fn run() {
     let (api, keys) = (manager.api(), manager.keys());
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(App { manager: Mutex::new(manager), api, keys })
         .invoke_handler(tauri::generate_handler![
             overview,
@@ -143,7 +174,9 @@ pub fn run() {
             updates,
             update_all,
             rollback,
-            remove
+            remove,
+            app_update,
+            install_app_update
         ])
         .run(tauri::generate_context!())
         .expect("the app failed to start");

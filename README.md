@@ -69,7 +69,7 @@ secrets in the environment.
 |---|---|---|---|
 | `listen` | `DRED_LISTEN` | `127.0.0.1:8080` | Listen address |
 | `base_url` | `DRED_BASE_URL` | `http://localhost:8080` | Public origin. Redirect URIs use it, and an `https` origin makes cookies Secure |
-| `data_dir` | `DRED_DATA_DIR` | `data` | Holds `dred.db` and `files/` |
+| `data_dir` | `DRED_DATA_DIR` | `data` | Holds `dred.db`, `files/` and, for the desktop app's own updates, `app/` |
 | `database` | `DRED_DATABASE` | `<data_dir>/dred.db` | SQLite file |
 | `postgres` | `DRED_POSTGRES` | none | PostgreSQL URL; when set, DRED uses it instead of the SQLite file. Keep it in the environment, since it may hold a password |
 | `site_name` | `DRED_SITE_NAME` | `DRED` | Name shown on pages |

@@ -17,6 +17,7 @@
   </nav>
   <main class="main">
     <section class="left">
+      <div class="banner offer" id="app-update" hidden></div>
       <section class="view" id="view-installed">
         <div class="search"><span class="heading">Installed</span><button class="btn ghost" id="check">Check for updates</button><button class="btn" id="update-all" hidden>Update all</button></div>
         <div class="banner" id="updates-banner" hidden></div>
@@ -37,6 +38,7 @@
         <div class="rows" id="folder-rows"></div>
         <div class="search"><button class="btn" type="button" id="pick">Choose a folder…</button></div>
         <form class="search" id="folder-form"><input id="folder-path" placeholder="Or type the full path of an Addons folder" autocomplete="off"><button class="btn" type="submit">Use this folder</button></form>
+        <p class="note" id="self-update" hidden>This build of DRED does not update itself.</p>
       </section>
     </section>
     <aside class="side">

@@ -24,7 +24,11 @@ cargo build --release --features custom-protocol -p dred-app
 The app trusts only the release keys built into it (`core/src/record.rs`). A debug build also takes one key from
 `DRED_APP_DEV_KEY` (`key_id:base64`, as `GET /api/v1/key` shows it), for working against a local DRED.
 
+The app updates itself with files signed by the key in `src-tauri/src/update.rs`, which is empty for now, so it does
+not look for updates. A debug build takes a key and a feed from `DRED_APP_DEV_UPDATE_KEY` and
+`DRED_APP_DEV_UPDATE_FEED` instead. `cargo test -p dred-app` checks what it refuses; it needs the GUI libraries.
+
 ## Not yet in it
 
-Native mods (with the player's consent screen), the signed self-update, the launcher and client set-up of spec 6.4,
-and code signing.
+Native mods (with the player's consent screen), installers and their signatures, the launcher and client set-up of
+spec 6.4, and code signing.

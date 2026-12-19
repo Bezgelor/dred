@@ -24,7 +24,7 @@ The tradeoff: the standby is a second key that could be stolen, and it must be f
 from now. The yearly check below is for that.
 
 These keys sign addon releases only. The app's own updates are signed with a different key, not kept on the DRED host,
-so that taking over DRED never lets anyone replace the app. That key is planned with the self-update.
+so that taking over DRED never lets anyone replace the app. See "The app's own updates" below.
 
 ## Making them
 
@@ -112,13 +112,29 @@ Step 3 comes before step 4, or the new app would refuse the whole catalogue.
 **Nothing went wrong.** Keys are not replaced on a schedule: each change needs every player to update. Once a year, open
 both copies of the standby offline, check the key id, and write down the date.
 
+## The app's own updates
+
+The **update key** signs new versions of the app. The app holds one, in
+`KEY` in `app/src-tauri/src/update.rs`, and it is empty until the key is made, so no build updates itself yet. It is a
+minisign key, as Tauri's tools make it.
+
+* It is made and used on the computer that makes the releases, behind a passphrase, with one encrypted backup kept
+  apart. It is never put on the DRED host or given to the build runners.
+* DRED only hands the files out. They go into `<data_dir>/app/`: the feed, `latest.json`, and the files it names,
+  served at `/app/`. With no feed there, DRED answers that nothing is newer.
+* Someone who controls DRED can withhold an update, and nothing more: the app refuses a file signed with another key, a
+  changed file, a signature that names no version, and an old file announced under a new number.
+* The app trusts one update key at a time. To change it, sign one last release with the old key that carries the new
+  one. If the key is lost, installed apps cannot be updated and players must download the app again; if it leaks,
+  do the same at once, and take the feed down first.
+
 ## Still to build
 
 * **Signing published releases again** (step 3 above). No command does it today. The service already allows it: it
   refuses a *different* file for a version, not the same one twice. The same command would sign any release published
   before DRED had a signer, which the app refuses.
-* **The app's self-update.** Without it, "release an app that no longer trusts the key" means asking players to
-  download it.
+* **Packaging and signing the app.** The app can update itself, but nothing makes its installers and their signatures
+  yet. Until that exists, "release an app that no longer trusts the key" means asking players to download it.
 
 ## To decide
 

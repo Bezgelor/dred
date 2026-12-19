@@ -12,7 +12,8 @@ declare global {
 
 interface Backup { version: string; channel: string; settings: number; at: number }
 interface Installed { project: string; name: string; version: string; channel: string; folders: string[]; how: string; at: number; backups: Backup[] }
-interface Overview { server: string; addons_dir: string | null; installed: Installed[]; version: string }
+interface Overview { server: string; addons_dir: string | null; installed: Installed[]; version: string; self_update: boolean }
+interface NewApp { version: string; notes: string }
 interface Candidate { path: string; source: string; exists: boolean }
 interface Folder { name: string; project: string | null; version: string | null; how: string }
 interface Update { project: string; name: string; from: string; to: string; channel: string }
@@ -88,7 +89,7 @@ async function busy(b: HTMLButtonElement | null, run: () => Promise<unknown>): P
   }
 }
 
-let state: Overview = { server: "", addons_dir: null, installed: [], version: "" };
+let state: Overview = { server: "", addons_dir: null, installed: [], version: "", self_update: false };
 let updates: Update[] = [];
 let folders: Folder[] = []; // as the last scan found them
 let page = 1;
@@ -101,6 +102,7 @@ async function refresh(): Promise<void> {
   state = await call<Overview>("overview");
   $("app-version").textContent = `App ${state.version}`;
   $("server").textContent = state.server;
+  $("self-update").hidden = state.self_update;
   $("addons-dir").textContent = state.addons_dir ?? "not chosen";
   $("managed-count").textContent = String(state.installed.length);
   render();
@@ -310,6 +312,25 @@ async function useFolder(path: string): Promise<void> {
   await scan();
 }
 
+// Offers a newer version of the app itself. Addons work without it, so a failed check is only noted.
+async function checkApp(): Promise<void> {
+  const box = $("app-update");
+  let found: NewApp | null = null;
+  try {
+    found = await call<NewApp | null>("app_update");
+  } catch (e) {
+    log(`Could not look for a new version of DRED: ${String(e)}`);
+  }
+  box.hidden = !found;
+  if (!found) return;
+  const { version, notes } = found;
+  const go = button("Update and restart", "btn", async () => {
+    log(`Downloading DRED ${version}…`);
+    await call("install_app_update", { version });
+  });
+  box.replaceChildren(el("div", "", el("b", "", `DRED ${version} is ready.`), notes && el("div", "desc text", notes)), go);
+}
+
 function setOnline(ok: boolean): void {
   $("dot").className = ok ? "dot ok" : "dot bad";
 }
@@ -380,6 +401,7 @@ window.addEventListener("DOMContentLoaded", () => {
   }).then(() => {
     if ($("log").querySelector(".err")) setOnline(false);
   });
+  void checkApp();
 });
 
 export {};

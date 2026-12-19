@@ -17,7 +17,15 @@ tauri-build = { version = "2", features = [] }
 dred-core = { path = "../core" }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1" # generate_context! names it, for the plugin settings
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
+base64 = "0.22"
+ed25519-dalek = "2"
+tempfile = "3"
 
 [features]
 # Builds that serve the bundled UI rather than a dev server; the tauri CLI turns

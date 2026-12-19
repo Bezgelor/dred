@@ -235,6 +235,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /forge/builds/{id}/result", s.limited(s.buildResult))
 	mux.HandleFunc("GET /staff/audit", s.staff(s.auditLog))
 
+	mux.HandleFunc("GET /app/{name}", s.limited(s.appFile))
+
 	mux.HandleFunc("GET /api/v1/key", s.limited(s.apiKey))
 	mux.HandleFunc("GET /api/v1/projects", s.limited(s.apiProjects))
 	mux.HandleFunc("GET /api/v1/projects/{id}", s.limited(s.apiProject))

@@ -27,6 +27,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -3859,5 +3860,39 @@ func TestFingerprints(t *testing.T) {
 	}
 	if _, body := post(`{"folders": ["` + want + `"]}`); !strings.Contains(body, `"matches": []`) {
 		t.Errorf("a hidden project matched: %s", body)
+	}
+}
+
+func TestAppFiles(t *testing.T) {
+	data := t.TempDir()
+	a := newApp(t, func(c *config.Config) { c.DataDir = data })
+	b := a.browser()
+	if resp, _ := b.get("/app/latest.json"); resp.StatusCode != http.StatusNoContent {
+		t.Errorf("no app published: %d", resp.StatusCode)
+	}
+	dir := filepath.Join(data, "app")
+	if err := os.MkdirAll(filepath.Join(dir, "folder"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for p, body := range map[string]string{"app/latest.json": `{"version":"1.0.0"}`, "app/DRED_1.0.0.AppImage": "file", "app/.hidden": "no", "secret": "no"} {
+		if err := os.WriteFile(filepath.Join(data, p), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(data, "secret"), filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	resp, body := b.get("/app/latest.json")
+	if resp.StatusCode != 200 || body != `{"version":"1.0.0"}` || resp.Header.Get("Content-Type") != "application/json" || resp.Header.Get("Cache-Control") != "no-cache" {
+		t.Errorf("feed: %d %q %v", resp.StatusCode, body, resp.Header)
+	}
+	resp, body = b.get("/app/DRED_1.0.0.AppImage")
+	if resp.StatusCode != 200 || body != "file" || !strings.HasPrefix(resp.Header.Get("Content-Disposition"), "attachment") {
+		t.Errorf("file: %d %q %v", resp.StatusCode, body, resp.Header)
+	}
+	for _, p := range []string{"missing", ".hidden", "folder", "link", "..%2Fsecret", "%2e%2e%2fsecret"} {
+		if resp, body := b.get("/app/" + p); resp.StatusCode != http.StatusNotFound || body == "no" {
+			t.Errorf("%s: %d %q", p, resp.StatusCode, body)
+		}
 	}
 }

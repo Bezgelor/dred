@@ -501,8 +501,12 @@ on it; copying it into the app with credit is the fallback. Its code is reviewed
   mod's declared files, written into the client folder after the player's consent (section 1.4). The app itself
   still never runs them; the game loads them.
 * Verifies the signed release record and the file hash before extracting; re-checks archive safety itself.
-* Updates itself only from a signed feed, code-signed on Windows and macOS (decision 5: certificates bought
-  before the first public release), failing closed.
+* Updates itself only with files signed by its own update key, which is not a release key (docs/SIGNING.md), and
+  code-signed on Windows and macOS (decision 5: certificates bought before the first public release), failing closed.
+  The signature covers the version, so an old file cannot be offered as a new one. The app looks at the address of
+  whoever ships it (`/app/latest.json` on dred.bezgelor.com), not at the DRED server the player chose; it asks before
+  it installs, and waits for any addon change to finish. On Linux only the AppImage updates itself: a package belongs
+  to the system.
 * Sends nothing about the player beyond the download request (no account needed to download; signing in only to
   follow projects or publish).
 

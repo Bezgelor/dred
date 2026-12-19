@@ -410,5 +410,9 @@ func (c Config) DatabasePath() string {
 // FilesDir is where release files are stored.
 func (c Config) FilesDir() string { return filepath.Join(c.DataDir, "files") }
 
+// AppDir is where the desktop app's own updates are put for DRED to serve: the
+// feed, latest.json, and the files it names. It need not exist.
+func (c Config) AppDir() string { return filepath.Join(c.DataDir, "app") }
+
 // SecureCookies reports whether cookies carry the Secure flag.
 func (c Config) SecureCookies() bool { return strings.HasPrefix(c.BaseURL, "https://") }

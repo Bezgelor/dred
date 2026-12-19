@@ -29,6 +29,7 @@ button,input{font:inherit;color:inherit}
 .btn.ghost{background:none;border-color:#59616a;color:var(--steel2)}
 .btn:disabled{opacity:.5;cursor:default}
 .banner{background:#25201a;border:1px solid #6b4a2a;border-left:4px solid var(--orange);border-radius:3px;padding:8px 12px;color:#f0c9a0}
+.offer{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px}
 .rows{display:flex;flex-direction:column;gap:9px}
 .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;background:var(--iron2);border:1px solid var(--line);border-radius:4px;padding:10px 12px 10px 16px;position:relative}
 .row:before,.row:after{content:"";position:absolute;width:5px;height:5px;border-radius:50%;background:#555d64;top:4px}
