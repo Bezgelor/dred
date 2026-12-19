@@ -24,6 +24,9 @@
     }
   },
   "plugins": {
+    "deep-link": {
+      "desktop": { "schemes": ["dred"] }
+    },
     "updater": {
       "pubkey": "",
       "endpoints": [],

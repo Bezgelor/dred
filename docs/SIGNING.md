@@ -156,8 +156,10 @@ file and `latest.json` to `out`. Copy the AppImage to `<data_dir>/app/` first an
 * **Windows and macOS.** Nothing makes their installers or update files yet, so there "release an app that no longer
   trusts the key" means asking players to download it.
 
-## To decide
+## Decided (2026-12-19)
 
-1. Who holds the standby's two copies, and who besides Kaihanga can open one.
-2. Which host runs the service: DRED's own host in a separate account, as here, which does not survive someone
-   becoming root there; or a hardware token or a second machine, which does, at more cost and upkeep.
+1. **The standby's two copies:** Kaihanga keeps one, and one person he trusts keeps the other in another place. That
+   person is not given the passphrase, so a copy alone signs nothing; the passphrase is kept apart from both.
+2. **The host that runs the service:** DRED's own host, in a separate account, as described above. This does not
+   survive someone becoming root there; the standby key and the "release an app that no longer trusts the key" steps
+   are the recovery. A second machine or a hardware token can replace it later without changing the app.

@@ -1,6 +1,7 @@
 //! The DRED app's shell: Tauri commands that hand the UI's requests to the
 //! core and its answers back. Nothing here touches files itself.
 
+mod link;
 mod update;
 
 use dred_core::api::{Client, Project, ProjectList, Release, Search};
@@ -12,7 +13,9 @@ use dred_core::toc::CLIENT_API;
 use serde::Serialize;
 use std::path::PathBuf;
 use tauri::async_runtime::Mutex;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, Manager as _, State};
+use tauri_plugin_deep_link::DeepLinkExt;
+use tauri_plugin_opener::OpenerExt;
 
 /// The manager does one change at a time; browsing uses its own client and
 /// never waits for one.
@@ -20,6 +23,8 @@ struct App {
     manager: Mutex<Manager>,
     api: Client,
     keys: Keys,
+    /// An addon a `dred://install/...` link named before the window could listen.
+    asked: std::sync::Mutex<Option<String>>,
 }
 
 type Answer<T> = Result<T, String>;
@@ -145,6 +150,37 @@ async fn remove(app: State<'_, App>, id: String) -> Answer<()> {
     app.manager.lock().await.remove(&id).map_err(text)
 }
 
+/// An addon's own page or source, in the system browser.
+#[tauri::command]
+fn open_link(handle: AppHandle, url: String) -> Answer<()> {
+    let url = link::web_address(&url).ok_or("only web addresses can be opened")?;
+    handle.opener().open_url(url, None::<&str>).map_err(text)
+}
+
+/// The addon a link asked for at start-up, once.
+#[tauri::command]
+fn take_asked(app: State<'_, App>) -> Option<String> {
+    app.asked.lock().ok()?.take()
+}
+
+/// Shows the addon a `dred://install/...` link names. It only opens the page:
+/// installing stays a click.
+fn asked_for(handle: &AppHandle, urls: impl IntoIterator<Item = String>) {
+    let Some(id) = urls.into_iter().find_map(|u| link::project_of(&u)) else { return };
+    if let Some(w) = handle.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+    if handle.emit("open-project", &id).is_err() {
+        return;
+    }
+    if let Some(app) = handle.try_state::<App>() {
+        if let Ok(mut asked) = app.asked.lock() {
+            *asked = Some(id);
+        }
+    }
+}
+
 /// A newer version of the app itself.
 #[derive(Serialize)]
 struct NewApp {
@@ -180,12 +216,32 @@ pub fn run() {
     });
     let (api, keys) = (manager.api(), manager.keys());
     tauri::Builder::default()
+        // First, so that a second start hands its link to the running app and exits.
+        .plugin(tauri_plugin_single_instance::init(|_, _, _| {}))
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(App { manager: Mutex::new(manager), api, keys })
+        .manage(App { manager: Mutex::new(manager), api, keys, asked: Default::default() })
+        .setup(|app| {
+            let handle = app.handle().clone();
+            // The link that started the app, and the ones that arrive while it runs.
+            if let Ok(Some(urls)) = app.deep_link().get_current() {
+                asked_for(&handle, urls.iter().map(|u| u.to_string()));
+            }
+            app.deep_link().on_open_url(move |e| asked_for(&handle, e.urls().iter().map(|u| u.to_string())));
+            // An AppImage or a bare executable is not installed, so it claims the scheme itself.
+            #[cfg(any(target_os = "linux", windows))]
+            if let Err(e) = app.deep_link().register("dred") {
+                eprintln!("dred: the website's Install button will not open the app: {e}");
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             overview,
             find_folders,
+            open_link,
+            take_asked,
             set_addons_dir,
             scan,
             search,

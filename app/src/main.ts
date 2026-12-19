@@ -4,9 +4,12 @@
 interface TauriCore {
   invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T>;
 }
+interface TauriEvent {
+  listen<T>(name: string, run: (e: { payload: T }) => void): Promise<() => void>;
+}
 declare global {
   interface Window {
-    __TAURI__: { core: TauriCore };
+    __TAURI__: { core: TauriCore; event: TauriEvent };
   }
 }
 
@@ -335,7 +338,9 @@ function renderPage(): void {
   }
   if (p.description) body.append(el("div", "card text", p.description));
   const source = p.links.source || p.external_url;
-  if (source) body.append(el("div", "card", el("div", "kv", p.links.source ? "Source" : "Its own page", el("b", "", source))));
+  if (source) {
+    body.append(el("div", "card", el("div", "kv", p.links.source ? "Source" : "Its own page", el("b", "", source)), button("Open in browser", "btn", () => call("open_link", { url: source }))));
+  }
   body.append(el("div", "sub", "Versions"));
   for (const r of releases) body.append(versionRow(p, r, have));
   if (!releases.length) body.append(el("p", "note", "No version published yet."));
@@ -465,8 +470,15 @@ function wire(): void {
   });
 }
 
+// The website's Install button: show that addon's page. Installing stays a click.
+async function openAsked(): Promise<void> {
+  const id = await call<string | null>("take_asked");
+  if (id) await openPage(id);
+}
+
 window.addEventListener("DOMContentLoaded", () => {
   wire();
+  void window.__TAURI__.event.listen("open-project", () => void busy(null, openAsked));
   void busy(null, async () => {
     await refresh();
     if (!state.addons_dir) {
@@ -480,6 +492,7 @@ window.addEventListener("DOMContentLoaded", () => {
     if ($("log").querySelector(".err")) setOnline(false);
   });
   void checkApp();
+  void busy(null, openAsked);
 });
 
 export {};
