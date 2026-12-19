@@ -29,7 +29,9 @@ npm run tauri build -- --bundles deb         # no downloads beyond the crates
 npm run tauri build -- --bundles appimage    # also fetches AppRun, linuxdeploy and the AppImage runtime
 ```
 
-On Windows, `npm run tauri build -- --bundles nsis` is set up to make a per-user installer; it has not been tried yet.
+On Windows, `npx tauri build --bundles nsis` is set up to make a per-user installer; it has not been tried yet. The
+CircleCI job in `.circleci/config.yml` builds it, installs it and starts the app. It runs only when a pipeline is
+started by hand with the parameter `windows` set to true.
 
 The app can only update itself on Linux when it runs from the AppImage.
 

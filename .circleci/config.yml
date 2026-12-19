@@ -1,0 +1,70 @@
+# Builds and tries the desktop app on Windows. Nothing runs on a push: start a pipeline by
+# hand in CircleCI with the parameter `windows` set to true. Windows time is dear.
+#
+# No secrets, no contexts, no orbs. The app's updates are signed elsewhere, with a key that
+# is never given to a build machine (docs/SIGNING.md). Do not add a key to this project.
+version: 2.1
+
+parameters:
+  windows:
+    type: boolean
+    default: false
+
+jobs:
+  windows-app:
+    machine:
+      image: windows-server-2022-gui:2026.10.2
+      shell: powershell.exe -ExecutionPolicy Bypass
+    resource_class: windows.medium
+    working_directory: ~/dred
+    steps:
+      - checkout
+      # One command a step: PowerShell goes on after a program fails.
+      - run: {name: Tools, command: "rustc --version; cargo --version; node --version", working_directory: app}
+      - run: {name: UI tools, command: npm ci --no-audit --no-fund, working_directory: app}
+      - run: {name: UI, command: npm run build, working_directory: app}
+      - run: {name: Tests, command: cargo test --locked --workspace, working_directory: app, no_output_timeout: 30m}
+      - run: {name: Clippy, command: cargo clippy --locked --workspace --all-targets -- -D warnings, working_directory: app}
+      - run: {name: Installer, command: npx tauri build --bundles nsis, working_directory: app, no_output_timeout: 30m}
+      - run:
+          name: Install it, start it, open a link, remove it
+          working_directory: app
+          command: |
+            $ErrorActionPreference = "Stop"
+            $setup = @(Get-Item target\release\bundle\nsis\DRED_*_x64-setup.exe)[0].FullName
+            if ((Start-Process $setup -ArgumentList "/S" -Wait -PassThru).ExitCode) { throw "the installer failed" }
+            $dir = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DRED).InstallLocation.Trim('"')
+            $exe = Get-ChildItem $dir -Filter *.exe | Where-Object Name -ne "uninstall.exe" | Select-Object -First 1
+            New-Item -ItemType Directory -Force "$env:APPDATA\NCSOFT\WildStar\Addons" | Out-Null
+            $app = Start-Process $exe.FullName -PassThru
+            Start-Sleep 15
+            $app.Refresh()
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $shot = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $shot.Save("$pwd\window.png")
+            if ($app.HasExited) { throw "the app stopped with $($app.ExitCode)" }
+            if ($app.MainWindowTitle -ne "DRED") { throw "the app has no window: '$($app.MainWindowTitle)'" }
+            $open = (Get-ItemProperty HKCU:\Software\Classes\dred\shell\open\command)."(default)"
+            if ($open -notlike "*$($exe.Name)*%1*") { throw "dred:// opens $open" }
+            Start-Process "dred://install/field-kit"
+            Start-Sleep 5
+            $n = @(Get-Process $exe.BaseName).Count
+            if ($n -ne 1) { throw "$n copies run after a link" }
+            Stop-Process $app
+            Start-Sleep 2
+            Start-Process "$dir\uninstall.exe" -ArgumentList "/S" -Wait
+            Start-Sleep 5
+            if (Test-Path $exe.FullName) { throw "the app is still there" }
+      - store_artifacts: {path: app/target/release/bundle/nsis, destination: installer}
+      - run:
+          name: Keep the picture
+          when: always
+          command: New-Item -ItemType Directory -Force shots | Out-Null; if (Test-Path app\window.png) { Copy-Item app\window.png shots }
+      - store_artifacts: {path: shots, destination: shots}
+
+workflows:
+  windows:
+    when: << pipeline.parameters.windows >>
+    jobs: [windows-app]
