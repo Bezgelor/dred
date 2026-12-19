@@ -74,12 +74,20 @@ func (s *Server) authCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	s.setCookie(w, loginCookie, "", "/auth/", -1, http.SameSiteLaxMode)
-	if e := q.Get("error"); e != "" {
-		s.errorPage(w, r, http.StatusUnauthorized, "Sign-in cancelled", p.Label()+" did not sign you in ("+e+").")
-		return
-	}
 	c, err := s.readCookie(r, loginCookie)
 	state := q.Get("state")
+	if e := q.Get("error"); e != "" {
+		if err == nil && state != "" && subtle.ConstantTimeCompare([]byte(c.Value), []byte(state)) == 1 {
+			s.store.TakeLoginState(r.Context(), state, s.now().Add(-loginTTL)) // this sign-in is over
+		}
+		if e == "access_denied" { // the person pressed Cancel there: their choice, not a failure
+			s.render(w, r, http.StatusOK, "cancelled", "Sign-in cancelled", p.Label())
+			return
+		}
+		s.log.Warn("sign-in refused", "provider", p.Name(), "error", e[:min(len(e), 100)])
+		s.errorPage(w, r, http.StatusUnauthorized, "Sign-in failed", p.Label()+" could not sign you in. Start again, and if it keeps happening, tell us.")
+		return
+	}
 	if err != nil || state == "" || subtle.ConstantTimeCompare([]byte(c.Value), []byte(state)) != 1 {
 		s.errorPage(w, r, http.StatusBadRequest, "Sign-in failed", "This sign-in was not started in this browser, or it took too long. Start again.")
 		return

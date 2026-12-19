@@ -351,7 +351,7 @@ func TestSignInRefusals(t *testing.T) {
 			return b.get("/auth/stub/callback?code=x&state=y")
 		}, http.StatusBadRequest},
 		{"provider error", func(b *browser) (*http.Response, string) {
-			return b.get("/auth/stub/callback?error=access_denied")
+			return b.get("/auth/stub/callback?error=server_error")
 		}, http.StatusUnauthorized},
 		{"state from another browser", func(b *browser) (*http.Response, string) {
 			// An attacker starts a sign-in and sends the victim the callback URL.
@@ -391,6 +391,44 @@ func TestSignInRefusals(t *testing.T) {
 				t.Fatal("signed in anyway")
 			}
 		})
+	}
+}
+
+// Pressing Cancel at the provider is a choice: a plain page, no account, nothing
+// in the audit log, and the sign-in it ends cannot be finished afterwards.
+func TestSignInCancelled(t *testing.T) {
+	a := newApp(t, nil)
+	b := a.browser()
+	a.stub.AutoLogin = "player-7"
+	resp, _ := b.get("/auth/stub/login")
+	r2, _ := b.get(resp.Header.Get("Location"))
+	finished := r2.Header.Get("Location") // where the provider would have sent them on
+	u, _ := url.Parse(finished)
+	state := u.Query().Get("state")
+	if state == "" {
+		t.Fatal("no state")
+	}
+	resp, body := b.get("/auth/stub/callback?error=access_denied&state=" + url.QueryEscape(state))
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Sign-in cancelled</h1>") || strings.Contains(body, "banner bad") || !strings.Contains(body, `href="/signin"`) {
+		t.Fatalf("cancelled: %d\n%s", resp.StatusCode, body)
+	}
+	if b.viewer() != nil {
+		t.Error("signed in anyway")
+	}
+	if _, err := a.store.UserByIdentity(context.Background(), "stub", "player-7"); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("an account was made: %v", err)
+	}
+	if es, err := a.store.AuditLog(context.Background(), 10, 0); err != nil || len(es) != 0 {
+		t.Errorf("audit log: %+v %v", es, err)
+	}
+	base, _ := url.Parse(a.srv.URL + "/auth/")
+	b.jar.SetCookies(base, []*http.Cookie{{Name: loginCookie, Value: state, Path: "/auth/"}})
+	if resp, _ := b.get(finished); resp.StatusCode != http.StatusBadRequest || b.viewer() != nil {
+		t.Errorf("finishing a cancelled sign-in: %d", resp.StatusCode)
+	}
+	// Trying again works.
+	if b.signIn("stub", a.stub, "player-7"); b.viewer() == nil {
+		t.Error("cannot sign in after cancelling")
 	}
 }
 
