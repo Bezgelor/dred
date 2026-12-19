@@ -4,6 +4,7 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
 	"fmt"
@@ -125,6 +126,7 @@ func (s *Server) parseTemplates() error {
 	funcs := template.FuncMap{
 		"date":     func(t time.Time) string { return t.UTC().Format("2006-01-02") },
 		"datetime": func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") },
+		"assets":   assetsVersion,
 		"bytes":    humanBytes,
 		"count":    humanCount,
 		"paras":    paragraphs,
@@ -571,3 +573,10 @@ func safeReturn(p string) string {
 	}
 	return p
 }
+
+// assetsVersion names the current stylesheet, so a visitor's cached copy of an
+// older one is never paired with newer pages.
+var assetsVersion = sync.OnceValue(func() string {
+	b, _ := staticFS.ReadFile("static/dred.css")
+	return fmt.Sprintf("%x", sha256.Sum256(b))[:10]
+})
