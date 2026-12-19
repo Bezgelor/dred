@@ -774,7 +774,7 @@ func TestUploadDownloadAndAPI(t *testing.T) {
 		path string
 		want []string
 	}{
-		{"/", []string{"Bezgelor Field Kit", "Recently updated", "by Bezgelor", "Wildstar Addons &amp; Mods</h1>", "1 project."}},
+		{"/", []string{"Bezgelor Field Kit", "Recently updated", "by Bezgelor", "Wildstar Addons &amp; Mods</h1>", "1 project<", "Most downloaded", `class="tile"`, "/static/home.js"}},
 		{"/projects?q=field", []string{"1 found", "Bezgelor Field Kit"}},
 		{"/projects?q=nothing-like-this", []string{"No project matches"}},
 		{"/projects?channel=beta&api=16", []string{"1 found"}},
@@ -3318,6 +3318,10 @@ func TestScreenshots(t *testing.T) {
 	shots, _ := a.store.Screenshots(context.Background(), "shown")
 	if len(shots) != 2 || shots[0].Ext != ".png" || shots[0].Width != 64 || shots[0].Caption != "The bar" || shots[1].Ext != ".jpg" {
 		t.Fatalf("stored: %+v", shots)
+	}
+	// The landing page shows the first picture of a listed project, and nothing of a draft.
+	if _, body := anon.get("/"); !strings.Contains(body, `class="slide"`) || !strings.Contains(body, shots[0].SHA256) || strings.Contains(body, shots[1].SHA256) || strings.Contains(body, "/p/hush") {
+		t.Errorf("landing page gallery:\n%s", body)
 	}
 	for _, sc := range shots {
 		resp, body := anon.get(screenshotPath(sc))

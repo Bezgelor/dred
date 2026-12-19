@@ -182,7 +182,7 @@ func TestForge(t *testing.T) {
 
 // The files docs/HOSTING.md installs: the settings load, database socket and all.
 func TestDeployedConfig(t *testing.T) {
-	c, err := Load(filepath.Join("..", "..", "deploy", "dred.json"), env(map[string]string{"DRED_PROVIDER_GITHUB_CLIENT_SECRET": "x"}))
+	c, err := Load(filepath.Join("..", "..", "deploy", "dred.json"), env(map[string]string{"DRED_PROVIDER_BEZGELOR_CLIENT_SECRET": "x"}))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,14 +1,29 @@
 {{define "content"}}
-<h1>Wildstar Addons &amp; Mods</h1>
-<p class="by" style="margin-top:4px">{{.D.Total}} {{plural .D.Total "project" "projects"}}. Find an addon, read what changed, download a file whose SHA-256 is published with it.</p>
-<div class="feat">
-  <div class="fc"><b>Open catalogue</b>Every project, release and checksum is readable through a JSON API with no key.</div>
-  <div class="fc"><b>Exact versions</b>Strict versions, release, beta and alpha channels, typed dependencies.</div>
-  <div class="fc"><b>Withdrawn, not deleted</b>A pulled release stays listed with its reason.</div>
-</div>
-{{if .D.Popular}}<h2>Most downloaded</h2><div class="rows">{{range .D.Popular}}{{template "row" .}}{{end}}</div>{{end}}
-<h2>Recently updated</h2>
-{{if .D.Recent}}<div class="rows">{{range .D.Recent}}{{template "row" .}}{{end}}</div>
-<p style="margin-top:12px"><a href="/projects">Browse everything</a></p>
+<div class="title"><h1>Wildstar Addons &amp; Mods</h1><span>{{.D.Total}} {{plural .D.Total "project" "projects"}}</span></div>
+<p class="by">Find an addon, see what it does and what changed, and download it.</p>
+{{if .D.Gallery}}<section class="strip" aria-label="Popular, in pictures">
+<div class="track gallery" tabindex="0">{{range .D.Gallery}}<article class="slide">
+  <a href="/p/{{.P.ID}}" tabindex="-1" aria-hidden="true"><img src="/p/{{.P.ID}}/s/{{.Shot.SHA256}}{{.Shot.Ext}}" width="{{.Shot.Width}}" height="{{.Shot.Height}}" alt=""></a>
+  <div class="nm"><a href="/p/{{.P.ID}}">{{.P.Name}}</a></div>
+  <div class="desc">{{.P.Summary}}</div>
+  <div class="acts"><a class="btn ghost" href="/p/{{.P.ID}}">View</a>{{with .Install}}<a class="btn" href="{{.}}">Install</a>{{end}}</div>
+</article>{{end}}</div>
+</section>{{end}}
+{{if .D.Recent}}<section class="strip">
+<div class="shelf"><h2>Recently updated</h2><a class="all" href="/projects?sort=updated">View all</a></div>
+<div class="track cards" tabindex="0">{{range .D.Recent}}{{template "tile" .}}{{end}}</div>
+</section>
+{{if .D.Popular}}<section class="strip">
+<div class="shelf"><h2>Most downloaded</h2><a class="all" href="/projects?sort=downloads">View all</a></div>
+<div class="track cards" tabindex="0">{{range .D.Popular}}{{template "tile" .}}{{end}}</div>
+</section>{{end}}
 {{else}}<p class="empty">Nothing is listed yet.</p>{{end}}
+<script src="/static/home.js" defer></script>
 {{end}}
+
+{{define "tile"}}<article class="tile">
+  <a class="ic" href="/p/{{.ID}}" tabindex="-1" aria-hidden="true">{{with icon .}}<img src="{{.}}" alt="" loading="lazy">{{else}}{{initial .Name}}{{end}}</a>
+  <div class="nm"><a href="/p/{{.ID}}" title="{{.Name}}">{{.Name}}</a></div>
+  <div class="by">{{template "byline" .}}</div>
+  <div class="chips"><span title="downloads">&#8595; {{count .Downloads}}</span><span class="chip">{{with .Categories}}{{index . 0}}{{else}}{{.Kind}}{{end}}</span></div>
+</article>{{end}}

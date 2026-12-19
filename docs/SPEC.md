@@ -388,6 +388,9 @@ shown once this DRED offers the app, 6.3), author page, "works with this server"
 server (the Field Kit's `bezgelor` field), and an **open read API** (JSON, no key, cached): projects, releases,
 files, signed records, fingerprints. Rate-limited per address, never per key.
 
+The landing page opens with a low gallery (the most downloaded projects that have a screenshot), then two shelves of
+cards, recently updated and most downloaded, each leading to the full list. There are no paid places.
+
 ### 3.7 Reports and takedowns
 
 * **Report** button on every project and release (malware, stolen work, broken, abuse); reports land in the

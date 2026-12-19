@@ -7,8 +7,8 @@
   "signer_socket": "/run/dred-signer/sock",
   "scan_command": ["clamscan", "--no-summary", "-"],
   "bezgelor": {"enabled": true},
-  "admins": ["github:YOUR_GITHUB_NUMBER"],
+  "admins": ["bezgelor:YOUR_ACCOUNT_SUBJECT"],
   "providers": [
-    {"name": "github", "label": "GitHub", "type": "github", "client_id": "YOUR_GITHUB_CLIENT_ID"}
+    {"name": "bezgelor", "label": "Bezgelor", "type": "oidc", "issuer": "https://bezgelor.com", "client_id": "dred"}
   ]
 }

@@ -69,14 +69,16 @@ standby key takes the place of that.)
 
 ## 5. Sign-in and settings
 
-Register an OAuth app on GitHub, under the organisation, with the callback `https://dred.bezgelor.com/auth/github/callback`.
-In `/etc/dred/dred.json`, fill in its client id and your GitHub account's number (`id` at
-`https://api.github.com/users/YOUR_NAME`): that account becomes the administrator when it signs in. Secrets go in a file of
+People sign in with their Bezgelor account (decided by Kaihanga, 2026-12-19). Bezgelor's site must be able to sign people in to other
+sites first (OpenID Connect; it cannot yet). Until then take `admins` and `providers` out of `/etc/dred/dred.json`: DRED runs, and
+nobody can sign in. Then register DRED there with the callback `https://dred.bezgelor.com/auth/bezgelor/callback`, put the
+two settings back, and give `admins` your account's subject there: that account becomes the administrator when it signs in.
+Another DRED can use any OpenID Connect provider, or GitHub (see the README). Secrets go in a file of
 their own:
 
 ```sh
 install -m 600 /dev/null /etc/dred/env
-editor /etc/dred/env       # DRED_PROVIDER_GITHUB_CLIENT_SECRET=...
+editor /etc/dred/env       # DRED_PROVIDER_BEZGELOR_CLIENT_SECRET=...
 ```
 
 Mail, the Discord announcements and the copyright agent are set here too; the [README](../README.md#configuration) lists
@@ -86,6 +88,7 @@ every setting. Leave `open_uploads` off until you want strangers' uploads: until
 
 ```sh
 freshclam || systemctl status clamav-freshclam     # the first virus definitions; the service may have them already
+systemctl disable --now clamav-freshclam-once.timer clamav-freshclam-once.service 2>/dev/null || true   # a second updater on some Debian versions; the two clash
 systemctl enable --now dred
 cp deploy/Caddyfile /etc/caddy/Caddyfile           # without the git block until step 8
 systemctl reload caddy
@@ -99,7 +102,7 @@ For the `dred` command's other uses, with the service's settings:
 
 ```sh
 systemd-run --pipe --wait --quiet -p User=dred -p SupplementaryGroups=dred-signer -p EnvironmentFile=/etc/dred/env \
-  /usr/local/bin/dred role grant -config /etc/dred/dred.json github:12345 dred.moderate
+  /usr/local/bin/dred role grant -config /etc/dred/dred.json bezgelor:SUBJECT dred.moderate
 ```
 
 ## 7. Backups

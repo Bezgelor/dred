@@ -16,18 +16,46 @@ import (
 
 const pageSize = 20
 
+// shelfSize is how many projects a shelf on the landing page holds, and gallerySize how
+// many of the most downloaded ones are shown there with a screenshot.
+const (
+	shelfSize   = 12
+	gallerySize = 6
+)
+
+// gallerySlide is one project in the landing page's gallery.
+type gallerySlide struct {
+	P       catalog.Project
+	Shot    catalog.Screenshot
+	Install template.URL // empty if this DRED offers no app
+}
+
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
-	recent, total, err := s.store.SearchProjects(r.Context(), catalog.SearchQuery{Sort: catalog.SortUpdated, Limit: 8})
+	recent, total, err := s.store.SearchProjects(r.Context(), catalog.SearchQuery{Sort: catalog.SortUpdated, Limit: shelfSize})
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-	popular, _, err := s.store.SearchProjects(r.Context(), catalog.SearchQuery{Sort: catalog.SortDownloads, Limit: 3})
+	popular, _, err := s.store.SearchProjects(r.Context(), catalog.SearchQuery{Sort: catalog.SortDownloads, Limit: shelfSize})
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "home", "", map[string]any{"Recent": recent, "Popular": popular, "Total": total})
+	var gallery []gallerySlide
+	for _, p := range popular {
+		if len(gallery) == gallerySize {
+			break
+		}
+		shots, err := s.store.Screenshots(r.Context(), p.ID)
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		if len(shots) > 0 {
+			gallery = append(gallery, gallerySlide{P: p, Shot: shots[0], Install: s.installLink(p)})
+		}
+	}
+	s.render(w, r, http.StatusOK, "home", "", map[string]any{"Recent": recent, "Popular": popular, "Gallery": gallery, "Total": total})
 }
 
 // searchFromQuery reads the browse filters shared by the page and the API.
