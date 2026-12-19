@@ -668,6 +668,7 @@ function wire(): void {
   for (const b of document.querySelectorAll<HTMLButtonElement>("#top .tabs button")) b.addEventListener("click", () => show(b.dataset.view ?? "installed"));
   for (const b of document.querySelectorAll<HTMLButtonElement>(".rail .ri")) b.addEventListener("click", () => show(b.dataset.rail === "addons" ? "installed" : (b.dataset.rail ?? "installed")));
   $("last").addEventListener("click", () => show("activity"));
+  $("maker").addEventListener("click", () => void busy(null, () => openLink("https://bezgelor.com")));
   $("mine-q").addEventListener("input", renderInstalled);
   document.addEventListener("click", () => closeMenu());
   document.addEventListener("keydown", (e) => {

@@ -564,7 +564,9 @@ styling is DRED's own.
   workshop-like, not decorative: gunmetal and steel greys, one safety-orange accent for the primary action and the
   active tab, a hazard-stripe edge under the title bar, riveted square cards, condensed capital headings, and one set
   of square-cap line icons. No brass, no serif, no game art, no ads. The exception is the logo (Kaihanga's, 2026-12-19),
-  red and brass: at the top left of the app it hangs out of the title bar, over what is below it.
+  red and brass: at the top left of the app it hangs out of the title bar, over what is below it, leaning 10 degrees to the left, on
+  the website too. It is still until the mouse is over it; then its gears turn, its smoke drifts and its flask glows.
+  "by Bezgelor", at the top right of both, links to the Bezgelor site.
 * **Native mods** (decision 9) get a consent screen: a plain statement that the mod runs outside the game's sandbox,
   how it was built (source, tag, commit, signature), that a person read it, the exact files it places, a note that
   originals are backed up, and an unticked box that must be ticked before Install is enabled. An update that changes
