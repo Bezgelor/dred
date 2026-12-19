@@ -60,6 +60,8 @@ bin/dred user add-local -config dred.example.json kaihanga   # type the password
 bin/dred role grant -config dred.example.json local:kaihanga dred.moderate
 ```
 
+[docs/HOSTING.md](docs/HOSTING.md) sets up a real server, from an empty machine to nightly backups.
+
 ## Configuration
 
 Settings come from a JSON file (`-config FILE` or `$DRED_CONFIG`), and environment variables override them. Keep
@@ -102,8 +104,7 @@ code flow with PKCE (S256) and checks the ID token's signature, issuer, audience
 
 ### PostgreSQL
 
-dred.bezgelor.com runs on the PostgreSQL server Bezgelor already uses, in a database of its own with a login role of
-its own. It never shares a database or a schema with the portal. As a superuser:
+DRED needs a database and a login role of its own, and never shares either with another program. As a superuser:
 
 ```sql
 CREATE ROLE dred LOGIN PASSWORD '...';
@@ -111,7 +112,9 @@ CREATE DATABASE dred OWNER dred;
 REVOKE ALL ON DATABASE dred FROM PUBLIC;
 ```
 
-Then set `DRED_POSTGRES=postgres://dred:...@127.0.0.1:5432/dred` and run `dred migrate`. Migrations run in a
+Then set `DRED_POSTGRES=postgres://dred:...@127.0.0.1:5432/dred` and run `dred migrate`. On the same machine,
+`postgres:///dred?host=/run/postgresql` uses the local socket and needs no password when DRED's system account has the
+role's name. Migrations run in a
 transaction under an advisory lock, so two servers starting together take turns.
 
 ### Accounts and roles

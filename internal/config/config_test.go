@@ -96,6 +96,7 @@ func TestValidation(t *testing.T) {
 		{"bad admin", `{"admins": ["kaihanga"]}`, nil, "admins"},
 		{"database path with query", `{"database": "x.db?_pragma=x"}`, nil, "database"},
 		{"postgres not a url", `{"postgres": "host=x dbname=dred"}`, nil, "postgres"},
+		{"postgres without a host", `{"postgres": "postgres:///dred"}`, nil, "postgres"},
 		{"postgres and sqlite", `{"postgres": "postgres://h/dred", "database": "x.db"}`, nil, "not both"},
 		{"github api not a url", `{"github": {"api": "api.github.com"}}`, nil, "github.api"},
 		{"discord webhook over http", `{"announce": {"discord_webhook": "http://discord.com/api/webhooks/1/secret"}}`, nil, "announce.discord_webhook"},
@@ -176,5 +177,16 @@ func TestForge(t *testing.T) {
 		} else if strings.Contains(err.Error(), "t0ken") {
 			t.Errorf("%s: the error shows the token", name)
 		}
+	}
+}
+
+// The files docs/HOSTING.md installs: the settings load, database socket and all.
+func TestDeployedConfig(t *testing.T) {
+	c, err := Load(filepath.Join("..", "..", "deploy", "dred.json"), env(map[string]string{"DRED_PROVIDER_GITHUB_CLIENT_SECRET": "x"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Postgres != "postgres:///dred?host=/run/postgresql" || !c.TrustProxy || c.OpenUploads || c.SignerSocket == "" || len(c.ScanCommand) == 0 {
+		t.Errorf("deploy/dred.json: %+v", c)
 	}
 }

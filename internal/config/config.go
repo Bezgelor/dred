@@ -270,8 +270,8 @@ func (c *Config) validate() error {
 	}
 	if c.Postgres != "" {
 		// The URL may hold a password: errors name the setting, never the value.
-		if pu, err := url.Parse(c.Postgres); err != nil || (pu.Scheme != "postgres" && pu.Scheme != "postgresql") || pu.Host == "" {
-			return errors.New("postgres: want a URL such as postgres://dred@127.0.0.1:5432/dred")
+		if pu, err := url.Parse(c.Postgres); err != nil || (pu.Scheme != "postgres" && pu.Scheme != "postgresql") || (pu.Host == "" && pu.Query().Get("host") == "") {
+			return errors.New("postgres: want a URL such as postgres://dred@127.0.0.1:5432/dred, or postgres:///dred?host=/run/postgresql for a local socket")
 		}
 		if c.Database != "" {
 			return errors.New("database and postgres: set one, not both")

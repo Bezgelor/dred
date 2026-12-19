@@ -1,0 +1,24 @@
+[Unit]
+Description=DRED signing service
+
+[Service]
+User=dred-signer
+Group=dred-signer
+RuntimeDirectory=dred-signer
+RuntimeDirectoryMode=0750
+ExecStart=/usr/local/bin/dred signer serve -key /var/lib/dred-signer/key -socket /run/dred-signer/sock -log /var/lib/dred-signer/signed.log
+Restart=on-failure
+RestartSec=2
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/dred-signer
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

@@ -57,30 +57,8 @@ apart from the sticks.
 
 ## Running the service
 
-A unit to start from (not yet run on a host):
-
-```ini
-[Service]
-User=dred-signer
-Group=dred-signer
-RuntimeDirectory=dred-signer
-RuntimeDirectoryMode=0750
-ExecStart=/usr/local/bin/dred signer serve -key /var/lib/dred-signer/key -socket /run/dred-signer/sock -log /var/lib/dred-signer/signed.log
-Restart=on-failure
-UMask=0077
-NoNewPrivileges=yes
-ProtectSystem=strict
-ReadWritePaths=/var/lib/dred-signer
-ProtectHome=yes
-PrivateTmp=yes
-PrivateNetwork=yes
-RestrictAddressFamilies=AF_UNIX
-
-[Install]
-WantedBy=multi-user.target
-```
-
-DRED's `signer_socket` is `/run/dred-signer/sock`.
+The unit is `deploy/dred-signer.service`: no network, and no writing outside its own folder. [HOSTING.md](HOSTING.md)
+installs it. DRED's `signer_socket` is `/run/dred-signer/sock`.
 
 ## Building them into the app
 

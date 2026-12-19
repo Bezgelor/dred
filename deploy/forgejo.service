@@ -1,0 +1,25 @@
+[Unit]
+Description=Forgejo, DRED's forge
+Wants=network-online.target postgresql.service
+# It reads DRED's sign-in settings as it starts, through the web server.
+After=network-online.target postgresql.service caddy.service dred.service
+
+[Service]
+User=git
+Group=git
+WorkingDirectory=/var/lib/forgejo
+Environment=HOME=/var/lib/forgejo USER=git
+ExecStart=/usr/local/bin/forgejo web --config /etc/forgejo/app.ini
+Restart=on-failure
+RestartSec=5
+MemoryMax=2G
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/forgejo
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

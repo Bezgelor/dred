@@ -1,0 +1,35 @@
+[Unit]
+Description=DRED
+Wants=network-online.target postgresql.service dred-signer.service
+After=network-online.target postgresql.service dred-signer.service
+
+[Service]
+User=dred
+Group=dred
+# To reach the signing service's socket, and nothing else of its.
+SupplementaryGroups=dred-signer
+EnvironmentFile=/etc/dred/env
+ExecStart=/usr/local/bin/dred serve -config /etc/dred/dred.json
+Restart=on-failure
+RestartSec=2
+StateDirectory=dred
+StateDirectoryMode=0750
+UMask=0027
+# Two virus scans at once take most of this. One that runs out of memory is
+# killed alone: its release waits for a moderator and DRED goes on.
+MemoryMax=5G
+OOMPolicy=continue
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

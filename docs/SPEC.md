@@ -266,10 +266,11 @@ needs the author's permission; DRED mirrors only what the licence allows (decisi
   with two providers is an explicit link, never an automatic merge on email. Publishing still requires 2-step
   verification, enforced by DRED.
 * **A separate service on its own subdomain:** the Go server (decision 12) with its own database (SQLite or
-  PostgreSQL) and storage, one more site block in Caddy. It shares no database, session or code with
-  `bezgelor_portal`; the only link is the OIDC trust and the open read API. dred.bezgelor.com uses the PostgreSQL
-  server Bezgelor already runs, with a database and a login role of its own and no grants either way (Kaihanga,
-  2026-12-17): the two share a server, not a database. A server owner can run DRED beside
+  PostgreSQL) and storage. It shares no database, session or code with
+  `bezgelor_portal`; the only link is the OIDC trust and the open read API. dred.bezgelor.com has
+  a machine of its own, with its own PostgreSQL on it (Kaihanga, 2026-12-19, in place of sharing Bezgelor's): it takes
+  files from strangers and holds the signing key, so trouble there stays there, and neither goes down with the other.
+  [HOSTING.md](HOSTING.md) has the setup. A server owner can run DRED beside
   their server or use the shared one at dred.bezgelor.com.
 * **Permissions** (DRED's own roles, with tiers and an audit log, mirroring the portal's model):
   `dred.publish` (every verified account with 2-step verification), `dred.moderate` (review queue, holds, hiding;
@@ -604,7 +605,7 @@ project's source, issues and CI, and where DRED's own build jobs run.
   the token ends with the build; CircleCI does not cut the network after the dependencies are fetched, so the
   recipe must do it; and CircleCI joins those who could alter a binary before DRED signs it. The signing key still
   never reaches a build, and every native release is still reviewed by a person.
-* **Operations:** 2-step verification as for DRED; daily backups on the same schedule as DRED's (on the shared instance, restic to the Storage Box with the portal's);
+* **Operations:** 2-step verification as for DRED; daily backups on the same schedule as DRED's (on the shared instance, encrypted, to another machine: HOSTING.md);
   rate limits and the moderation queue for issues and comments; abandoned repositories archived, never deleted.
 
 ### 7.1 Linked and forge projects (decision 13)

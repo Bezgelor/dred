@@ -1,0 +1,28 @@
+#!/bin/sh
+# Back DRED up to a restic repository on another machine. Run as root by
+# dred-backup.service; /etc/dred/backup.env says where to. Restic encrypts
+# everything before it leaves.
+set -eu
+umask 077
+OUT=/var/backups/dred
+mkdir -p "$OUT"
+
+# The databases first: a release file is stored before its database row and
+# never changes, so the files copied after the dump hold all that it names.
+for db in dred forgejo; do
+	[ "$(runuser -u postgres -- psql -Atc "SELECT count(*) FROM pg_database WHERE datname = '$db'")" = 1 ] || continue
+	# Not compressed: restic does that, and then stores only what changed.
+	runuser -u postgres -- pg_dump --format=custom --compress=0 "$db" >"$OUT/$db.part"
+	mv "$OUT/$db.part" "$OUT/$db.dump"
+done
+[ -s "$OUT/dred.dump" ] || { echo "dred-backup: there is no dred database" >&2; exit 1; }
+
+# Of the signing service, the log and never the key (docs/SIGNING.md).
+set -- "$OUT" /etc/dred /var/lib/dred /var/lib/dred-signer/signed.log
+for d in /etc/forgejo /var/lib/forgejo; do [ ! -d "$d" ] || set -- "$@" "$d"; done
+restic backup --quiet --tag dred "$@"
+restic forget --quiet --tag dred --keep-daily 7 --keep-weekly 5 --keep-monthly 12 --prune
+# On Sundays, read a tenth of it back.
+[ "$(date +%u)" != 7 ] || restic check --quiet --read-data-subset=10%
+# An address to call when all went well, so that silence raises the alarm.
+[ -z "${BACKUP_PING:-}" ] || curl -fsS --retry 3 --max-time 20 -o /dev/null "$BACKUP_PING"

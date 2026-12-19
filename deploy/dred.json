@@ -1,0 +1,14 @@
+{
+  "listen": "127.0.0.1:8080",
+  "base_url": "https://dred.bezgelor.com",
+  "data_dir": "/var/lib/dred",
+  "postgres": "postgres:///dred?host=/run/postgresql",
+  "trust_proxy": true,
+  "signer_socket": "/run/dred-signer/sock",
+  "scan_command": ["clamscan", "--no-summary", "-"],
+  "bezgelor": {"enabled": true},
+  "admins": ["github:YOUR_GITHUB_NUMBER"],
+  "providers": [
+    {"name": "github", "label": "GitHub", "type": "github", "client_id": "YOUR_GITHUB_CLIENT_ID"}
+  ]
+}

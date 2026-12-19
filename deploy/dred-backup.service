@@ -1,0 +1,11 @@
+[Unit]
+Description=Back DRED up
+Wants=network-online.target
+After=network-online.target postgresql.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/dred/backup.env
+Environment=RESTIC_CACHE_DIR=/var/cache/dred-backup
+CacheDirectory=dred-backup
+ExecStart=/usr/local/sbin/dred-backup
