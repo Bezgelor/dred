@@ -539,20 +539,22 @@ Static mocks of four screens are in `docs/mocks/` (open the HTML files in a brow
 design. The structure follows the CurseForge app (checked 2026-12-17 from its help pages and store screenshots); the
 styling is DRED's own.
 
-* **Structure (from CurseForge):** a narrow icon rail on the left, a search field and tabs on top (Discover, Browse,
-  Installed, Native mods, Server), list rows with an icon, name, author, one-line summary, a chip row (category,
-  downloads, date, size) and one primary button, and a side panel for the game, the work in progress, news and trust.
+* **Structure (from CurseForge, whose app most players know; Kaihanga's screenshots, 2026-12-19):** a narrow icon rail
+  (addons, then activity and settings at the bottom); on top a search field, which searches Browse, over the tabs **My
+  Addons**, **Discover** and **Browse**. My Addons and Browse are tables with a name, one action, and facts in columns.
+  Less common actions are in a "⋮" menu. An addon's page has a head with its facts and main button, then Overview,
+  Changelog, Gallery and Versions. Server and Native mods get tabs when they are built (6.4, 1.4).
+  Left out: comments, stars, groups and sync, which need accounts in the app or something new on the server.
   A website "Install" button opens the app through a `dred://install/<project id>` link. The link only shows that
   addon's page, in the running app if there is one (a second start hands it over and exits); installing stays a click.
   A link whose id is not a project id is ignored. A player who has not chosen an addons folder does that first. The
   app registers the scheme for the player each time it starts, as an AppImage has no installer to do it. Web addresses on an addon's page open in the
   system browser, https and http only.
-* **Discover** answers "what should I try next?" and is where a player with nothing installed starts; everyone else
-  starts at Installed. It has a search field that leads to Browse, then three parts: **Popular, and not in your folder
-  yet** (up to four, by downloads), **Just updated** (up to four more) and **By category** (the categories of those
-  lists, each opening Browse narrowed to it). Only addons with a release made for the client's API version are shown,
-  and never one the player has. It needs nothing from the server that Browse does not. There are no paid places.
-  Staff picks and "new this week" are left for later: each needs something new on the server.
+* **Discover** is where a player with nothing installed starts; everyone else starts at My Addons. It has a slim
+  banner of popular addons the player does not have, one at a time; rows of cards for the latest and the popular
+  addons, each with "View all"; and the categories those lists hold. Only addons with a release made for the client's
+  API version are shown. It needs nothing from the server that Browse does not. There are no paid places. Staff picks
+  and addon pictures come later (a tile with the first letter stands in): each needs something new on the server.
 * **What DRED adds:** a trust marker on every row and version (signed, reviewed by a person, runs outside the sandbox,
   unmanaged), an update badge on the rail, a "matches my client's API version" filter on by default, dependencies
   installed with the addon, a visible signature, backup and write sequence during updates, and roll back.

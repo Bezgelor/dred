@@ -26,6 +26,7 @@ pub struct Project {
     pub external_url: String,
     pub links: Links,
     pub screenshots: Vec<Screenshot>,
+    pub updated_at: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -41,6 +42,7 @@ pub struct Links {
     pub page: String,
     pub source: String,
     pub issues: String,
+    pub discord: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

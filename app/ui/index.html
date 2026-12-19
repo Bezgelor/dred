@@ -8,56 +8,49 @@
 </head>
 <body>
 <div class="app">
-  <header class="title"><span class="logo">D<b>R</b>ED</span><span class="tag" id="app-version"></span></header>
+  <header class="title"><span class="logo">DRED</span><span class="maker">by Bezgelor</span><button class="arrow" id="back" type="button" title="Back" disabled>←</button><span class="tag" id="app-version"></span></header>
   <nav class="rail" aria-label="Sections">
-    <button class="ri on" data-view="installed" title="Installed"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14 6a4 4 0 0 0 5 5l-9 9-4-4 9-9a4 4 0 0 0-1-1zM5 19l2 2"/></svg><span class="b" id="update-count" hidden></span></button>
-    <button class="ri" data-view="discover" title="Discover"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 11l9-7 9 7M5 10v10h14V10M10 20v-6h4v6"/></svg></button>
-    <button class="ri" data-view="browse" title="Browse"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button class="ri on" data-rail="addons" title="WildStar addons"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.5 13v7M13 16.5h7"/></svg></button>
     <span class="grow"></span>
-    <button class="ri" data-view="settings" title="Game folder"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <button class="ri" data-rail="activity" title="Activity"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
+    <button class="ri" data-rail="settings" title="Settings"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M13 4.5h4v5h-4zM7 14.5h4v5H7z"/></svg></button>
   </nav>
   <main class="main">
-    <section class="left">
+    <div class="top" id="top">
+      <form class="search" id="search-form"><input id="search-q" type="search" placeholder="Search WildStar addons…" aria-label="Search WildStar addons" autocomplete="off"><button class="btn ghost" type="submit">Search</button></form>
+      <nav class="tabs" aria-label="Addons"><button type="button" class="on" data-view="installed">My Addons<span class="b" id="update-count" hidden></span></button><button type="button" data-view="discover">Discover</button><button type="button" data-view="browse">Browse</button></nav>
+    </div>
+    <div class="scroll" id="scroll">
       <div class="banner offer" id="app-update" hidden></div>
       <section class="view" id="view-installed">
-        <div class="search"><span class="heading">Installed</span><button class="btn ghost" id="check">Check for updates</button><button class="btn" id="update-all" hidden>Update all</button></div>
-        <div class="banner" id="updates-banner" hidden></div>
-        <div class="rows" id="installed-rows"></div>
+        <div class="bar"><button class="btn" id="update-all" hidden>Update all</button><button class="btn ghost" id="check">Check for updates</button><span class="grow"></span><input id="mine-q" type="search" placeholder="Find in my addons" aria-label="Find in my addons" autocomplete="off"></div>
+        <div id="installed-rows"></div>
       </section>
-      <section class="view" id="view-discover" hidden>
-        <form class="search" id="discover-form"><input id="discover-q" type="search" placeholder="Search WildStar addons…" autocomplete="off"><button class="btn" type="submit">Search</button></form>
-        <div class="rows" id="discover-body"></div>
-      </section>
+      <section class="view" id="view-discover" hidden><div id="discover-body"></div></section>
       <section class="view" id="view-browse" hidden>
-        <form class="search" id="search-form"><input id="search-q" type="search" placeholder="Search WildStar addons…" autocomplete="off"><select id="search-sort" aria-label="Order"><option value="updated">Newest first</option><option value="downloads">Most downloaded</option><option value="name">By name</option></select><button class="btn" type="submit">Search</button></form>
-        <label class="fits"><input type="checkbox" id="search-fits" checked> Only addons made for my game version</label>
-        <div class="banner offer" id="category" hidden></div>
-        <div class="rows" id="browse-rows"></div>
+        <div class="bar"><span id="browse-count"></span><span id="category" hidden></span><span class="grow"></span><label class="fits"><input type="checkbox" id="search-fits" checked> Made for my game version</label><label class="sort">Sort <select id="search-sort"><option value="updated">Latest update</option><option value="downloads">Downloads</option><option value="name">Name</option></select></label></div>
+        <div id="browse-rows"></div>
         <div class="pager"><button class="btn ghost" id="prev" hidden>‹ Back</button><span id="page-info"></span><button class="btn ghost" id="next" hidden>More ›</button></div>
       </section>
-      <section class="view" id="view-page" hidden>
-        <div class="search"><button class="btn ghost" id="back" type="button">‹ Back</button></div>
-        <div class="rows" id="page-body"></div>
+      <section class="view" id="view-page" hidden><div id="page-body"></div></section>
+      <section class="view" id="view-activity" hidden>
+        <h2>Activity</h2>
+        <div class="card log" id="log" aria-live="polite"><span class="dim">Nothing yet.</span></div>
       </section>
       <section class="view" id="view-settings" hidden>
-        <div class="search"><span class="heading">Game folder</span></div>
+        <h2>Game folder</h2>
+        <p class="note">In use: <b id="addons-dir">not chosen</b></p>
         <p class="note">DRED installs addons only into WildStar's Addons folder. These look like WildStar on this computer:</p>
         <div class="rows" id="folder-rows"></div>
-        <div class="search"><button class="btn" type="button" id="pick">Choose a folder…</button></div>
-        <form class="search" id="folder-form"><input id="folder-path" placeholder="Or type the full path of an Addons folder" autocomplete="off"><button class="btn" type="submit">Use this folder</button></form>
+        <div class="bar"><button class="btn ghost" type="button" id="pick">Choose a folder…</button></div>
+        <form class="search" id="folder-form"><input id="folder-path" placeholder="Or type the full path of an Addons folder" aria-label="Full path of an Addons folder" autocomplete="off"><button class="btn ghost" type="submit">Use this folder</button></form>
+        <h2>Trust</h2>
+        <p class="note">Every addon is checked against DRED's signature and its published hash before a file is written. The old version is kept for rollback.</p>
         <p class="note" id="self-update" hidden>This build of DRED does not update itself.</p>
       </section>
-    </section>
-    <aside class="side">
-      <h3>Game</h3>
-      <div class="card"><div class="kv">Addons folder<b id="addons-dir">not chosen</b></div><div class="kv">Managed<b id="managed-count">0</b></div></div>
-      <h3>Working</h3>
-      <div class="card log" id="log" aria-live="polite"><span class="dim">Nothing yet.</span></div>
-      <h3>Trust</h3>
-      <div class="card dim">Every addon is checked against DRED's signature and its published hash before a file is written. The old version is kept for rollback.</div>
-    </aside>
+    </div>
   </main>
-  <footer class="status"><span><span class="dot" id="dot"></span><span id="server"></span></span></footer>
+  <footer class="status"><span><span class="dot" id="dot"></span><span id="server"></span></span><button type="button" class="last" id="last" title="Show activity"></button></footer>
 </div>
 </body>
 </html>

@@ -14,7 +14,7 @@ code,.mono{font:12.5px ui-monospace,"Cascadia Mono",Menlo,monospace;word-break:b
 
 .top{display:flex;align-items:center;gap:14px;padding:10px 18px;background:linear-gradient(#34393d,#222528);border-bottom:2px solid #4a5157;position:relative;flex-wrap:wrap}
 .top:after{content:"";position:absolute;left:0;right:0;bottom:-5px;height:3px;background:repeating-linear-gradient(135deg,var(--orange) 0 10px,#1a1a1a 10px 20px);opacity:.85}
-.logo{font:800 22px var(--narrow);letter-spacing:.3em;color:var(--steel2);text-transform:uppercase}.logo b{color:var(--orange)}.logo:hover{text-decoration:none}
+.logo{font:800 22px var(--narrow);letter-spacing:.3em;color:var(--steel2);text-transform:uppercase}.maker{color:var(--dim);font-size:13px;margin-left:-6px;white-space:nowrap}.logo:hover{text-decoration:none}
 .tag{font-size:10px;letter-spacing:.15em;color:var(--dim);text-transform:uppercase;border:1px solid var(--line);padding:1px 6px;border-radius:2px}
 .search{display:flex;gap:8px;flex:1;min-width:220px}
 .top nav{display:flex;gap:16px;font:700 13px var(--narrow);letter-spacing:.12em;text-transform:uppercase;align-items:center}

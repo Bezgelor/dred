@@ -228,8 +228,16 @@ async fn adopt_install_update_and_refuse() {
     assert_eq!(read(&addons, "Kit/toc.xml"), "kit 1");
     assert!(mgr.state.get("kit").unwrap().held);
     assert!(mgr.updates().await.unwrap().is_empty());
+    assert!(mgr.check().await.unwrap().listings.iter().any(|l| l.project == "kit")); // held, still listed
     mgr.set_held("kit", false).unwrap();
     assert_eq!(mgr.updates().await.unwrap().len(), 1);
+    // The server's word on every addon, with those it no longer has left out.
+    let listed = mgr.check().await.unwrap().listings;
+    let latest = |id: &str| listed.iter().find(|l| l.project == id).map(|l| l.latest.clone());
+    assert_eq!(latest("kit"), Some(Some("1.1.0".to_string())));
+    assert_eq!(listed.len(), mgr.state.installed.len());
+    assert_eq!(mgr.folder_of("kit").unwrap(), addons.join("Kit"));
+    assert!(mgr.folder_of("nothing").is_err());
     // Picking the newest holds nothing back; a rollback does.
     assert_eq!(mgr.install_version("kit", "1.1.0").await.unwrap(), vec!["KIT 1.1.0"]);
     assert!(!mgr.state.get("kit").unwrap().held);

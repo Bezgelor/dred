@@ -8,7 +8,7 @@
 </head>
 <body>
 <header class="top">
-  <a class="logo" href="/" aria-label="DRED home">D<b>R</b>ED</a>
+  <a class="logo" href="/" aria-label="DRED home">DRED</a><span class="maker">by Bezgelor</span>
   {{if ne .Site "DRED"}}<span class="tag">{{.Site}}</span>{{end}}
   <form class="search" action="/projects" method="get" role="search">
     <input type="search" name="q" value="{{.Query}}" placeholder="Search addons, authors, categories" aria-label="Search">

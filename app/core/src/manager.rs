@@ -51,6 +51,22 @@ pub struct Update {
     pub changes: Vec<Change>,
 }
 
+/// What a look at the server finds for the addons the app manages.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Checked {
+    pub updates: Vec<Update>,
+    pub listings: Vec<Listing>,
+}
+
+/// What the server lists for one of them, held ones too. An addon it no longer has is not here.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Listing {
+    pub project: String,
+    pub author: String,
+    /// The newest version on the channel the player gets.
+    pub latest: Option<String>,
+}
+
 /// What one release says it changed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Change {
@@ -303,20 +319,40 @@ impl Manager {
         Ok(())
     }
 
+    /// Where a managed addon's files are: its first folder.
+    pub fn folder_of(&self, id: &str) -> Result<PathBuf> {
+        let i = self.state.get(id).ok_or_else(|| Error::Refused(format!("{id} is not installed")))?;
+        let dir = self.addons()?.join(i.folders.first().ok_or_else(|| Error::Refused(format!("{id} has no folder")))?);
+        if !dir.is_dir() {
+            return Err(Error::Refused(format!("{} is no longer there", dir.display())));
+        }
+        Ok(dir)
+    }
+
     /// The updates waiting for the addons the app manages, but for those held.
     pub async fn updates(&self) -> Result<Vec<Update>> {
-        let mut out = Vec::new();
-        for i in self.state.installed.iter().filter(|i| !i.held) {
+        Ok(self.check().await?.updates)
+    }
+
+    /// The updates waiting, and what the server lists for every addon the app manages.
+    pub async fn check(&self) -> Result<Checked> {
+        let mut out = Checked::default();
+        for i in &self.state.installed {
             let p = match self.api.project(&i.project).await {
                 Ok(p) => p,
                 Err(Error::Server(404, _)) => continue, // taken down or made private
                 Err(e) => return Err(e),
             };
-            let (Some(to), Some(from)) = (best(&p, &i.channel), Version::parse(&i.version)) else { continue };
+            let latest = best(&p, &i.channel);
+            out.listings.push(Listing { project: i.project.clone(), author: p.author.clone(), latest: latest.clone() });
+            let (Some(to), Some(from)) = (latest, Version::parse(&i.version)) else { continue };
+            if i.held {
+                continue;
+            }
             if let Some(top) = Version::parse(&to).filter(|t| *t > from) {
                 // The notes are extra: an update is offered without them too.
                 let releases = self.api.releases(&i.project).await.unwrap_or_default();
-                out.push(Update {
+                out.updates.push(Update {
                     changes: changes(&releases, &i.channel, from, top),
                     project: i.project.clone(),
                     name: i.name.clone(),

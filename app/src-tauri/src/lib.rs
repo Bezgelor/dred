@@ -6,7 +6,7 @@ mod update;
 
 use dred_core::api::{Client, Project, ProjectList, Release, Search};
 use dred_core::folders::{self, Candidate};
-use dred_core::manager::{Folder, Manager, Outdated, Update};
+use dred_core::manager::{Checked, Folder, Manager, Outdated};
 use dred_core::record::Keys;
 use dred_core::state::{self, Installed};
 use dred_core::toc::CLIENT_API;
@@ -123,8 +123,8 @@ async fn set_channel(app: State<'_, App>, id: String, channel: String) -> Answer
 }
 
 #[tauri::command]
-async fn updates(app: State<'_, App>) -> Answer<Vec<Update>> {
-    app.manager.lock().await.updates().await.map_err(text)
+async fn updates(app: State<'_, App>) -> Answer<Checked> {
+    app.manager.lock().await.check().await.map_err(text)
 }
 
 #[tauri::command]
@@ -155,6 +155,13 @@ async fn remove(app: State<'_, App>, id: String) -> Answer<()> {
 fn open_link(handle: AppHandle, url: String) -> Answer<()> {
     let url = link::web_address(&url).ok_or("only web addresses can be opened")?;
     handle.opener().open_url(url, None::<&str>).map_err(text)
+}
+
+/// An installed addon's folder, in the system's file manager.
+#[tauri::command]
+async fn open_folder(handle: AppHandle, app: State<'_, App>, id: String) -> Answer<()> {
+    let dir = app.manager.lock().await.folder_of(&id).map_err(text)?;
+    handle.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(text)
 }
 
 /// The addon the last link asked for, once.
@@ -238,6 +245,7 @@ pub fn run() {
             overview,
             find_folders,
             open_link,
+            open_folder,
             take_asked,
             set_addons_dir,
             scan,
