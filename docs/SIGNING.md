@@ -1,7 +1,8 @@
 # DRED's release keys: the plan
 
 How the keys that sign releases (spec 3.5) are made, kept, checked and replaced. **Proposed 2026-12-19: nothing here
-has been carried out, and the app trusts no key yet.** Kaihanga decides the points at the end first.
+has been carried out, and the app trusts no key yet.** Kaihanga chose two keys on 2026-12-19; the points at the end
+are still to decide.
 
 ## What the key does
 
@@ -132,15 +133,31 @@ minisign key, as Tauri's tools make it.
   one. If the key is lost, installed apps cannot be updated and players must download the app again; if it leaks,
   do the same at once, and take the feed down first.
 
+To make the key, once, in `app/` after `npm install`; it asks for the passphrase:
+
+```sh
+npm run tauri signer generate -- -w ~/dred-update.key    # the text of ~/dred-update.key.pub goes into KEY
+```
+
+To release a version (Linux so far), from the commit it was built from:
+
+```sh
+npm run tauri build -- --bundles appimage         # can be done on another machine
+export TAURI_SIGNING_PRIVATE_KEY_PATH=~/dred-update.key
+read -rs TAURI_SIGNING_PRIVATE_KEY_PASSWORD && export TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+node release.mjs DRED_1.2.3_amd64.AppImage notes.txt out
+```
+
+`release.mjs` signs the file for its version, checks the signature against the key built into the app, and writes the
+file and `latest.json` to `out`. Copy the AppImage to `<data_dir>/app/` first and `latest.json` last.
+
 ## Still to build
 
-* **Packaging and signing the app.** The app can update itself, but nothing makes its installers and their signatures
-  yet. Until that exists, "release an app that no longer trusts the key" means asking players to download it.
+* **Windows and macOS.** Nothing makes their installers or update files yet, so there "release an app that no longer
+  trusts the key" means asking players to download it.
 
 ## To decide
 
-1. Two keys as above, or one with an encrypted backup. One is simpler, but its backup is a copy of the live key, and
-   if it leaks every installed app refuses new releases until it is updated.
-2. Who holds the standby's two copies, and who besides Kaihanga can open one.
-3. Which host runs the service: DRED's own host in a separate account, as here, which does not survive someone
+1. Who holds the standby's two copies, and who besides Kaihanga can open one.
+2. Which host runs the service: DRED's own host in a separate account, as here, which does not survive someone
    becoming root there; or a hardware token or a second machine, which does, at more cost and upkeep.

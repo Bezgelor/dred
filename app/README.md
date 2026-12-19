@@ -9,6 +9,7 @@ updates, rolls back and removes addons from a DRED server. Tauri 2, with the cor
 | `src-tauri/` | The Tauri shell: commands that pass the UI's requests to the core, and the folder picker. |
 | `src/` | The UI's TypeScript, compiled into `ui/js/`. |
 | `ui/` | The page and its styles. |
+| `release.mjs` | Signs a built AppImage and writes the update feed (docs/SIGNING.md). |
 
 ## Building
 
@@ -39,5 +40,5 @@ not look for updates. A debug build takes a key and a feed from `DRED_APP_DEV_UP
 
 ## Not yet in it
 
-Native mods (with the player's consent screen), installers for Windows and macOS, signed installers, the launcher and
-client set-up of spec 6.4, and code signing.
+Native mods (with the player's consent screen), installers for Windows and macOS, the launcher and client set-up of
+spec 6.4, and code signing.
