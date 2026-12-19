@@ -1,8 +1,7 @@
 # DRED's release keys: the plan
 
-How the keys that sign releases (spec 3.5) are made, kept, checked and replaced. **Proposed 2026-12-19: nothing here
-has been carried out, and the app trusts no key yet.** Kaihanga chose two keys on 2026-12-19; the points at the end
-are still to decide.
+How the keys that sign releases (spec 3.5) are made, kept, checked and replaced. Kaihanga settled the plan on
+2026-12-19 (the choices are at the end). **The keys have not been made, and the app trusts none yet.**
 
 ## What the key does
 
@@ -139,22 +138,25 @@ To make the key, once, in `app/` after `npm install`; it asks for the passphrase
 npm run tauri signer generate -- -w ~/dred-update.key    # the text of ~/dred-update.key.pub goes into KEY
 ```
 
-To release a version (Linux so far), from the commit it was built from:
+To release a version, from the commit it was built from:
 
 ```sh
 npm run tauri build -- --bundles appimage         # can be done on another machine
 export TAURI_SIGNING_PRIVATE_KEY_PATH=~/dred-update.key
 read -rs TAURI_SIGNING_PRIVATE_KEY_PASSWORD && export TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-node release.mjs DRED_1.2.3_amd64.AppImage notes.txt out
+node release.mjs notes.txt out DRED_1.2.3_amd64.AppImage DRED_1.2.3_x64-setup.exe
 ```
 
-`release.mjs` signs the file for its version, checks the signature against the key built into the app, and writes the
-file and `latest.json` to `out`. Copy the AppImage to `<data_dir>/app/` first and `latest.json` last.
+`release.mjs` signs each file for its version, checks the signature against the key built into the app, and writes the
+files and `latest.json` to `out`. Copy the installers to `<data_dir>/app/` first and `latest.json` last. Give it every
+system's installer at once: a feed that leaves one out offers that system no update. A Windows installer's own code
+signature goes on before this step, as it changes the file.
 
 ## Still to build
 
-* **Windows and macOS.** Nothing makes their installers or update files yet, so there "release an app that no longer
-  trusts the key" means asking players to download it.
+* **Windows.** The app is set up for a per-user installer, but none has been built or run on Windows yet.
+* **macOS.** Nothing makes its installer or update files yet, so there "release an app that no longer trusts the key"
+  means asking players to download it.
 
 ## Decided (2026-12-19)
 
