@@ -10,15 +10,16 @@ declare global {
   }
 }
 
-interface Backup { version: string; channel: string; settings: number; at: number }
+interface Backup { version: string; settings: number; at: number }
 interface Installed { project: string; name: string; version: string; channel: string; folders: string[]; how: string; at: number; held: boolean; backups: Backup[] }
-interface Overview { server: string; addons_dir: string | null; installed: Installed[]; version: string; self_update: boolean }
+interface Overview { server: string; addons_dir: string | null; installed: Installed[]; outdated: Outdated[]; client_api: number; version: string; self_update: boolean }
+interface Outdated { folder: string; api: number }
 interface NewApp { version: string; notes: string }
 interface Candidate { path: string; source: string; exists: boolean }
 interface Folder { name: string; project: string | null; version: string | null; how: string }
 interface Update { project: string; name: string; from: string; to: string; channel: string }
 interface Project { id: string; kind: string; name: string; author: string; summary: string; description: string; license: string; categories: string[]; downloads: number; latest: Record<string, string>; discovery: boolean; external_url: string; links: { source: string }; screenshots: { url: string; caption: string }[] }
-interface Release { version: string; channel: string; state: string; changelog: string; withdrawn_reason: string; bezgelor: string; published_at: string; dependencies: { id: string; type: string }[]; file: { size: number } | null; build: { tag: string } | null; trusted: boolean }
+interface Release { version: string; channel: string; state: string; api_versions: number[]; changelog: string; withdrawn_reason: string; bezgelor: string; published_at: string; dependencies: { id: string; type: string }[]; file: { size: number } | null; build: { tag: string } | null; trusted: boolean }
 interface Details { project: Project; releases: Release[] }
 interface ProjectList { projects: Project[]; total: number; page: number; per_page: number }
 
@@ -89,7 +90,7 @@ async function busy(b: HTMLButtonElement | null, run: () => Promise<unknown>): P
   }
 }
 
-let state: Overview = { server: "", addons_dir: null, installed: [], version: "", self_update: false };
+let state: Overview = { server: "", addons_dir: null, installed: [], outdated: [], client_api: 0, version: "", self_update: false };
 let updates: Update[] = [];
 let folders: Folder[] = []; // as the last scan found them
 let page = 1;
@@ -150,13 +151,40 @@ function renderInstalled(): void {
     }
     act.append(sureButton("Remove", "Sure? Remove", () => remove(i)));
     const how = i.how === "adopted" ? chip("Adopted · matched to DRED", "t-ok") : chip("Signed · checked", "t-ok");
-    rows.append(el("div", "row", el("div", "", el("div", "nm", named(i.project, i.name)), el("div", "desc", i.folders.join(", ")), el("div", "chips", how, chip(i.channel), chip(i.version), i.held && chip("Kept at this version", "t-warn"))), act));
+    rows.append(el("div", "row", el("div", "", el("div", "nm", named(i.project, i.name)), el("div", "desc", i.folders.join(", ")), el("div", "chips", how, channelPick(i), chip(i.version), i.held && chip("Kept at this version", "t-warn"), ...outOfDate(i.folders))), act));
   }
   const owned = new Set(state.installed.flatMap((i) => i.folders.map((f) => f.toLowerCase())));
   for (const f of folders.filter((f) => f.how === "unmanaged" && !owned.has(f.name.toLowerCase()))) {
-    rows.append(el("div", "row", el("div", "", el("div", "nm", f.name), el("div", "chips", chip("Not managed · no match on DRED", "t-warn"))), el("div", "act", el("small", "", "left as it is"))));
+    rows.append(el("div", "row", el("div", "", el("div", "nm", f.name), el("div", "chips", chip("Not managed · no match on DRED", "t-warn"), ...outOfDate([f.name]))), el("div", "act", el("small", "", "left as it is"))));
   }
   if (!rows.childElementCount) rows.append(el("p", "note", "Nothing installed yet. Browse to find addons."));
+}
+
+// What the game does with an addon made for another version of its API.
+function apiChip(api: number): HTMLElement {
+  const c = chip(`Out of date · game API ${api}, not ${state.client_api}`, "t-warn");
+  c.title = "WildStar loads it only if you allow out-of-date addons.";
+  return c;
+}
+
+const outOfDate = (names: string[]): HTMLElement[] => state.outdated.filter((o) => names.some((n) => n.toLowerCase() === o.folder.toLowerCase())).map((o) => apiChip(o.api));
+
+// Picks which releases an installed addon is updated to.
+function channelPick(i: Installed): HTMLElement {
+  const pick = el("select") as HTMLSelectElement;
+  pick.setAttribute("aria-label", `Channel for ${i.name}`);
+  pick.title = "Release: finished versions only. Beta adds test versions, alpha adds the earliest ones.";
+  for (const c of ["release", "beta", "alpha"]) pick.append(new Option(c, c, c === i.channel, c === i.channel));
+  pick.addEventListener("change", () => void busy(null, () => setChannel(i, pick.value)).then(render));
+  return pick;
+}
+
+async function setChannel(i: Installed, channel: string): Promise<void> {
+  await call("set_channel", { id: i.project, channel });
+  log(`${i.name} now gets ${channel} versions.${i.held ? ` It is still kept at ${i.version}.` : ""}`, "ok");
+  updates = updates.filter((u) => u.project !== i.project); // found on the other channel
+  await refresh();
+  await checkUpdates();
 }
 
 async function scan(): Promise<void> {
@@ -227,7 +255,7 @@ function offer(p: Project): HTMLElement {
   else if (have) {
     const u = updates.find((x) => x.project === p.id);
     if (u) act.append(button(`Update to ${u.to}`, "btn", () => install(p.id, have.channel)));
-    act.append(el("small", "", `installed ${have.version}`));
+    act.append(el("small", "", `installed ${have.version}`), channelPick(have));
   } else if (!Object.keys(p.latest).length) act.append(el("small", "", "no release yet"));
   else {
     const pick = el("select") as HTMLSelectElement;
@@ -319,6 +347,8 @@ function versionRow(p: Project, r: Release, have: Installed | undefined): HTMLEl
   if (gone) chips.append(chip("Withdrawn", "t-warn"));
   else chips.append(r.trusted ? chip("Signed by DRED", "t-ok") : chip("Signature not trusted by this app", "t-warn"));
   if (r.build) chips.append(chip(`Built from ${r.build.tag}`));
+  const api = r.api_versions.find((v) => v !== state.client_api);
+  if (api !== undefined) chips.append(apiChip(api));
   if (r.bezgelor) chips.append(chip(`Bezgelor ${r.bezgelor}`));
   for (const d of r.dependencies) {
     const label: Record<string, string> = { required: "Needs", optional: "Works with", embedded: "Includes", incompatible: "Does not work with" };

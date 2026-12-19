@@ -473,9 +473,10 @@ third-party authors.**
   leaves them in place; a rollback puts the copies back over the current ones. Removing an addon leaves them.
   A player can also install any published version from the addon's page. An addon rolled back, or put at a version
   older than its channel's newest, is **kept there**: "update all" passes it over until the player asks for updates
-  again.
-* **Shows** what changed (changelog), what is out of date for the client's API version, and what the server says
-  about addons that talk to it.
+  again. The channel can be changed at any time. That changes no file: an addon newer than its new channel's newest
+  stays as it is until a newer release passes it. Neither a rollback nor another addon's requirement changes it.
+* **Shows** what changed (changelog), what is out of date for the client's API version (read from each folder's
+  `toc.xml`, for addons the app does not manage too), and what the server says about addons that talk to it.
 
 ### 6.2 How it is built (decision 3, settled)
 

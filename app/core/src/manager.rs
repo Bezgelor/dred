@@ -8,10 +8,12 @@ use crate::fingerprint::{fingerprint_dir, sha256_hex};
 use crate::record::Keys;
 use crate::settings;
 use crate::state::{self, Backup, Installed, State};
-use crate::version::{accepts, Version};
+use crate::toc::{self, CLIENT_API};
+use crate::version::{accepts, Version, CHANNELS};
 use serde::Serialize;
 use std::collections::HashSet;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// Backups kept per addon.
@@ -45,6 +47,13 @@ pub struct Update {
     pub from: String,
     pub to: String,
     pub channel: String,
+}
+
+/// A folder whose toc.xml is made for another game API version than the client's.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Outdated {
+    pub folder: String,
+    pub api: i64,
 }
 
 impl Manager {
@@ -192,6 +201,30 @@ impl Manager {
         self.save()
     }
 
+    /// Sets the channel an addon takes its updates from. It changes no file: an
+    /// addon already newer than the channel's newest waits until that passes it.
+    pub fn set_channel(&mut self, project: &str, channel: &str) -> Result<()> {
+        if !CHANNELS.contains(&channel) {
+            return Err(Error::Refused(format!("{channel:?} is not a channel")));
+        }
+        let i = self.state.get_mut(project).ok_or_else(|| Error::Refused(format!("{project} is not installed")))?;
+        i.channel = channel.to_string();
+        self.save()
+    }
+
+    /// The addon folders, managed or not, that the client calls out of date.
+    pub fn outdated(&self) -> Vec<Outdated> {
+        let Ok(addons) = self.addons() else { return vec![] };
+        let mut out = Vec::new();
+        for folder in folder_names(&addons).unwrap_or_default() {
+            let Ok(toc) = read_toc(&addons.join(&folder).join("toc.xml")) else { continue };
+            if let Some(api) = toc::api_versions(&toc).into_iter().find(|v| *v != CLIENT_API) {
+                out.push(Outdated { folder, api });
+            }
+        }
+        out
+    }
+
     async fn carry_out(&mut self, plan: Vec<(Project, Release, String)>) -> Result<Vec<String>> {
         let mut done = Vec::new();
         for (p, r, ch) in plan {
@@ -249,7 +282,9 @@ impl Manager {
                     let have = self.state.get(&d.id).and_then(|i| Version::parse(&i.version));
                     let need = Version::parse(&d.version);
                     if have.is_none() || need.is_some_and(|n| have.is_some_and(|h| h < n)) {
-                        Box::pin(self.plan(&d.id, "release", None, out, seen, depth + 1)).await?;
+                        // One already here keeps the channel the player chose for it.
+                        let on = self.state.get(&d.id).map_or("release", |i| i.channel.as_str());
+                        Box::pin(self.plan(&d.id, on, None, out, seen, depth + 1)).await?;
                     }
                 }
                 _ => {}
@@ -353,7 +388,6 @@ impl Manager {
             }
             backup = Some(Backup {
                 version: prev.version.clone(),
-                channel: prev.channel.clone(),
                 folders: moved,
                 path: dir,
                 settings: saved,
@@ -456,7 +490,6 @@ impl Manager {
         let _ = fs::remove_dir_all(&b.path);
         let i = self.state.get_mut(project).expect("checked above");
         i.version = b.version.clone();
-        i.channel = b.channel;
         i.folders = b.folders;
         i.backups.pop();
         i.held = true;
@@ -493,6 +526,13 @@ pub fn best(p: &Project, channel: &str) -> Option<String> {
         .filter_map(|v| Version::parse(v).map(|p| (p, v)))
         .max_by_key(|(p, _)| *p)
         .map(|(_, v)| v.clone())
+}
+
+/// A toc.xml as text. They are small; what lies past the limit is not read.
+fn read_toc(path: &Path) -> Result<String> {
+    let mut data = Vec::new();
+    fs::File::open(path)?.take(1 << 20).read_to_end(&mut data)?;
+    Ok(String::from_utf8_lossy(&data).into_owned())
 }
 
 /// The addon folders in the addons folder, by name: the app's own scratch
@@ -747,6 +787,36 @@ mod tests {
         let r = release(&f.key, "1.0.0", &v1);
         assert!(matches!(f.m.install_verified(&project(), &r, "release", &v1), Err(Error::Refused(_))));
         assert_eq!(read(&f, "kit/mine.lua"), "mine");
+    }
+
+    #[test]
+    fn a_chosen_channel_stays() {
+        let mut f = fixture();
+        let (v1, v2) = (make_zip(&[("Kit/toc.xml", b"one")]), make_zip(&[("Kit/toc.xml", b"two")]));
+        let (r1, r2) = (release(&f.key, "1.0.0", &v1), release(&f.key, "1.1.0", &v2));
+        f.m.install_verified(&project(), &r1, "release", &v1).unwrap();
+        f.m.install_verified(&project(), &r2, "release", &v2).unwrap();
+        f.m.set_channel("kit", "beta").unwrap();
+        assert_eq!(State::load(&f.m.state_path).unwrap().get("kit").unwrap().channel, "beta", "saved");
+        assert!(f.m.set_channel("kit", "nightly").is_err());
+        assert!(f.m.set_channel("other", "beta").is_err());
+        f.m.rollback("kit").unwrap();
+        assert_eq!(f.m.state.get("kit").unwrap().channel, "beta", "a rollback keeps the player's choice");
+    }
+
+    #[test]
+    fn lists_addons_made_for_another_api() {
+        let f = fixture();
+        for (folder, toc) in [
+            ("New", "<Addon Name='New' APIVersion='16'/>"),
+            ("Old", "<Addon Name='Old' APIVersion='12'/>"),
+            ("Odd", "not xml"),
+        ] {
+            fs::create_dir(f.addons.join(folder)).unwrap();
+            fs::write(f.addons.join(folder).join("toc.xml"), toc).unwrap();
+        }
+        fs::create_dir(f.addons.join("Empty")).unwrap();
+        assert_eq!(f.m.outdated(), vec![Outdated { folder: "Old".into(), api: 12 }]);
     }
 
     #[test]

@@ -14,6 +14,7 @@ pub mod manager;
 pub mod record;
 pub mod settings;
 pub mod state;
+pub mod toc;
 pub mod version;
 
 pub use error::{Error, Result};

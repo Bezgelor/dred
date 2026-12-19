@@ -46,7 +46,6 @@ pub struct Installed {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Backup {
     pub version: String,
-    pub channel: String,
     pub folders: Vec<String>,
     /// The folder holding the copies, in the app's data folder.
     pub path: PathBuf,

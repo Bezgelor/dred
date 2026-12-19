@@ -180,6 +180,31 @@ async fn adopt_install_update_and_refuse() {
     assert_eq!(read(&addons, "Kit/toc.xml"), "kit 2");
     assert_eq!(mgr.state.get("kit").unwrap().backups.len(), 1);
 
+    // On the beta channel its test versions are offered; back on release they are not.
+    d.project("kit", "addon", &[("release", "1.1.0"), ("beta", "2.0.0")]);
+    assert!(mgr.updates().await.unwrap().is_empty());
+    mgr.set_channel("kit", "beta").unwrap();
+    assert_eq!(mgr.updates().await.unwrap()[0].to, "2.0.0");
+    mgr.set_channel("kit", "release").unwrap();
+    assert!(mgr.updates().await.unwrap().is_empty());
+
+    // A newer Lib that another addon needs comes in without changing Lib's channel.
+    mgr.set_channel("lib", "beta").unwrap();
+    let lib2 = zip_of(&[("Lib/toc.xml", "lib 2")]);
+    d.release("lib", "2.0.0", &lib2, &lib2, serde_json::json!([]));
+    d.project("lib", "addon", &[("release", "2.0.0")]);
+    let user = zip_of(&[("User/toc.xml", "user")]);
+    d.project("user", "addon", &[("release", "1.0.0")]);
+    d.release(
+        "user",
+        "1.0.0",
+        &user,
+        &user,
+        serde_json::json!([{ "id": "lib", "version": "2.0.0", "type": "required" }]),
+    );
+    assert_eq!(mgr.install("user", "release").await.unwrap(), vec!["LIB 2.0.0", "USER 1.0.0"]);
+    assert_eq!(mgr.state.get("lib").unwrap().channel, "beta");
+
     // The player picks the older version: it is installed and held, until they let it go.
     assert_eq!(mgr.install_version("kit", "1.0.0").await.unwrap(), vec!["KIT 1.0.0"]);
     assert_eq!(read(&addons, "Kit/toc.xml"), "kit 1");

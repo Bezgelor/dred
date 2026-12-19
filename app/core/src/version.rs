@@ -46,6 +46,9 @@ impl fmt::Display for Version {
     }
 }
 
+/// Every channel an addon can be followed on, the steadiest first.
+pub const CHANNELS: [&str; 3] = ["release", "beta", "alpha"];
+
 /// The channels a player on `channel` takes releases from: release takes
 /// release only, beta takes beta and release, alpha takes all three.
 pub fn accepts(channel: &str) -> &'static [&'static str] {

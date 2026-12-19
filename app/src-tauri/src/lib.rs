@@ -5,9 +5,10 @@ mod update;
 
 use dred_core::api::{Client, Project, ProjectList, Release, Search};
 use dred_core::folders::{self, Candidate};
-use dred_core::manager::{Folder, Manager, Update};
+use dred_core::manager::{Folder, Manager, Outdated, Update};
 use dred_core::record::Keys;
 use dred_core::state::{self, Installed};
+use dred_core::toc::CLIENT_API;
 use serde::Serialize;
 use std::path::PathBuf;
 use tauri::async_runtime::Mutex;
@@ -32,6 +33,8 @@ struct Overview {
     server: String,
     addons_dir: Option<PathBuf>,
     installed: Vec<Installed>,
+    outdated: Vec<Outdated>,
+    client_api: i64,
     version: &'static str,
     /// This build looks for new versions of itself.
     self_update: bool,
@@ -44,6 +47,8 @@ async fn overview(app: State<'_, App>) -> Answer<Overview> {
         server: m.state.server.clone(),
         addons_dir: m.state.addons_dir.clone(),
         installed: m.state.installed.clone(),
+        outdated: m.outdated(),
+        client_api: CLIENT_API,
         version: env!("CARGO_PKG_VERSION"),
         self_update: update::Source::built_in().is_some(),
     })
@@ -105,6 +110,11 @@ async fn install_version(app: State<'_, App>, id: String, version: String) -> An
 #[tauri::command]
 async fn set_held(app: State<'_, App>, id: String, held: bool) -> Answer<()> {
     app.manager.lock().await.set_held(&id, held).map_err(text)
+}
+
+#[tauri::command]
+async fn set_channel(app: State<'_, App>, id: String, channel: String) -> Answer<()> {
+    app.manager.lock().await.set_channel(&id, &channel).map_err(text)
 }
 
 #[tauri::command]
@@ -183,6 +193,7 @@ pub fn run() {
             install,
             install_version,
             set_held,
+            set_channel,
             updates,
             update_all,
             rollback,
