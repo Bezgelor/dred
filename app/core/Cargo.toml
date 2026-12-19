@@ -1,0 +1,21 @@
+[package]
+name = "dred-core"
+description = "The DRED app's core: finds the addons folder, adopts, installs, updates and rolls back addons."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+sha2 = "0.10"
+ed25519-dalek = "2"
+base64 = "0.22"
+hex = "0.4"
+dirs = "6"
+
+[dev-dependencies]
+tempfile = "3"

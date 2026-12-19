@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DRED</title>
+<link rel="stylesheet" href="styles.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<div class="app">
+  <header class="title"><span class="logo">D<b>R</b>ED</span><span class="tag" id="app-version"></span></header>
+  <nav class="rail" aria-label="Sections">
+    <button class="ri on" data-view="installed" title="Installed"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14 6a4 4 0 0 0 5 5l-9 9-4-4 9-9a4 4 0 0 0-1-1zM5 19l2 2"/></svg><span class="b" id="update-count" hidden></span></button>
+    <button class="ri" data-view="browse" title="Browse"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 5v14M5 12h14"/></svg></button>
+    <span class="grow"></span>
+    <button class="ri" data-view="settings" title="Game folder"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  </nav>
+  <main class="main">
+    <section class="left">
+      <section class="view" id="view-installed">
+        <div class="search"><span class="heading">Installed</span><button class="btn ghost" id="check">Check for updates</button><button class="btn" id="update-all" hidden>Update all</button></div>
+        <div class="banner" id="updates-banner" hidden></div>
+        <div class="rows" id="installed-rows"></div>
+      </section>
+      <section class="view" id="view-browse" hidden>
+        <form class="search" id="search-form"><input id="search-q" type="search" placeholder="Search WildStar addons…" autocomplete="off"><button class="btn" type="submit">Search</button></form>
+        <div class="rows" id="browse-rows"></div>
+        <div class="pager"><button class="btn ghost" id="prev" hidden>‹ Back</button><span id="page-info"></span><button class="btn ghost" id="next" hidden>More ›</button></div>
+      </section>
+      <section class="view" id="view-settings" hidden>
+        <div class="search"><span class="heading">Game folder</span></div>
+        <p class="note">DRED installs addons only into WildStar's Addons folder. These look like WildStar on this computer:</p>
+        <div class="rows" id="folder-rows"></div>
+        <form class="search" id="folder-form"><input id="folder-path" placeholder="Or type the full path of an Addons folder" autocomplete="off"><button class="btn" type="submit">Use this folder</button></form>
+      </section>
+    </section>
+    <aside class="side">
+      <h3>Game</h3>
+      <div class="card"><div class="kv">Addons folder<b id="addons-dir">not chosen</b></div><div class="kv">Managed<b id="managed-count">0</b></div></div>
+      <h3>Working</h3>
+      <div class="card log" id="log" aria-live="polite"><span class="dim">Nothing yet.</span></div>
+      <h3>Trust</h3>
+      <div class="card dim">Every addon is checked against DRED's signature and its published hash before a file is written. The old version is kept for rollback.</div>
+    </aside>
+  </main>
+  <footer class="status"><span><span class="dot" id="dot"></span><span id="server"></span></span></footer>
+</div>
+</body>
+</html>

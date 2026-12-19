@@ -1,0 +1,628 @@
+//! Adopting, installing, updating, rolling back and removing addons (spec 6.1),
+//! keeping the rules of spec 6.3.
+
+use crate::api::{Client, Project, Release};
+use crate::archive;
+use crate::error::{Error, Result};
+use crate::fingerprint::{fingerprint_dir, sha256_hex};
+use crate::record::{Keys, Record};
+use crate::state::{self, Backup, Installed, State};
+use crate::version::{accepts, Version};
+use serde::Serialize;
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Backups kept per addon.
+pub const KEEP_BACKUPS: usize = 3;
+
+pub struct Manager {
+    pub state: State,
+    state_path: PathBuf,
+    backups: PathBuf,
+    keys: Keys,
+    api: Client,
+}
+
+/// One folder in the addons folder, as a scan found it.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Folder {
+    pub name: String,
+    pub project: Option<String>,
+    pub version: Option<String>,
+    /// "installed", "adopted" or "unmanaged".
+    pub how: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Update {
+    pub project: String,
+    pub name: String,
+    pub from: String,
+    pub to: String,
+    pub channel: String,
+}
+
+impl Manager {
+    /// Opens the app's state in its data folder.
+    pub fn open(data: &Path) -> Result<Manager> {
+        let state_path = data.join("state.json");
+        let state = State::load(&state_path)?;
+        Manager::new(state, state_path, data.join("backups"), Keys::trusted())
+    }
+
+    pub fn new(state: State, state_path: PathBuf, backups: PathBuf, keys: Keys) -> Result<Manager> {
+        let api = Client::new(&state.server)?;
+        Ok(Manager { state, state_path, backups, keys, api })
+    }
+
+    /// A client for the configured server, to browse without holding the manager.
+    pub fn api(&self) -> Client {
+        self.api.clone()
+    }
+
+    pub fn save(&self) -> Result<()> {
+        self.state.save(&self.state_path)
+    }
+
+    /// Sets the addons folder. It must exist, or its parent must (WildStar
+    /// makes the Addons folder only when it is first needed).
+    pub fn set_addons_dir(&mut self, dir: PathBuf) -> Result<()> {
+        if !dir.is_absolute() {
+            return Err(Error::Refused("choose a full folder path".into()));
+        }
+        if !dir.is_dir() {
+            match dir.parent() {
+                Some(p) if p.is_dir() => fs::create_dir(&dir)?,
+                _ => return Err(Error::Refused(format!("{} does not exist", dir.display()))),
+            }
+        }
+        if self.state.addons_dir.as_ref() != Some(&dir) {
+            // Another folder is another game copy: what was managed there is not here.
+            self.state.installed.clear();
+        }
+        self.state.addons_dir = Some(dir);
+        self.save()
+    }
+
+    fn addons(&self) -> Result<PathBuf> {
+        let d = self.state.addons_dir.clone().ok_or_else(|| Error::Refused("choose the addons folder first".into()))?;
+        if !d.is_dir() {
+            return Err(Error::Refused(format!("the addons folder {} is gone", d.display())));
+        }
+        Ok(d)
+    }
+
+    /// Lists the addons folder, adopts folders whose fingerprints match a
+    /// published release, and forgets addons whose folders were deleted by hand.
+    pub async fn scan(&mut self) -> Result<Vec<Folder>> {
+        let addons = self.addons()?;
+        let names = folder_names(&addons)?;
+        self.state.installed.retain(|i| i.folders.iter().any(|f| names.iter().any(|n| n.eq_ignore_ascii_case(f))));
+        let mut sums = Vec::new();
+        for n in &names {
+            if self.state.owner_of(n).is_none() {
+                if let Ok((_, sum)) = fingerprint_dir(&addons, n) {
+                    sums.push((n.clone(), sum));
+                }
+            }
+        }
+        if !sums.is_empty() {
+            let all: Vec<String> = sums.iter().map(|(_, s)| s.clone()).collect();
+            let matches = self.api.fingerprints(&all).await?;
+            for (folder, sum) in &sums {
+                let Some(m) = matches.iter().find(|m| &m.folder_sha256 == sum) else { continue };
+                if self.state.get(&m.project).is_some() {
+                    continue;
+                }
+                let name = self.api.project(&m.project).await.map(|p| p.name).unwrap_or_else(|_| m.project.clone());
+                self.state.installed.push(Installed {
+                    project: m.project.clone(),
+                    name,
+                    version: m.version.clone(),
+                    channel: "release".into(),
+                    folders: vec![folder.clone()],
+                    how: "adopted".into(),
+                    at: state::now(),
+                    backups: vec![],
+                });
+            }
+        }
+        self.save()?;
+        Ok(names
+            .into_iter()
+            .map(|n| match self.state.owner_of(&n) {
+                Some(i) => Folder {
+                    name: n,
+                    project: Some(i.project.clone()),
+                    version: Some(i.version.clone()),
+                    how: i.how.clone(),
+                },
+                None => Folder { name: n, project: None, version: None, how: "unmanaged".into() },
+            })
+            .collect())
+    }
+
+    /// Installs or updates a project on a channel, with the addons it requires.
+    /// Returns what was installed, as "Name version".
+    pub async fn install(&mut self, project: &str, channel: &str) -> Result<Vec<String>> {
+        let mut plan = Vec::new();
+        let mut seen = HashSet::new();
+        self.plan(project, channel, &mut plan, &mut seen, 0).await?;
+        let mut done = Vec::new();
+        for (p, r, ch) in plan {
+            let file = r.file.clone().ok_or_else(|| Error::Refused(format!("{} {} has no file", p.name, r.version)))?;
+            let data = self.api.download(&file).await?;
+            self.install_verified(&p, &r, &ch, &data)?;
+            done.push(format!("{} {}", p.name, r.version));
+        }
+        Ok(done)
+    }
+
+    async fn plan(
+        &self,
+        id: &str,
+        channel: &str,
+        out: &mut Vec<(Project, Release, String)>,
+        seen: &mut HashSet<String>,
+        depth: usize,
+    ) -> Result<()> {
+        if !seen.insert(id.to_string()) {
+            return Ok(());
+        }
+        if depth > 8 {
+            return Err(Error::Refused("its required addons nest too deep".into()));
+        }
+        let p = self.api.project(id).await?;
+        if p.discovery {
+            return Err(Error::Refused(format!("{} is only listed on DRED; get it from its own page", p.name)));
+        }
+        if p.kind != "addon" {
+            return Err(Error::Refused(format!(
+                "{} is a native mod; installing those comes in a later version of the app",
+                p.name
+            )));
+        }
+        let version =
+            best(&p, channel).ok_or_else(|| Error::Refused(format!("{} has no {channel} release", p.name)))?;
+        if self.state.get(id).is_some_and(|i| i.version == version) {
+            return Ok(());
+        }
+        let r = self.api.release(id, &version).await?;
+        for d in &r.dependencies {
+            match d.kind.as_str() {
+                "incompatible" if self.state.get(&d.id).is_some() || out.iter().any(|(q, _, _)| q.id == d.id) => {
+                    return Err(Error::Refused(format!("{} does not work with {}, which is installed", p.name, d.id)));
+                }
+                "required" => {
+                    let have = self.state.get(&d.id).and_then(|i| Version::parse(&i.version));
+                    let need = Version::parse(&d.version);
+                    if have.is_none() || need.is_some_and(|n| have.is_some_and(|h| h < n)) {
+                        Box::pin(self.plan(&d.id, "release", out, seen, depth + 1)).await?;
+                    }
+                }
+                _ => {}
+            }
+        }
+        out.push((p, r, channel.to_string()));
+        Ok(())
+    }
+
+    /// The updates waiting for the addons the app manages.
+    pub async fn updates(&self) -> Result<Vec<Update>> {
+        let mut out = Vec::new();
+        for i in &self.state.installed {
+            let p = match self.api.project(&i.project).await {
+                Ok(p) => p,
+                Err(Error::Server(404, _)) => continue, // taken down or made private
+                Err(e) => return Err(e),
+            };
+            let (Some(to), Some(from)) = (best(&p, &i.channel), Version::parse(&i.version)) else { continue };
+            if Version::parse(&to).is_some_and(|t| t > from) {
+                out.push(Update {
+                    project: i.project.clone(),
+                    name: i.name.clone(),
+                    from: i.version.clone(),
+                    to,
+                    channel: i.channel.clone(),
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Checks a downloaded release and puts it in place: the file's hash and the
+    /// signed record first, then a safe extraction into staging, then the old
+    /// folders to a backup and the new ones in.
+    pub fn install_verified(&mut self, p: &Project, r: &Release, channel: &str, data: &[u8]) -> Result<()> {
+        if r.project != p.id || r.state != "published" {
+            return Err(Error::Unsafe(format!("{} {} is not a published release of {}", r.project, r.version, p.id)));
+        }
+        let file = r.file.as_ref().ok_or_else(|| Error::Refused(format!("{} {} has no file", p.name, r.version)))?;
+        let sum = sha256_hex(data);
+        if sum != file.sha256 {
+            return Err(Error::Unsafe(format!("{} {} does not match its published hash", p.name, r.version)));
+        }
+        let sig = r.signed.as_ref().ok_or_else(|| Error::Unsafe(format!("{} {} is not signed", p.name, r.version)))?;
+        let rec = Record {
+            project: &r.project,
+            version: &r.version,
+            channel: &r.channel,
+            sha256: &sum,
+            published_at: &r.published_at,
+        };
+        self.keys.verify(&rec, &sig.key_id, &sig.signature)?;
+
+        let addons = self.addons()?;
+        let staging = Scratch::new(&addons, "staging")?;
+        let x = archive::extract(data, &staging.0)?;
+        if !r.folder_sha256.is_empty() && x.folder_sha256 != r.folder_sha256 {
+            return Err(Error::Unsafe(format!(
+                "{} {} unpacks to other files than its release lists",
+                p.name, r.version
+            )));
+        }
+        let prev = self.state.get(&p.id).cloned();
+        let present = folder_names(&addons)?;
+        for f in &x.folders {
+            let Some(there) = present.iter().find(|n| n.eq_ignore_ascii_case(f)) else { continue };
+            match self.state.owner_of(there) {
+                Some(o) if o.project == p.id => {}
+                Some(o) => return Err(Error::Refused(format!("the folder {there} belongs to {}", o.name))),
+                None => {
+                    return Err(Error::Refused(format!(
+                        "{there} is already in the addons folder and DRED does not manage it; move it away first"
+                    )))
+                }
+            }
+        }
+
+        // The old version goes to a backup, then the new one in; on any failure
+        // the old one comes back.
+        let mut backup = None;
+        if let Some(prev) = &prev {
+            let dir = self.backups.join(&p.id).join(format!("{}-{}", prev.version, state::now()));
+            fs::create_dir_all(&dir)?;
+            let mut moved = Vec::new();
+            for f in &prev.folders {
+                let from = addons.join(checked(f)?);
+                if from.exists() {
+                    if let Err(e) = move_dir(&from, &dir.join(f)) {
+                        restore(&addons, &dir, &moved);
+                        return Err(e);
+                    }
+                    moved.push(f.clone());
+                }
+            }
+            backup = Some(Backup {
+                version: prev.version.clone(),
+                channel: prev.channel.clone(),
+                folders: moved,
+                path: dir,
+                at: state::now(),
+            });
+        }
+        let mut placed = Vec::new();
+        for f in &x.folders {
+            if let Err(e) = fs::rename(staging.0.join(f), addons.join(f)) {
+                for q in &placed {
+                    let _ = fs::remove_dir_all(addons.join(q));
+                }
+                if let Some(b) = &backup {
+                    restore(&addons, &b.path, &b.folders);
+                    let _ = fs::remove_dir_all(&b.path);
+                }
+                return Err(e.into());
+            }
+            placed.push(f.clone());
+        }
+
+        let mut backups = prev.map(|i| i.backups).unwrap_or_default();
+        backups.extend(backup);
+        while backups.len() > KEEP_BACKUPS {
+            let old = backups.remove(0);
+            let _ = fs::remove_dir_all(&old.path);
+        }
+        self.state.installed.retain(|i| i.project != p.id);
+        self.state.installed.push(Installed {
+            project: p.id.clone(),
+            name: p.name.clone(),
+            version: r.version.clone(),
+            channel: channel.to_string(),
+            folders: x.folders,
+            how: "installed".into(),
+            at: state::now(),
+            backups,
+        });
+        self.save()
+    }
+
+    /// Puts back the version before the last update.
+    pub fn rollback(&mut self, project: &str) -> Result<String> {
+        let addons = self.addons()?;
+        let inst =
+            self.state.get(project).cloned().ok_or_else(|| Error::Refused(format!("{project} is not installed")))?;
+        let b = inst
+            .backups
+            .last()
+            .cloned()
+            .ok_or_else(|| Error::Refused(format!("{} has no earlier version kept", inst.name)))?;
+        let aside = Scratch::new(&addons, "old")?;
+        let mut moved = Vec::new();
+        for f in &inst.folders {
+            let from = addons.join(checked(f)?);
+            if from.exists() {
+                move_dir(&from, &aside.0.join(f))?;
+                moved.push(f.clone());
+            }
+        }
+        for (i, f) in b.folders.iter().enumerate() {
+            let to = addons.join(checked(f)?);
+            let r = if to.exists() {
+                Err(Error::Refused(format!("{f} is in the way")))
+            } else {
+                move_dir(&b.path.join(f), &to)
+            };
+            if let Err(e) = r {
+                for g in &b.folders[..i] {
+                    let _ = move_dir(&addons.join(g), &b.path.join(g));
+                }
+                restore(&addons, &aside.0, &moved);
+                return Err(e);
+            }
+        }
+        let _ = fs::remove_dir_all(&b.path);
+        let i = self.state.get_mut(project).expect("checked above");
+        i.version = b.version.clone();
+        i.channel = b.channel;
+        i.folders = b.folders;
+        i.backups.pop();
+        i.at = state::now();
+        self.save()?;
+        Ok(b.version)
+    }
+
+    /// Deletes an addon's folders and its backups.
+    pub fn remove(&mut self, project: &str) -> Result<()> {
+        let addons = self.addons()?;
+        let inst =
+            self.state.get(project).cloned().ok_or_else(|| Error::Refused(format!("{project} is not installed")))?;
+        for f in &inst.folders {
+            let p = addons.join(checked(f)?);
+            match fs::symlink_metadata(&p) {
+                Ok(m) if m.file_type().is_symlink() => fs::remove_file(&p)?,
+                Ok(_) => fs::remove_dir_all(&p)?,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        let _ = fs::remove_dir_all(self.backups.join(checked(project)?));
+        self.state.installed.retain(|i| i.project != project);
+        self.save()
+    }
+}
+
+/// The newest version a project offers a player on `channel`.
+pub fn best(p: &Project, channel: &str) -> Option<String> {
+    accepts(channel)
+        .iter()
+        .filter_map(|c| p.latest.get(*c))
+        .filter_map(|v| Version::parse(v).map(|p| (p, v)))
+        .max_by_key(|(p, _)| *p)
+        .map(|(_, v)| v.clone())
+}
+
+/// The addon folders in the addons folder, by name: the app's own scratch
+/// folders (dot names) and loose files are not addons.
+fn folder_names(addons: &Path) -> Result<Vec<String>> {
+    let mut out = Vec::new();
+    for e in fs::read_dir(addons)? {
+        let e = e?;
+        let Ok(name) = e.file_name().into_string() else { continue };
+        if !name.starts_with('.') && e.file_type()?.is_dir() {
+            out.push(name);
+        }
+    }
+    out.sort_by_key(|n| n.to_lowercase());
+    Ok(out)
+}
+
+/// A name from the state file, used only as one folder name.
+fn checked(name: &str) -> Result<&str> {
+    if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', ':', '\0']) {
+        return Err(Error::Unsafe(format!("{name:?} is not a folder name")));
+    }
+    Ok(name)
+}
+
+/// Moves a folder, copying when it crosses file systems (the backups live in
+/// the app's data folder, which may be on another disk than the game).
+fn move_dir(from: &Path, to: &Path) -> Result<()> {
+    if to.exists() {
+        return Err(Error::Refused(format!("{} already exists", to.display())));
+    }
+    if let Some(p) = to.parent() {
+        fs::create_dir_all(p)?;
+    }
+    if fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    copy_dir(from, to)?;
+    fs::remove_dir_all(from)?;
+    Ok(())
+}
+
+fn copy_dir(from: &Path, to: &Path) -> Result<()> {
+    fs::create_dir(to)?;
+    for e in fs::read_dir(from)? {
+        let e = e?;
+        let t = e.file_type()?;
+        if t.is_dir() {
+            copy_dir(&e.path(), &to.join(e.file_name()))?;
+        } else if t.is_file() {
+            fs::copy(e.path(), to.join(e.file_name()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Best effort: moves folders back from `from` into the addons folder.
+fn restore(addons: &Path, from: &Path, folders: &[String]) {
+    for f in folders {
+        let _ = move_dir(&from.join(f), &addons.join(f));
+    }
+}
+
+/// A scratch folder inside the addons folder (so moves out of it stay on one
+/// file system), removed when dropped.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(addons: &Path, what: &str) -> Result<Scratch> {
+        let nanos =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let p = addons.join(format!(".dred-{what}-{}-{nanos}", std::process::id()));
+        fs::create_dir(&p)?;
+        Ok(Scratch(p))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::{FileRef, Signature};
+    use crate::archive::tests::make_zip;
+    use crate::record::canonical;
+    use base64::engine::general_purpose::STANDARD as B64;
+    use base64::Engine;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    struct Fixture {
+        _dir: tempfile::TempDir,
+        addons: PathBuf,
+        key: SigningKey,
+        m: Manager,
+    }
+
+    fn fixture() -> Fixture {
+        let dir = tempfile::tempdir().unwrap();
+        let addons = dir.path().join("Addons");
+        fs::create_dir(&addons).unwrap();
+        let key = SigningKey::from_bytes(&[7u8; 32]);
+        let mut keys = Keys::default();
+        keys.add("k1", &B64.encode(key.verifying_key().to_bytes())).unwrap();
+        let state = State { server: "http://127.0.0.1:9".into(), addons_dir: Some(addons.clone()), installed: vec![] };
+        let m = Manager::new(state, dir.path().join("data/state.json"), dir.path().join("data/backups"), keys).unwrap();
+        Fixture { _dir: dir, addons, key, m }
+    }
+
+    fn project() -> Project {
+        Project { id: "kit".into(), name: "Kit".into(), kind: "addon".into(), ..Default::default() }
+    }
+
+    fn release(key: &SigningKey, version: &str, data: &[u8]) -> Release {
+        let sha = sha256_hex(data);
+        let at = "2026-12-18T10:00:00Z";
+        let rec = Record { project: "kit", version, channel: "release", sha256: &sha, published_at: at };
+        let sig = key.sign(canonical(&rec).unwrap().as_bytes());
+        Release {
+            project: "kit".into(),
+            version: version.into(),
+            channel: "release".into(),
+            state: "published".into(),
+            file: Some(FileRef { name: "kit.zip".into(), size: data.len() as u64, sha256: sha, url: String::new() }),
+            published_at: at.into(),
+            signed: Some(Signature { key_id: "k1".into(), signature: B64.encode(sig.to_bytes()) }),
+            ..Default::default()
+        }
+    }
+
+    fn read(f: &Fixture, p: &str) -> String {
+        fs::read_to_string(f.addons.join(p)).unwrap()
+    }
+
+    #[test]
+    fn install_update_rollback_remove() {
+        let mut f = fixture();
+        let v1 = make_zip(&[("Kit/toc.xml", b"one")]);
+        let v2 = make_zip(&[("Kit/toc.xml", b"two")]);
+        let r1 = release(&f.key, "1.0.0", &v1);
+        f.m.install_verified(&project(), &r1, "release", &v1).unwrap();
+        assert_eq!(read(&f, "Kit/toc.xml"), "one");
+
+        let r2 = release(&f.key, "1.1.0", &v2);
+        f.m.install_verified(&project(), &r2, "release", &v2).unwrap();
+        assert_eq!(read(&f, "Kit/toc.xml"), "two");
+        let i = f.m.state.get("kit").unwrap();
+        assert_eq!((i.version.as_str(), i.backups.len()), ("1.1.0", 1));
+
+        assert_eq!(f.m.rollback("kit").unwrap(), "1.0.0");
+        assert_eq!(read(&f, "Kit/toc.xml"), "one");
+        assert!(f.m.rollback("kit").is_err(), "nothing older kept");
+
+        // Only addon folders are left: no scratch folders behind.
+        let names: Vec<String> =
+            fs::read_dir(&f.addons).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        assert_eq!(names, vec!["Kit"]);
+
+        f.m.remove("kit").unwrap();
+        assert!(!f.addons.join("Kit").exists());
+        assert!(f.m.state.get("kit").is_none());
+        // The state was saved.
+        let saved = State::load(&f.m.state_path).unwrap();
+        assert!(saved.installed.is_empty());
+    }
+
+    #[test]
+    fn refuses_what_does_not_check() {
+        let mut f = fixture();
+        let v1 = make_zip(&[("Kit/toc.xml", b"one")]);
+        let mut r = release(&f.key, "1.0.0", &v1);
+
+        let tampered = make_zip(&[("Kit/toc.xml", b"evil")]);
+        assert!(matches!(f.m.install_verified(&project(), &r, "release", &tampered), Err(Error::Unsafe(_))));
+
+        let other = SigningKey::from_bytes(&[9u8; 32]);
+        let forged = release(&other, "1.0.0", &v1);
+        assert!(matches!(f.m.install_verified(&project(), &forged, "release", &v1), Err(Error::Unsafe(_))));
+
+        r.folder_sha256 = "00".repeat(32);
+        assert!(matches!(f.m.install_verified(&project(), &r, "release", &v1), Err(Error::Unsafe(_))));
+
+        r.folder_sha256.clear();
+        r.signed = None;
+        assert!(matches!(f.m.install_verified(&project(), &r, "release", &v1), Err(Error::Unsafe(_))));
+
+        assert!(!f.addons.join("Kit").exists());
+        assert_eq!(fs::read_dir(&f.addons).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn leaves_unmanaged_folders_alone() {
+        let mut f = fixture();
+        fs::create_dir(f.addons.join("kit")).unwrap();
+        fs::write(f.addons.join("kit/mine.lua"), "mine").unwrap();
+        let v1 = make_zip(&[("Kit/toc.xml", b"one")]);
+        let r = release(&f.key, "1.0.0", &v1);
+        assert!(matches!(f.m.install_verified(&project(), &r, "release", &v1), Err(Error::Refused(_))));
+        assert_eq!(read(&f, "kit/mine.lua"), "mine");
+    }
+
+    #[test]
+    fn picks_the_best_version() {
+        let mut p = project();
+        p.latest.insert("release".into(), "1.2.0".into());
+        p.latest.insert("beta".into(), "1.10.0-x".into());
+        p.latest.insert("alpha".into(), "2.0.0".into());
+        assert_eq!(best(&p, "release").as_deref(), Some("1.2.0"));
+        assert_eq!(best(&p, "beta").as_deref(), Some("1.2.0"));
+        assert_eq!(best(&p, "alpha").as_deref(), Some("2.0.0"));
+        assert_eq!(best(&project(), "release"), None);
+    }
+}

@@ -1,0 +1,161 @@
+//! Finding WildStar's addons folder (spec 6.1): in %APPDATA% on Windows; inside
+//! a Wine or Proton prefix on Linux, the Steam Deck and macOS. The player can
+//! always pick another folder.
+
+use serde::Serialize;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Candidate {
+    pub path: PathBuf,
+    /// Where it was found: "Windows", "Bezgelor prefix", "Steam (Proton)" and so on.
+    pub source: String,
+    /// Whether the Addons folder itself exists yet (WildStar makes it only
+    /// when an addon is first installed by hand).
+    pub exists: bool,
+}
+
+/// Every addons folder that looks real on this machine, best first.
+pub fn candidates() -> Vec<Candidate> {
+    let mut out = Vec::new();
+    if cfg!(windows) {
+        if let Some(roaming) = dirs::config_dir() {
+            push_roaming(&mut out, &roaming, "Windows");
+        }
+        return out;
+    }
+    for (prefix, source) in prefixes() {
+        from_prefix(&mut out, &prefix, &source);
+    }
+    out
+}
+
+/// The Addons folder under a roaming application-data folder, if WildStar has
+/// been run there.
+fn push_roaming(out: &mut Vec<Candidate>, roaming: &Path, source: &str) {
+    let game = roaming.join("NCSOFT").join("WildStar");
+    if !game.is_dir() {
+        return;
+    }
+    let path = game.join("Addons");
+    if out.iter().any(|c| c.path == path) {
+        return;
+    }
+    let exists = path.is_dir();
+    out.push(Candidate { path, source: source.to_string(), exists });
+}
+
+/// Every user's roaming folder inside one Wine prefix.
+pub fn from_prefix(out: &mut Vec<Candidate>, prefix: &Path, source: &str) {
+    let Ok(users) = fs::read_dir(prefix.join("drive_c").join("users")) else {
+        return;
+    };
+    let mut users: Vec<PathBuf> = users.flatten().map(|e| e.path()).collect();
+    users.sort();
+    for u in users {
+        if u.file_name().is_some_and(|n| n == "Public") {
+            continue;
+        }
+        push_roaming(out, &u.join("AppData").join("Roaming"), source);
+    }
+}
+
+/// The Wine prefixes worth looking in, most likely first.
+fn prefixes() -> Vec<(PathBuf, String)> {
+    let mut out = Vec::new();
+    let Some(home) = dirs::home_dir() else {
+        return out;
+    };
+    // The prefix bezgelor-linux.sh makes, or the one its configuration names.
+    let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+    if let Ok(text) = fs::read_to_string(config.join("bezgelor").join("linux.conf")) {
+        if let Some(p) = config_value(&text, "PREFIX").filter(|p| !p.is_empty()) {
+            out.push((PathBuf::from(p), "Bezgelor prefix".to_string()));
+        }
+    }
+    let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local/share"));
+    out.push((data.join("bezgelor").join("prefix"), "Bezgelor prefix".to_string()));
+    // Steam's Proton prefixes, in every Steam library.
+    for root in [
+        home.join(".steam/steam"),
+        home.join(".local/share/Steam"),
+        home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"),
+    ] {
+        let mut libraries = vec![root.clone()];
+        if let Ok(vdf) = fs::read_to_string(root.join("steamapps").join("libraryfolders.vdf")) {
+            libraries.extend(library_paths(&vdf).into_iter().map(PathBuf::from));
+        }
+        for lib in libraries {
+            let Ok(games) = fs::read_dir(lib.join("steamapps").join("compatdata")) else {
+                continue;
+            };
+            for g in games.flatten() {
+                out.push((g.path().join("pfx"), "Steam (Proton)".to_string()));
+            }
+        }
+    }
+    // CrossOver on macOS, then a plain Wine prefix.
+    if let Ok(bottles) = fs::read_dir(home.join("Library/Application Support/CrossOver/Bottles")) {
+        for b in bottles.flatten() {
+            out.push((b.path(), "CrossOver".to_string()));
+        }
+    }
+    out.push((home.join(".wine"), "Wine".to_string()));
+    out
+}
+
+/// KEY="value" from a shell-style file, read and never run, as the installer
+/// reads its own.
+fn config_value(text: &str, key: &str) -> Option<String> {
+    text.lines().rev().find_map(|l| {
+        let v = l.trim().strip_prefix(key)?.strip_prefix('=')?;
+        Some(v.trim_matches('"').to_string())
+    })
+}
+
+/// The "path" values of Steam's libraryfolders.vdf.
+fn library_paths(vdf: &str) -> Vec<String> {
+    vdf.lines()
+        .filter_map(|l| {
+            let mut q = l.split('"').skip(1).step_by(2);
+            if q.next()? != "path" {
+                return None;
+            }
+            q.next().map(|p| p.replace("\\\\", "\\"))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_in_a_prefix() {
+        let d = tempfile::tempdir().unwrap();
+        let roaming = d.path().join("drive_c/users/steamuser/AppData/Roaming");
+        fs::create_dir_all(roaming.join("NCSOFT/WildStar")).unwrap();
+        fs::create_dir_all(d.path().join("drive_c/users/Public/AppData/Roaming/NCSOFT/WildStar")).unwrap();
+        let mut out = Vec::new();
+        from_prefix(&mut out, d.path(), "Test");
+        assert_eq!(
+            out,
+            vec![Candidate { path: roaming.join("NCSOFT/WildStar/Addons"), source: "Test".into(), exists: false }]
+        );
+        fs::create_dir_all(roaming.join("NCSOFT/WildStar/Addons")).unwrap();
+        let mut out = Vec::new();
+        from_prefix(&mut out, d.path(), "Test");
+        from_prefix(&mut out, d.path(), "Again");
+        assert_eq!(out.len(), 1);
+        assert!(out[0].exists);
+    }
+
+    #[test]
+    fn reads_configs() {
+        assert_eq!(config_value("SERVER=\"x\"\nPREFIX=\"/games/ws\"\n", "PREFIX").as_deref(), Some("/games/ws"));
+        assert_eq!(config_value("PREFIXES=\"no\"", "PREFIX"), None);
+        let vdf = "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"/mnt/games/Steam\"\n\t\t\"label\"\t\t\"\"\n\t}\n}\n";
+        assert_eq!(library_paths(vdf), vec!["/mnt/games/Steam"]);
+    }
+}

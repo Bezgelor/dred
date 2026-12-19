@@ -1,0 +1,278 @@
+// The DRED app's UI. Every file operation is the core's: this only asks it and
+// shows the answers. Text from the server is always set as text, never as HTML.
+
+interface TauriCore {
+  invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T>;
+}
+declare global {
+  interface Window {
+    __TAURI__: { core: TauriCore };
+  }
+}
+
+interface Backup { version: string; channel: string; at: number }
+interface Installed { project: string; name: string; version: string; channel: string; folders: string[]; how: string; at: number; backups: Backup[] }
+interface Overview { server: string; addons_dir: string | null; installed: Installed[]; version: string }
+interface Candidate { path: string; source: string; exists: boolean }
+interface Folder { name: string; project: string | null; version: string | null; how: string }
+interface Update { project: string; name: string; from: string; to: string; channel: string }
+interface Project { id: string; kind: string; name: string; author: string; summary: string; downloads: number; latest: Record<string, string>; discovery: boolean; external_url: string }
+interface ProjectList { projects: Project[]; total: number; page: number; per_page: number }
+
+const call = <T>(cmd: string, args?: Record<string, unknown>): Promise<T> => window.__TAURI__.core.invoke<T>(cmd, args);
+
+function $(id: string): HTMLElement {
+  const e = document.getElementById(id);
+  if (!e) throw new Error(`no #${id}`);
+  return e;
+}
+
+type Child = Node | string | null | undefined | false;
+
+function el(tag: string, cls = "", ...kids: Child[]): HTMLElement {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  for (const k of kids) if (k) e.append(k);
+  return e;
+}
+
+function button(label: string, cls: string, run: () => Promise<unknown>): HTMLButtonElement {
+  const b = el("button", cls, label) as HTMLButtonElement;
+  b.type = "button";
+  b.addEventListener("click", () => void busy(b, run));
+  return b;
+}
+
+// A button that asks once more before it runs: webviews do not all show confirm().
+function sureButton(label: string, ask: string, run: () => Promise<unknown>): HTMLButtonElement {
+  const b = el("button", "btn ghost", label) as HTMLButtonElement;
+  b.type = "button";
+  let armed = 0;
+  b.addEventListener("click", () => {
+    if (!armed) {
+      b.textContent = ask;
+      armed = window.setTimeout(() => {
+        armed = 0;
+        b.textContent = label;
+      }, 4000);
+      return;
+    }
+    window.clearTimeout(armed);
+    armed = 0;
+    b.textContent = label;
+    void busy(b, run);
+  });
+  return b;
+}
+
+const chip = (text: string, cls = ""): HTMLElement => el("span", `chip ${cls}`.trim(), text);
+
+function log(text: string, kind: "" | "ok" | "err" = ""): void {
+  const box = $("log");
+  box.querySelector(".dim")?.remove();
+  box.prepend(el("div", kind, text));
+  while (box.childElementCount > 40) box.lastElementChild?.remove();
+}
+
+// Runs one action with its button disabled, logging the outcome.
+async function busy(b: HTMLButtonElement | null, run: () => Promise<unknown>): Promise<void> {
+  if (b) b.disabled = true;
+  try {
+    await run();
+  } catch (e) {
+    log(String(e), "err");
+  } finally {
+    if (b) b.disabled = false;
+  }
+}
+
+let state: Overview = { server: "", addons_dir: null, installed: [], version: "" };
+let updates: Update[] = [];
+let page = 1;
+
+async function refresh(): Promise<void> {
+  state = await call<Overview>("overview");
+  $("app-version").textContent = `App ${state.version}`;
+  $("server").textContent = state.server;
+  $("addons-dir").textContent = state.addons_dir ?? "not chosen";
+  $("managed-count").textContent = String(state.installed.length);
+  renderInstalled([]);
+}
+
+function renderInstalled(folders: Folder[]): void {
+  const rows = $("installed-rows");
+  rows.replaceChildren();
+  if (!state.addons_dir) {
+    rows.append(el("div", "banner", "Choose WildStar's addons folder first."), button("Choose the folder", "btn", async () => show("settings")));
+    return;
+  }
+  for (const i of state.installed) {
+    const u = updates.find((x) => x.project === i.project);
+    const act = el("div", "act");
+    if (u) act.append(button("Update", "btn", () => install(i.project, i.channel)), el("small", "", `${u.from} → ${u.to}`));
+    else act.append(el("small", "", "up to date"));
+    if (i.backups.length) act.append(button(`Roll back to ${i.backups[i.backups.length - 1].version}`, "btn ghost", () => rollback(i)));
+    act.append(sureButton("Remove", "Sure? Remove", () => remove(i)));
+    const how = i.how === "adopted" ? chip("Adopted · matched to DRED", "t-ok") : chip("Signed · checked", "t-ok");
+    rows.append(el("div", "row", el("div", "", el("div", "nm", i.name), el("div", "desc", i.folders.join(", ")), el("div", "chips", how, chip(i.channel), chip(i.version))), act));
+  }
+  for (const f of folders.filter((f) => f.how === "unmanaged")) {
+    rows.append(el("div", "row", el("div", "", el("div", "nm", f.name), el("div", "chips", chip("Not managed · no match on DRED", "t-warn"))), el("div", "act", el("small", "", "left as it is"))));
+  }
+  if (!rows.childElementCount) rows.append(el("p", "note", "Nothing installed yet. Browse to find addons."));
+}
+
+async function scan(): Promise<void> {
+  const folders = await call<Folder[]>("scan");
+  await refresh();
+  renderInstalled(folders);
+  const adopted = folders.filter((f) => f.how === "adopted").length;
+  log(`Scanned ${folders.length} folders; ${adopted} matched to DRED.`, "ok");
+}
+
+async function checkUpdates(): Promise<void> {
+  updates = await call<Update[]>("updates");
+  const n = updates.length;
+  const badge = $("update-count");
+  badge.textContent = String(n);
+  badge.hidden = n === 0;
+  $("update-all").hidden = n === 0;
+  const banner = $("updates-banner");
+  banner.hidden = n === 0;
+  banner.textContent = n === 1 ? "1 update ready." : `${n} updates ready.`;
+  renderInstalled([]);
+  log(n ? `${n} update${n === 1 ? "" : "s"} found.` : "Everything is up to date.", "ok");
+}
+
+async function install(id: string, channel: string): Promise<void> {
+  log(`Installing ${id}…`);
+  const done = await call<string[]>("install", { id, channel });
+  log(done.length ? `Installed ${done.join(", ")}.` : `${id} is up to date.`, "ok");
+  updates = updates.filter((u) => u.project !== id);
+  await refresh();
+}
+
+async function rollback(i: Installed): Promise<void> {
+  const v = await call<string>("rollback", { id: i.project });
+  log(`${i.name} is back at ${v}.`, "ok");
+  await refresh();
+}
+
+async function remove(i: Installed): Promise<void> {
+  await call("remove", { id: i.project });
+  log(`Removed ${i.name}.`, "ok");
+  await refresh();
+}
+
+async function search(): Promise<void> {
+  const q = ($("search-q") as HTMLInputElement).value.trim();
+  const list = await call<ProjectList>("search", { q, page });
+  const rows = $("browse-rows");
+  rows.replaceChildren();
+  for (const p of list.projects) {
+    const have = state.installed.find((i) => i.project === p.id);
+    const act = el("div", "act");
+    if (p.discovery) act.append(el("small", "", "listed only, get it from its page"));
+    else if (p.kind !== "addon") act.append(el("small", "", "native mods come in a later version"));
+    else if (have) act.append(el("small", "", `installed ${have.version}`));
+    else {
+      const channels = Object.keys(p.latest);
+      if (!channels.length) act.append(el("small", "", "no release yet"));
+      else {
+        const pick = el("select", "") as HTMLSelectElement;
+        for (const c of ["release", "beta", "alpha"].filter((c) => channels.includes(c))) pick.append(new Option(`${c} ${p.latest[c]}`, c));
+        act.append(button("Install", "btn", () => install(p.id, pick.value)), pick);
+      }
+    }
+    const kind = p.kind === "addon" ? null : chip("Native mod", "t-nat");
+    rows.append(el("div", "row", el("div", "", el("div", "nm", p.name, kind), el("div", "desc", p.summary), el("div", "chips", p.author && chip(`by ${p.author}`), chip(`⇩ ${p.downloads}`))), act));
+  }
+  if (!list.projects.length) rows.append(el("p", "note", "Nothing found."));
+  const pages = Math.max(1, Math.ceil(list.total / Math.max(1, list.per_page)));
+  $("page-info").textContent = `Page ${list.page} of ${pages}`;
+  $("prev").hidden = list.page <= 1;
+  $("next").hidden = list.page >= pages;
+  setOnline(true);
+}
+
+async function showFolders(): Promise<void> {
+  const rows = $("folder-rows");
+  rows.replaceChildren();
+  const found = await call<Candidate[]>("find_folders");
+  for (const c of found) {
+    const status = c.exists ? chip("found", "t-ok") : chip("WildStar found; the Addons folder will be made", "t-warn");
+    const current = state.addons_dir === c.path;
+    rows.append(el("div", "row", el("div", "", el("div", "nm", c.source), el("div", "desc", c.path), el("div", "chips", status)), el("div", "act", current ? el("small", "", "in use") : button("Use", "btn", () => useFolder(c.path)))));
+  }
+  if (!found.length) rows.append(el("p", "note", "No WildStar install found. Type the path of its Addons folder below."));
+}
+
+async function useFolder(path: string): Promise<void> {
+  const leaving = state.addons_dir && state.addons_dir !== path && state.installed.length;
+  await call("set_addons_dir", { path });
+  log(leaving ? `Using ${path}. The addons in the old folder are no longer tracked; their files are untouched.` : `Using ${path}.`, "ok");
+  await refresh();
+  await showFolders();
+  await scan();
+}
+
+function setOnline(ok: boolean): void {
+  $("dot").className = ok ? "dot ok" : "dot bad";
+}
+
+function show(view: string): void {
+  for (const b of document.querySelectorAll<HTMLButtonElement>(".rail .ri")) b.classList.toggle("on", b.dataset.view === view);
+  for (const v of document.querySelectorAll<HTMLElement>(".view")) v.hidden = v.id !== `view-${view}`;
+  if (view === "settings") void busy(null, showFolders);
+  if (view === "browse" && !$("browse-rows").childElementCount) void busy(null, search);
+}
+
+function wire(): void {
+  for (const b of document.querySelectorAll<HTMLButtonElement>(".rail .ri")) b.addEventListener("click", () => show(b.dataset.view ?? "installed"));
+  $("check").addEventListener("click", (e) => void busy(e.currentTarget as HTMLButtonElement, checkUpdates));
+  $("update-all").addEventListener("click", (e) =>
+    void busy(e.currentTarget as HTMLButtonElement, async () => {
+      const done = await call<string[]>("update_all");
+      log(done.length ? done.join("; ") : "Nothing to update.", "ok");
+      updates = [];
+      await refresh();
+      await checkUpdates();
+    }),
+  );
+  $("search-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    page = 1;
+    void busy(null, search);
+  });
+  $("prev").addEventListener("click", () => {
+    page = Math.max(1, page - 1);
+    void busy(null, search);
+  });
+  $("next").addEventListener("click", () => {
+    page += 1;
+    void busy(null, search);
+  });
+  $("folder-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const p = ($("folder-path") as HTMLInputElement).value.trim();
+    if (p) void busy(null, () => useFolder(p));
+  });
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+  wire();
+  void busy(null, async () => {
+    await refresh();
+    if (!state.addons_dir) {
+      show("settings");
+      return;
+    }
+    await scan();
+    setOnline(true);
+    await checkUpdates();
+  }).then(() => {
+    if ($("log").querySelector(".err")) setOnline(false);
+  });
+});
+
+export {};

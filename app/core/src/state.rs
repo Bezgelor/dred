@@ -1,0 +1,127 @@
+//! What the app remembers, in its own data folder: the server, the addons
+//! folder, and what it manages there.
+
+use crate::error::Result;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+pub const DEFAULT_SERVER: &str = "https://dred.bezgelor.com";
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct State {
+    pub server: String,
+    pub addons_dir: Option<PathBuf>,
+    pub installed: Vec<Installed>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        State { server: DEFAULT_SERVER.to_string(), addons_dir: None, installed: Vec::new() }
+    }
+}
+
+/// One addon the app manages.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Installed {
+    pub project: String,
+    pub name: String,
+    pub version: String,
+    pub channel: String,
+    /// The folders it owns in the addons folder.
+    pub folders: Vec<String>,
+    /// "installed" by the app, or "adopted" when found already in place.
+    pub how: String,
+    pub at: u64,
+    /// Earlier versions kept for rollback, newest last.
+    #[serde(default)]
+    pub backups: Vec<Backup>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Backup {
+    pub version: String,
+    pub channel: String,
+    pub folders: Vec<String>,
+    /// The folder holding the copies, in the app's data folder.
+    pub path: PathBuf,
+    pub at: u64,
+}
+
+impl State {
+    /// Reads the state file; a missing file is a first start.
+    pub fn load(path: &Path) -> Result<State> {
+        match fs::read(path) {
+            Ok(b) => Ok(serde_json::from_slice(&b)?),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(State::default()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Writes the state file whole, through a temporary file, so a crash
+    /// leaves the old state or the new one and never half of either.
+    pub fn save(&self, path: &Path) -> Result<()> {
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        let tmp = path.with_extension("json.tmp");
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(&serde_json::to_vec_pretty(self)?)?;
+        f.sync_all()?;
+        drop(f);
+        fs::rename(&tmp, path)?;
+        Ok(())
+    }
+
+    pub fn get(&self, project: &str) -> Option<&Installed> {
+        self.installed.iter().find(|i| i.project == project)
+    }
+
+    pub fn get_mut(&mut self, project: &str) -> Option<&mut Installed> {
+        self.installed.iter_mut().find(|i| i.project == project)
+    }
+
+    /// The project that owns an addon folder, if any (case ignored, as on Windows).
+    pub fn owner_of(&self, folder: &str) -> Option<&Installed> {
+        self.installed.iter().find(|i| i.folders.iter().any(|f| f.eq_ignore_ascii_case(folder)))
+    }
+}
+
+/// The app's data folder.
+pub fn data_dir() -> PathBuf {
+    dirs::data_dir().unwrap_or_else(std::env::temp_dir).join("dred")
+}
+
+pub fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("sub/state.json");
+        assert_eq!(State::load(&p).unwrap().server, DEFAULT_SERVER);
+        let mut s = State::default();
+        s.installed.push(Installed {
+            project: "kit".into(),
+            name: "Kit".into(),
+            version: "1.0.0".into(),
+            channel: "release".into(),
+            folders: vec!["Kit".into()],
+            how: "installed".into(),
+            at: 1,
+            backups: vec![],
+        });
+        s.save(&p).unwrap();
+        let back = State::load(&p).unwrap();
+        assert_eq!(back.installed, s.installed);
+        assert_eq!(back.owner_of("kit").unwrap().project, "kit");
+        assert!(back.owner_of("Other").is_none());
+    }
+}

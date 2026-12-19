@@ -1,0 +1,30 @@
+# The DRED app
+
+The desktop app of spec section 6: it finds WildStar's addons folder, adopts the addons already in it, and installs,
+updates, rolls back and removes addons from a DRED server. Tauri 2, with the core in Rust and a plain TypeScript UI.
+
+| Folder | What it holds |
+|---|---|
+| `core/` | `dred-core`: every file operation and server call, with its tests. No GUI. |
+| `src-tauri/` | The Tauri shell: commands that pass the UI's requests to the core. |
+| `src/` | The UI's TypeScript, compiled into `ui/js/`. |
+| `ui/` | The page and its styles. |
+
+## Building
+
+You need Rust, Node with npm, and Tauri's system libraries (on Linux, webkit2gtk-4.1, libsoup3 and gtk3).
+
+```sh
+npm install                 # TypeScript, for the UI
+npm run build               # src/*.ts into ui/js/
+cargo test -p dred-core     # the core's tests; needs no GUI libraries
+cargo build --release --features custom-protocol -p dred-app
+```
+
+The app trusts only the release keys built into it (`core/src/record.rs`). A debug build also takes one key from
+`DRED_APP_DEV_KEY` (`key_id:base64`, as `GET /api/v1/key` shows it), for working against a local DRED.
+
+## Not yet in it
+
+Native mods (with the player's consent screen), the signed self-update, the launcher and client set-up of spec 6.4,
+saved-settings backups, and adopting addons whose release spans several folders.
