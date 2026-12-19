@@ -241,7 +241,8 @@ async function remove(i: Installed): Promise<void> {
 async function search(): Promise<void> {
   const q = ($("search-q") as HTMLInputElement).value.trim();
   const sort = ($("search-sort") as HTMLSelectElement).value;
-  found = await call<ProjectList>("search", { search: { q, category, sort, page } });
+  const fits_client = ($("search-fits") as HTMLInputElement).checked;
+  found = await call<ProjectList>("search", { search: { q, category, sort, fits_client, page } });
   renderBrowse();
   setOnline(true);
 }
@@ -288,7 +289,7 @@ function renderBrowse(): void {
     const kind = p.kind === "addon" ? null : chip("Native mod", "t-nat");
     rows.append(el("div", "row", el("div", "", el("div", "nm", named(p.id, p.name), kind), el("div", "desc", p.summary), el("div", "chips", p.author && chip(`by ${p.author}`), ...p.categories.map(categoryChip), chip(`⇩ ${p.downloads}`))), offer(p)));
   }
-  if (!list.projects.length) rows.append(el("p", "note", "Nothing found."));
+  if (!list.projects.length) rows.append(el("p", "note", ($("search-fits") as HTMLInputElement).checked ? "Nothing found for your game version. Untick the box above to see everything." : "Nothing found."));
   const pages = Math.max(1, Math.ceil(list.total / Math.max(1, list.per_page)));
   $("page-info").textContent = `Page ${list.page} of ${pages}`;
   $("prev").hidden = list.page <= 1;
@@ -436,10 +437,12 @@ function wire(): void {
     page = 1;
     void busy(null, search);
   });
-  $("search-sort").addEventListener("change", () => {
-    page = 1;
-    void busy(null, search);
-  });
+  for (const id of ["search-sort", "search-fits"]) {
+    $(id).addEventListener("change", () => {
+      page = 1;
+      void busy(null, search);
+    });
+  }
   $("prev").addEventListener("click", () => {
     page = Math.max(1, page - 1);
     void busy(null, search);

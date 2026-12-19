@@ -1,6 +1,7 @@
 //! DRED's public API (spec 4), as much of it as the app reads.
 
 use crate::error::{Error, Result};
+use crate::toc::CLIENT_API;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -123,6 +124,8 @@ pub struct Search {
     pub category: String,
     /// "updated" (the server's default), "downloads" or "name".
     pub sort: String,
+    /// Only projects with a version made for the client's API version.
+    pub fits_client: bool,
     pub page: i64,
 }
 
@@ -179,6 +182,9 @@ impl Client {
             if !value.is_empty() {
                 query.push((name, value.clone()));
             }
+        }
+        if s.fits_client {
+            query.push(("api", CLIENT_API.to_string()));
         }
         self.get("/api/v1/projects", &query).await
     }
