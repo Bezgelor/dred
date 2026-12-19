@@ -1,13 +1,13 @@
 {{define "content"}}{{$p := .D.P}}
 {{if $p.Discovery}}<p class="banner bad" id="discovery">Not built or checked by DRED. This native client mod is listed so you can find it: DRED did not build it, has not reviewed it and does not host it. It runs native code with your full rights on your computer. Get it from its author only if you trust them.</p>{{end}}
 {{if eq $p.State "archived"}}<p class="banner">Archived: kept for the record and no longer updated.</p>{{else if ne $p.State "listed"}}<p class="banner bad">This project is {{$p.State}}: only staff and its owners can see it.</p>{{end}}
-<div class="head">
+<p class="by crumbs"><a href="/projects">Browse</a> &#8250; <a href="/projects?kind={{$p.Kind}}">{{if eq $p.Kind "addon"}}Addons{{else if eq $p.Kind "module"}}Server modules{{else}}Native client mods{{end}}</a></p>
+<div class="head page">
   <div class="ic big" aria-hidden="true">{{with icon $p}}<img src="{{.}}" alt="">{{else}}{{initial $p.Name}}{{end}}</div>
   <div>
     <h1>{{$p.Name}}</h1>
     <div class="by">{{template "byline" $p}}</div>
     {{if $p.Summary}}<p class="desc summary">{{$p.Summary}}</p>{{end}}
-    <div class="chips" style="margin-top:6px">{{range $p.Categories}}<span class="chip">{{.}}</span>{{end}}<span class="chip">{{$p.Kind}}</span><span class="chip">{{$p.License}}</span><span>{{count $p.Downloads}} downloads</span><span>updated {{date $p.UpdatedAt}}</span></div>
   </div>
   <div class="act">{{if $p.Discovery}}{{with $p.ExternalURL}}<a class="btn big" href="{{.}}" rel="nofollow noopener noreferrer">Author's page</a><small>leaves DRED</small>{{end}}{{end}}{{with .D.Install}}<a class="btn big" id="install" href="{{.}}">Install</a><small>opens the DRED app</small>{{end}}{{with .D.Current}}<a class="btn {{if $.D.Install}}ghost{{else}}big{{end}}" href="/p/{{$p.ID}}/v/{{.Version}}/download">Download {{.Version}}</a><small>{{.Channel}} · {{bytes .FileSize}}</small>{{end}}
     {{if .D.CanUpload}}<a class="btn ghost" href="/p/{{$p.ID}}/upload">Upload release</a><a class="btn ghost" href="/p/{{$p.ID}}/import">Import from GitHub</a><a class="btn ghost" href="/p/{{$p.ID}}/tokens">Upload tokens</a>{{end}}
@@ -15,7 +15,8 @@
 </div>
 <div class="cols">
 <div>
-  <h2>About</h2>
+  <nav class="tabs" aria-label="On this page"><a href="#description">Description</a><a href="#versions">Versions</a>{{if .D.Shots}}<a href="#screenshots">Gallery</a>{{end}}{{if .D.Relations}}<a href="#relations">Relations</a>{{end}}{{if .D.Team}}<a href="#team">{{if eq (len .D.Team) 1}}Author{{else}}Team{{end}}</a>{{end}}</nav>
+  <h2 id="description">Description</h2>
   <div class="prose">{{range paras $p.Description}}<p>{{.}}</p>{{else}}<p class="by">No description.</p>{{end}}</div>
   {{if .D.Shots}}<h2 id="screenshots">Screenshots</h2>
   <div class="shots">{{range .D.Shots}}<figure><a href="/p/{{.ProjectID}}/s/{{.SHA256}}{{.Ext}}"><img src="/p/{{.ProjectID}}/s/{{.SHA256}}{{.Ext}}" width="{{.Width}}" height="{{.Height}}" alt="{{if .Caption}}{{.Caption}}{{else}}Screenshot of {{$p.Name}}{{end}}" loading="lazy"></a>{{with .Caption}}<figcaption>{{.}}</figcaption>{{end}}</figure>{{end}}</div>{{end}}
@@ -27,17 +28,32 @@
       <td>{{date .PublishedAt}}</td><td>{{bytes .FileSize}}</td><td>{{count .Downloads}}</td>
       <td>{{if eq .State "published"}}<span class="chip t-ok">published</span>{{else if or (eq .State "withdrawn") (eq .State "deleted")}}<span class="chip t-bad">{{.State}}</span>{{else}}<span class="chip t-warn">{{.State}}</span>{{end}}</td></tr>{{end}}
   </table>{{else}}<p class="empty">No releases yet.</p>{{end}}
+  {{if .D.Relations}}<h2 id="relations">Relations</h2>
+  <div class="pair">{{with .D.Current}}{{if .Dependencies}}<div class="card"><b>Needs</b>{{range .Dependencies}}<div class="kv"><a href="/p/{{.ProjectID}}">{{.ProjectID}}</a><b>{{.Version}} · {{.Type}}</b></div>{{end}}</div>{{end}}{{end}}
+  {{if .D.Dependents}}<div class="card"><b>Used by</b>{{range .D.Dependents}}<div class="kv"><a href="/p/{{.}}">{{.}}</a></div>{{end}}</div>{{end}}</div>{{end}}
+  {{if .D.Team}}<h2 id="team">{{if eq (len .D.Team) 1}}{{$p.Name}}'s author{{else}}{{$p.Name}}'s team{{end}}</h2>
+  {{range .D.Team}}<div class="maker-box">
+    <div class="face" aria-hidden="true">{{initial .Name}}</div>
+    <div><div class="nm"><a href="{{.URL}}">{{.Name}}</a> <span class="chip">{{.Role}}</span></div>
+    <div class="by">{{.Projects}} {{plural .Projects "project" "projects"}} here · {{count .Downloads}} downloads</div></div>
+    <a class="btn ghost" href="{{.URL}}">All projects</a>
+  </div>{{end}}
+  {{range .D.Team}}{{if .More}}<section class="strip more"><div class="shelf"><h2>More from {{.Name}}</h2><a class="all" href="{{.URL}}">View all</a></div>
+  <div class="track cards four">{{range .More}}{{template "tile" .}}{{end}}</div></section>{{end}}{{end}}{{end}}
 </div>
 <aside class="side">
-  {{if .D.Latest}}<h3>Latest</h3><div class="card">{{range .D.Latest}}<div class="kv">{{.Channel}}<b><a href="/p/{{$p.ID}}/v/{{.Release.Version}}">{{.Release.Version}}</a></b></div>{{end}}</div>{{end}}
-  <h3>Project</h3>
+  <h3>Details</h3>
   <div class="card">
-    <div class="kv">Id<b class="mono">{{$p.ID}}</b></div>
+    <div class="kv">Downloads<b>{{count $p.Downloads}}</b></div>
+    <div class="kv">First published<b>{{date $p.CreatedAt}}</b></div>
+    <div class="kv">Updated<b>{{date $p.UpdatedAt}}</b></div>
     <div class="kv">Licence<b>{{$p.License}}</b></div>
     <div class="kv">Owners<b>{{range $i, $o := $p.Owners}}{{if $i}}, {{end}}<a href="/u/{{$o.ID}}">{{$o.DisplayName}}</a>{{else}}none yet{{end}}</b></div>
-    <div class="kv">First published<b>{{date $p.CreatedAt}}</b></div>
-    {{with .D.Current}}<div class="kv">Client API<b>{{ints .APIVersions}}</b></div>{{if and $.Bezgelor .Bezgelor}}<div class="kv">Bezgelor server<b>{{.Bezgelor}}</b></div>{{end}}{{end}}
+    <div class="kv">Id<b class="mono">{{$p.ID}}</b></div>
   </div>
+  {{with .D.Current}}<h3>Game versions</h3><div class="card chips">{{range .APIVersions}}<span class="chip">API {{.}}</span>{{end}}{{if and $.Bezgelor .Bezgelor}}<span class="chip">Bezgelor {{.Bezgelor}}</span>{{end}}</div>{{end}}
+  <h3>Categories</h3><div class="card chips"><span class="chip">{{$p.Kind}}</span>{{range $p.Categories}}<a class="chip" href="/projects?category={{.}}">{{.}}</a>{{end}}</div>
+  {{if .D.Latest}}<h3>{{if eq (len .D.Latest) 1}}Main file{{else}}Main files{{end}}</h3><div class="card">{{range .D.Latest}}<div class="kv">{{.Channel}}<b><a href="/p/{{$p.ID}}/v/{{.Release.Version}}">{{$p.Name}} {{.Release.Version}}</a></b></div>{{end}}</div>{{end}}
   {{if or $p.SourceURL .D.Issues $p.DiscordURL $p.Repo $p.ForgeRepo}}<h3>Links</h3><div class="card">
     {{if and $p.ForgeRepo $.ForgeURL}}<div class="kv">Forge<b><a href="{{$.ForgeURL}}/{{$p.ForgeRepo}}">{{$p.ForgeRepo}}</a></b></div>{{end}}
     {{with .D.RepoName}}<div class="kv">GitHub<b><a href="{{$p.Repo}}" rel="nofollow noopener">{{.}}</a></b></div>{{end}}
@@ -45,8 +61,6 @@
     {{with .D.Issues}}<div class="kv">Issues<b><a href="{{.}}" rel="nofollow noopener">{{.}}</a></b></div>{{end}}
     {{with $p.DiscordURL}}<div class="kv">Discord<b><a href="{{.}}" rel="nofollow noopener">{{.}}</a></b></div>{{end}}
   </div>{{end}}
-  {{with .D.Current}}{{if .Dependencies}}<h3>Needs</h3><div class="card">{{range .Dependencies}}<div class="kv"><a href="/p/{{.ProjectID}}">{{.ProjectID}}</a><b>{{.Version}} · {{.Type}}</b></div>{{end}}</div>{{end}}{{end}}
-  {{if .D.Dependents}}<h3>Used by</h3><div class="card">{{range .D.Dependents}}<div class="kv"><a href="/p/{{.}}">{{.}}</a></div>{{end}}</div>{{end}}
   {{if and .Viewer .Viewer.Staff}}<h3>Moderate</h3>
   <form method="post" action="/p/{{$p.ID}}/state" class="card" id="project-state"><input type="hidden" name="csrf" value="{{.CSRF}}">
     <label for="reason">Reason <small>kept in the audit log</small></label><input id="reason" name="reason" maxlength="500" required>

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"html/template"
@@ -66,6 +67,10 @@ func searchFromQuery(q url.Values) (catalog.SearchQuery, int) {
 		Category: q.Get("category"),
 		Channel:  catalog.Channel(q.Get("channel")),
 		Sort:     q.Get("sort"),
+		Author:   strings.TrimSpace(q.Get("author")),
+	}
+	if len(sq.Author) > 100 {
+		sq.Author = "" // longer than any author's name
 	}
 	if len(sq.Text) > 100 {
 		sq.Text = sq.Text[:100]
@@ -185,6 +190,54 @@ type projectData struct {
 	RepoName   string // owner/name of a linked GitHub repository
 	Issues     string // the issues link: the project's, else the linked repository's
 	Shots      []catalog.Screenshot
+	Team       []maker
+	Relations  bool // needs something, or something needs it
+}
+
+// maker is one person (or team) in the box about who made a project.
+type maker struct {
+	Name      string
+	Role      string
+	URL       string // all their projects
+	Projects  int
+	Downloads int64
+	More      []catalog.Project // their most downloaded others
+}
+
+// moreShown is how many of a maker's other projects a project's page shows.
+const moreShown = 4
+
+// team finds who made p and what else they have here: the credited author if it
+// names one, who need not have an account, and otherwise its owners.
+func (s *Server) team(ctx context.Context, p catalog.Project) ([]maker, error) {
+	load := func(m maker, q catalog.SearchQuery) (maker, error) {
+		q.Sort, q.Limit = catalog.SortDownloads, 200
+		ps, total, err := s.store.SearchProjects(ctx, q)
+		if err != nil {
+			return m, err
+		}
+		m.Projects = total
+		for _, o := range ps {
+			m.Downloads += o.Downloads
+			if o.ID != p.ID && len(m.More) < moreShown {
+				m.More = append(m.More, o)
+			}
+		}
+		return m, nil
+	}
+	if p.Author != "" {
+		m, err := load(maker{Name: p.Author, Role: "author", URL: "/projects?author=" + url.QueryEscape(p.Author)}, catalog.SearchQuery{Author: p.Author})
+		return []maker{m}, err
+	}
+	var out []maker
+	for _, o := range p.Owners {
+		m, err := load(maker{Name: o.DisplayName, Role: "owner", URL: "/u/" + itoa(o.ID)}, catalog.SearchQuery{OwnerID: o.ID})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, nil
 }
 
 // latestByChannel picks the newest published release of each channel
@@ -240,7 +293,12 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 		d.Current = &d.Latest[0].Release
 		d.Install = s.installLink(p)
 	}
+	d.Relations = len(d.Dependents) > 0 || (d.Current != nil && len(d.Current.Dependencies) > 0)
 	if d.Shots, err = s.store.Screenshots(r.Context(), p.ID); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if d.Team, err = s.team(r.Context(), p); err != nil {
 		s.serverError(w, r, err)
 		return
 	}

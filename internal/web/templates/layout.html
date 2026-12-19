@@ -35,7 +35,14 @@
 </body>
 </html>{{end}}
 
-{{define "byline"}}by {{if .Author}}{{.Author}}{{else}}{{range $i, $o := .Owners}}{{if $i}}, {{end}}<a href="/u/{{$o.ID}}">{{$o.DisplayName}}</a>{{else}}unclaimed{{end}}{{end}}{{end}}
+{{define "tile"}}<article class="tile">
+  <a class="ic" href="/p/{{.ID}}" tabindex="-1" aria-hidden="true">{{with icon .}}<img src="{{.}}" alt="" loading="lazy">{{else}}{{initial .Name}}{{end}}</a>
+  <div class="nm"><a href="/p/{{.ID}}" title="{{.Name}}">{{.Name}}</a></div>
+  <div class="by">{{template "byline" .}}</div>
+  <div class="chips"><span title="downloads">&#8595; {{count .Downloads}}</span><span class="chip">{{with .Categories}}{{index . 0}}{{else}}{{.Kind}}{{end}}</span></div>
+</article>{{end}}
+
+{{define "byline"}}by {{if .Author}}<a href="/projects?author={{.Author}}">{{.Author}}</a>{{else}}{{range $i, $o := .Owners}}{{if $i}}, {{end}}<a href="/u/{{$o.ID}}">{{$o.DisplayName}}</a>{{else}}unclaimed{{end}}{{end}}{{end}}
 
 {{define "row"}}<div class="row">
   <div class="ic" aria-hidden="true">{{with icon .}}<img src="{{.}}" alt="" loading="lazy">{{else}}{{initial .Name}}{{end}}</div>

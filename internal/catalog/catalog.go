@@ -494,6 +494,7 @@ type SearchQuery struct {
 	Channel       Channel // has a published release on this channel
 	APIVersion    int     // has a published release declaring this API version
 	OwnerID       int64
+	Author        string // the credited author, in any case
 	Sort          string
 	Limit, Offset int
 	IncludeHidden bool // staff views: drafts and hidden projects too, and discovery listings

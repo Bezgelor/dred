@@ -20,10 +20,3 @@
 {{else}}<p class="empty">Nothing is listed yet.</p>{{end}}
 <script src="/static/home.js" defer></script>
 {{end}}
-
-{{define "tile"}}<article class="tile">
-  <a class="ic" href="/p/{{.ID}}" tabindex="-1" aria-hidden="true">{{with icon .}}<img src="{{.}}" alt="" loading="lazy">{{else}}{{initial .Name}}{{end}}</a>
-  <div class="nm"><a href="/p/{{.ID}}" title="{{.Name}}">{{.Name}}</a></div>
-  <div class="by">{{template "byline" .}}</div>
-  <div class="chips"><span title="downloads">&#8595; {{count .Downloads}}</span><span class="chip">{{with .Categories}}{{index . 0}}{{else}}{{.Kind}}{{end}}</span></div>
-</article>{{end}}

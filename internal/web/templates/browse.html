@@ -1,5 +1,5 @@
 {{define "content"}}
-<h1>Browse</h1>
+<h1>{{with .D.Q.Author}}By {{.}}{{else}}Browse{{end}}</h1>
 <form class="filters" method="get" action="/projects">
   <div><label for="q">Search</label><input id="q" type="search" name="q" value="{{.D.Q.Text}}"></div>
   <div><label for="kind">Kind</label><select id="kind" name="kind"><option value="">any</option>
@@ -9,10 +9,10 @@
     <option value="updated"{{if eq .D.Q.Sort "updated"}} selected{{end}}>recently updated</option>
     <option value="downloads"{{if eq .D.Q.Sort "downloads"}} selected{{end}}>most downloaded</option>
     <option value="name"{{if eq .D.Q.Sort "name"}} selected{{end}}>name</option></select></div>
-  <div><button class="btn" type="submit">Filter</button></div>
+  <div>{{with .D.Q.Author}}<input type="hidden" name="author" value="{{.}}">{{end}}<button class="btn" type="submit">Filter</button></div>
   <label class="check"><input type="checkbox" name="discovery" value="1"{{if .D.Q.IncludeDiscovery}} checked{{end}}> include native mods DRED has not built</label>
 </form>
-<div class="bar"><span>{{.D.Total}} found</span>{{with .Viewer}}{{if .Staff}}<a href="/projects?all=1">include drafts and hidden</a>{{end}}{{end}}</div>
+<div class="bar"><span>{{.D.Total}} found</span>{{if .D.Q.Author}}<a href="/projects">everyone's projects</a>{{end}}{{with .Viewer}}{{if .Staff}}<a href="/projects?all=1">include drafts and hidden</a>{{end}}{{end}}</div>
 {{if .D.Projects}}<div class="rows">{{range .D.Projects}}{{template "row" .}}{{end}}</div>
 {{else}}<p class="empty">No project matches.</p>{{end}}
 {{if gt .D.Pages 1}}<div class="pager">{{if .D.PrevURL}}<a class="btn ghost" href="{{.D.PrevURL}}">Previous</a>{{end}}<span>page {{.D.Page}} of {{.D.Pages}}</span>{{if .D.NextURL}}<a class="btn ghost" href="{{.D.NextURL}}">Next</a>{{end}}</div>{{end}}

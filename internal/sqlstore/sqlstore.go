@@ -789,6 +789,10 @@ func (s *Store) SearchProjects(ctx context.Context, q catalog.SearchQuery) ([]ca
 		where = append(where, `EXISTS (SELECT 1 FROM project_owners o WHERE o.project_id = p.id AND o.user_id = ?)`)
 		args = append(args, q.OwnerID)
 	}
+	if q.Author != "" {
+		where = append(where, `LOWER(p.author) = LOWER(?)`)
+		args = append(args, q.Author)
+	}
 	cond := ""
 	if len(where) > 0 {
 		cond = " WHERE " + strings.Join(where, " AND ")

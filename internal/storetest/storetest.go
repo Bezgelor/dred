@@ -325,6 +325,8 @@ func testSearchProjects(t *testing.T, s catalog.Store) {
 		{"api 16", catalog.SearchQuery{APIVersion: 16}, []string{"bezgelor-field-kit"}, 1},
 		{"kind module", catalog.SearchQuery{Kind: catalog.KindModule}, nil, 0},
 		{"by owner", catalog.SearchQuery{OwnerID: owner.ID, Sort: catalog.SortName}, []string{"bezgelor-field-kit", "gemini-lib", "old-archive"}, 3},
+		{"by credited author, in any case", catalog.SearchQuery{Author: "bezGELOR"}, []string{"bezgelor-field-kit"}, 1},
+		{"part of an author is no match", catalog.SearchQuery{Author: "bezgel"}, nil, 0},
 		{"sort downloads", catalog.SearchQuery{Sort: catalog.SortDownloads}, []string{"gemini-lib", "bezgelor-field-kit", "old-archive"}, 3},
 		{"sort name", catalog.SearchQuery{Sort: catalog.SortName}, []string{"bezgelor-field-kit", "gemini-lib", "old-archive"}, 3},
 		{"page", catalog.SearchQuery{Sort: catalog.SortName, Limit: 1, Offset: 1}, []string{"gemini-lib"}, 3},
