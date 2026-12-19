@@ -6,7 +6,7 @@ updates, rolls back and removes addons from a DRED server. Tauri 2, with the cor
 | Folder | What it holds |
 |---|---|
 | `core/` | `dred-core`: every file operation and server call, with its tests. No GUI. |
-| `src-tauri/` | The Tauri shell: commands that pass the UI's requests to the core. |
+| `src-tauri/` | The Tauri shell: commands that pass the UI's requests to the core, and the folder picker. |
 | `src/` | The UI's TypeScript, compiled into `ui/js/`. |
 | `ui/` | The page and its styles. |
 

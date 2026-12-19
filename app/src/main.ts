@@ -252,6 +252,13 @@ function wire(): void {
     page += 1;
     void busy(null, search);
   });
+  // The native folder picker (the dialog plugin); it only returns a path, the core checks it.
+  $("pick").addEventListener("click", (e) =>
+    void busy(e.currentTarget as HTMLButtonElement, async () => {
+      const p = await call<string | null>("plugin:dialog|open", { options: { directory: true, multiple: false, title: "WildStar's Addons folder" } });
+      if (p) await useFolder(p);
+    }),
+  );
   $("folder-form").addEventListener("submit", (e) => {
     e.preventDefault();
     const p = ($("folder-path") as HTMLInputElement).value.trim();

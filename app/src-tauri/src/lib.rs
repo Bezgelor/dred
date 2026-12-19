@@ -110,6 +110,7 @@ pub fn run() {
     });
     let api = manager.api();
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(App { manager: Mutex::new(manager), api })
         .invoke_handler(tauri::generate_handler![
             overview,
