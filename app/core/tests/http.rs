@@ -5,7 +5,7 @@
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use dred_core::fingerprint::{fingerprint_dir, sha256_hex};
-use dred_core::manager::Manager;
+use dred_core::manager::{InstallResult, Manager};
 use dred_core::record::{canonical, Keys, Record};
 use dred_core::state::State;
 use ed25519_dalek::{Signer, SigningKey};
@@ -102,9 +102,11 @@ impl Dred {
         let rec = Record { project: id, version, channel: "release", sha256: &sha, published_at: at };
         let sig = self.key.sign(canonical(&rec).unwrap().as_bytes());
         let file = format!("/files/{id}-{version}.zip");
+        let archive = zip::ZipArchive::new(std::io::Cursor::new(zip)).unwrap();
+        let files: Vec<_> = archive.file_names().map(|name| serde_json::json!({"name": name})).collect();
         let r = serde_json::json!({
             "project": id, "version": version, "channel": "release", "state": "published",
-            "dependencies": deps, "published_at": at,
+            "dependencies": deps, "published_at": at, "files": files,
             "file": { "name": format!("{id}-{version}.zip"), "size": zip.len(), "sha256": sha, "url": format!("{}{file}", self.base) },
             "signed": { "key_id": "k1", "signature": B64.encode(sig.to_bytes()) },
         });
@@ -160,6 +162,32 @@ async fn adopt_install_update_and_refuse() {
         &kit1,
         serde_json::json!([{ "id": "lib", "version": "1.0.0", "type": "required" }]),
     );
+    // The dependency and the addon both collide. Asking or running without
+    // consent must leave both alone, even if just one was approved.
+    for name in ["Lib", "Kit"] {
+        fs::create_dir(addons.join(name)).unwrap();
+        fs::write(addons.join(name).join("mine.lua"), "original").unwrap();
+    }
+    assert!(mgr.install("kit", "release").await.is_err());
+    let InstallResult::Ask(offers) = mgr.install_request("kit", "release", None, &[]).await.unwrap() else {
+        panic!("no offer")
+    };
+    assert_eq!(offers.len(), 2);
+    assert!(mgr.install_request("kit", "release", None, &offers[..1]).await.is_err());
+    for name in ["Lib", "Kit"] {
+        assert_eq!(read(&addons, &format!("{name}/mine.lua")), "original");
+    }
+    let InstallResult::Done(done) = mgr.install_request("kit", "release", None, &offers).await.unwrap() else {
+        panic!("approval was not accepted")
+    };
+    assert_eq!(done, vec!["LIB 1.0.0", "KIT 1.0.0"]);
+    for id in ["kit", "lib"] {
+        assert_eq!(mgr.rollback(id).unwrap(), "manual");
+    }
+    for name in ["Lib", "Kit"] {
+        assert_eq!(read(&addons, &format!("{name}/mine.lua")), "original");
+        fs::remove_dir_all(addons.join(name)).unwrap();
+    }
     assert_eq!(mgr.install("kit", "release").await.unwrap(), vec!["LIB 1.0.0", "KIT 1.0.0"]);
     assert_eq!(read(&addons, "Kit/toc.xml"), "kit 1");
     assert_eq!(read(&addons, "Lib/toc.xml"), "lib 1");

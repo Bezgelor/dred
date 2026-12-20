@@ -486,7 +486,11 @@ third-party authors.**
   `BezgelorFieldKit/toc.xml`, SHA-256, size) in its API record, with `folder_sha256`, the SHA-256 of one line per
   file, `path<TAB>sha256<LF>`, sorted by path (folders are not files; paths keep their case). Releases stored before
   this are fingerprinted at start. A release with several addon folders has one fingerprint over them all, so a
-  hand-installed copy of it is not adopted: the player moves the folders away and installs it from DRED. `POST /api/v1/fingerprints` with `{"folders": [...]}` (at most 500) answers which
+  hand-installed copy of it cannot be recognised automatically. When a player installs an addon that would replace
+  unmanaged folders, DRED lists the folders and asks first. Approval covers that game copy, release and set of
+  folders only. DRED backs up the original folders and matching saved settings under the usual backup limit.
+  Restoring the original returns it to unmanaged status. Automatic updates never take over folders.
+  `POST /api/v1/fingerprints` with `{"folders": [...]}` (at most 500) answers which
   published releases of public projects have those fingerprints; nothing about the asker is kept.
 * **Installs, updates, removes**, per addon: channel choice (release, beta, alpha), required dependencies installed
   with it, incompatible ones refused, "update all", and a backup of the addon folder (and its saved settings) before

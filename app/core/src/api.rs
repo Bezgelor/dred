@@ -75,13 +75,13 @@ pub struct Release {
     pub published_at: String,
     pub signed: Option<Signature>,
     pub folder_sha256: String,
-    /// For a native mod: the client build it targets, and every file it installs
-    /// in the client folder.
+    /// For a native mod: the client build it targets.
     pub client_build: i64,
+    /// Paths under Addons, or the client folder for a native mod.
     pub files: Vec<ReleaseFile>,
 }
 
-/// One file of a native mod, by its name in the client folder.
+/// One file in a release.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ReleaseFile {

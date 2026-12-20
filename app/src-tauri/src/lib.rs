@@ -6,7 +6,7 @@ mod update;
 
 use dred_core::api::{Client, Project, ProjectList, Release, Search};
 use dred_core::folders::{self, Candidate};
-use dred_core::manager::{Checked, Folder, Manager, ModTrouble, Outdated};
+use dred_core::manager::{Checked, Folder, InstallResult, Manager, ModTrouble, Outdated, Takeover};
 use dred_core::record::Keys;
 use dred_core::state::{self, Installed, InstalledMod, Prefs};
 use dred_core::toc::CLIENT_API;
@@ -125,13 +125,14 @@ async fn details(app: State<'_, App>, id: String) -> Answer<Details> {
 }
 
 #[tauri::command]
-async fn install(app: State<'_, App>, id: String, channel: String) -> Answer<Vec<String>> {
-    app.manager.lock().await.install(&id, &channel).await.map_err(text)
-}
-
-#[tauri::command]
-async fn install_version(app: State<'_, App>, id: String, version: String) -> Answer<Vec<String>> {
-    app.manager.lock().await.install_version(&id, &version).await.map_err(text)
+async fn install(
+    app: State<'_, App>,
+    id: String,
+    channel: String,
+    version: Option<String>,
+    agreed: Vec<Takeover>,
+) -> Answer<InstallResult> {
+    app.manager.lock().await.install_request(&id, &channel, version.as_deref(), &agreed).await.map_err(text)
 }
 
 /// Installs a native mod. `agreed` is the file list the player was shown and
@@ -322,7 +323,6 @@ pub fn run() {
             search,
             details,
             install,
-            install_version,
             find_clients,
             set_client_dir,
             install_mod,

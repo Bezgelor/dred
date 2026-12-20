@@ -10,7 +10,7 @@ use crate::settings;
 use crate::state::{self, Backup, Installed, Prefs, State};
 use crate::toc::{self, CLIENT_API};
 use crate::version::{accepts, Version, CHANNELS};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs;
 use std::io::Read;
@@ -24,6 +24,26 @@ pub const MAX_BACKUPS: usize = 10;
 
 /// The saved settings inside a backup: a dot name, which no addon folder has.
 const SETTINGS: &str = ".settings";
+
+/// A non-version in the rollback history. Restoring it ends management.
+const MANUAL: &str = "manual";
+
+/// Consent applies only to these folders, in this game copy, for this release.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Takeover {
+    project: String,
+    name: String,
+    version: String,
+    sha256: String,
+    addons: PathBuf,
+    folders: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub enum InstallResult {
+    Ask(Vec<Takeover>),
+    Done(Vec<String>),
+}
 
 pub struct Manager {
     pub state: State,
@@ -98,6 +118,17 @@ pub struct Change {
 pub struct Outdated {
     pub folder: String,
     pub api: i64,
+}
+
+impl InstallResult {
+    fn unattended(self) -> Result<Vec<String>> {
+        match self {
+            Self::Done(done) => Ok(done),
+            Self::Ask(_) => {
+                Err(Error::Refused("An existing folder needs your approval. Install this addon individually.".into()))
+            }
+        }
+    }
 }
 
 impl Manager {
@@ -227,33 +258,53 @@ impl Manager {
     /// Installs or updates a project on a channel, with the addons it requires.
     /// Returns what was installed, as "Name version".
     pub async fn install(&mut self, project: &str, channel: &str) -> Result<Vec<String>> {
-        let mut plan = Vec::new();
-        let mut seen = HashSet::new();
-        self.plan(project, channel, None, &mut plan, &mut seen, 0).await?;
-        self.carry_out(plan).await
+        self.install_request(project, channel, None, &[]).await?.unattended()
     }
 
-    /// Installs the version the player picked, with the addons it requires. An
-    /// addon already managed keeps its channel. When a newer version is out, the
-    /// addon is held at this one, or the next "update all" would undo the choice.
     pub async fn install_version(&mut self, project: &str, version: &str) -> Result<Vec<String>> {
-        let channel = match self.state.get(project) {
-            Some(i) => i.channel.clone(),
-            None => self.api.release(project, version).await?.channel,
+        self.install_request(project, "", Some(version), &[]).await?.unattended()
+    }
+
+    /// Check the entire plan before installing even the first dependency. A
+    /// confirmation repeats the check, then place checks the actual zip too.
+    pub async fn install_request(
+        &mut self,
+        project: &str,
+        channel: &str,
+        version: Option<&str>,
+        agreed: &[Takeover],
+    ) -> Result<InstallResult> {
+        let channel = match (version, self.state.get(project)) {
+            (None, _) => channel.to_owned(),
+            (Some(_), Some(i)) => i.channel.clone(),
+            (Some(v), None) => self.api.release(project, v).await?.channel,
         };
         let mut plan = Vec::new();
-        let mut seen = HashSet::new();
-        self.plan(project, &channel, Some(version), &mut plan, &mut seen, 0).await?;
-        let newest = plan.iter().find(|(p, _, _)| p.id == project).and_then(|(p, _, _)| best(p, &channel));
-        let done = self.carry_out(plan).await?;
-        let older = match (newest.as_deref().and_then(Version::parse), Version::parse(version)) {
-            (Some(n), Some(v)) => v < n,
-            _ => false,
-        };
-        if older {
-            self.set_held(project, true)?;
+        self.plan(project, &channel, version, &mut plan, &mut HashSet::new(), 0).await?;
+        let mut offers = Vec::new();
+        for (p, r, _) in &plan {
+            self.keys.check(r)?;
+            let folders: Vec<_> =
+                r.files.iter().filter_map(|f| f.name.split_once('/').map(|(dir, _)| dir.to_owned())).collect();
+            if let Some(offer) = self.takeover(p, r, &folders)? {
+                offers.push(offer);
+            }
         }
-        Ok(done)
+        if offers != agreed {
+            if !agreed.is_empty() {
+                return Err(Error::Refused("The install changed. Please start again.".into()));
+            }
+            return Ok(InstallResult::Ask(offers));
+        }
+        let newest = plan.iter().find(|(p, _, _)| p.id == project).and_then(|(p, _, _)| best(p, &channel));
+        let done = self.carry_out(plan, agreed).await?;
+        // Hold an explicitly chosen older version so update all won't undo it.
+        if let (Some(n), Some(v)) = (newest.as_deref().and_then(Version::parse), version.and_then(Version::parse)) {
+            if v < n {
+                self.set_held(project, true)?;
+            }
+        }
+        Ok(InstallResult::Done(done))
     }
 
     /// Holds an addon at the version it has, or lets it be updated again.
@@ -293,12 +344,12 @@ impl Manager {
         out
     }
 
-    async fn carry_out(&mut self, plan: Vec<(Project, Release, String)>) -> Result<Vec<String>> {
+    async fn carry_out(&mut self, plan: Vec<(Project, Release, String)>, agreed: &[Takeover]) -> Result<Vec<String>> {
         let mut done = Vec::new();
         for (p, r, ch) in plan {
             let file = r.file.clone().ok_or_else(|| Error::Refused(format!("{} {} has no file", p.name, r.version)))?;
             let data = self.api.download(&file).await?;
-            self.install_verified(&p, &r, &ch, &data)?;
+            self.place(&p, &r, &ch, &data, agreed)?;
             done.push(format!("{} {}", p.name, r.version));
         }
         Ok(done)
@@ -480,6 +531,41 @@ impl Manager {
     /// signed record first, then a safe extraction into staging, then the old
     /// folders to a backup and the new ones in.
     pub fn install_verified(&mut self, p: &Project, r: &Release, channel: &str, data: &[u8]) -> Result<()> {
+        self.place(p, r, channel, data, &[])
+    }
+
+    fn takeover(&self, p: &Project, r: &Release, incoming: &[String]) -> Result<Option<Takeover>> {
+        let addons = self.addons()?;
+        let wanted: HashSet<_> = incoming.iter().map(|f| f.to_ascii_lowercase()).collect();
+        let mut folders = Vec::new();
+        for there in folder_names(&addons)? {
+            if !wanted.contains(&there.to_ascii_lowercase()) {
+                continue;
+            }
+            match self.state.owner_of(&there) {
+                Some(o) if o.project == p.id => {}
+                Some(o) => return Err(Error::Refused(format!("the folder {there} belongs to {}", o.name))),
+                None if self.state.get(&p.id).is_some() => {
+                    return Err(Error::Refused(format!("the update would replace an unmanaged folder, {there}")))
+                }
+                None => folders.push(there),
+            }
+        }
+        if folders.is_empty() {
+            return Ok(None);
+        }
+        let file = r.file.as_ref().ok_or_else(|| Error::Refused(format!("{} has no file", p.name)))?;
+        Ok(Some(Takeover {
+            project: p.id.clone(),
+            name: p.name.clone(),
+            version: r.version.clone(),
+            sha256: file.sha256.clone(),
+            addons,
+            folders,
+        }))
+    }
+
+    fn place(&mut self, p: &Project, r: &Release, channel: &str, data: &[u8], agreed: &[Takeover]) -> Result<()> {
         self.verified(p, r, data)?;
         let addons = self.addons()?;
         let staging = Scratch::new(&addons, "staging")?;
@@ -491,28 +577,25 @@ impl Manager {
             )));
         }
         let prev = self.state.get(&p.id).cloned();
-        let present = folder_names(&addons)?;
-        for f in &x.folders {
-            let Some(there) = present.iter().find(|n| n.eq_ignore_ascii_case(f)) else { continue };
-            match self.state.owner_of(there) {
-                Some(o) if o.project == p.id => {}
-                Some(o) => return Err(Error::Refused(format!("the folder {there} belongs to {}", o.name))),
-                None => {
-                    return Err(Error::Refused(format!(
-                        "{there} is already in the addons folder and DRED does not manage it; move it away first"
-                    )))
-                }
-            }
+        let offer = self.takeover(p, r, &x.folders)?;
+        if offer.as_ref() != agreed.iter().find(|a| a.project == p.id) {
+            return Err(Error::Refused(
+                "Existing addon folders differ from the ones approved. Nothing was replaced.".into(),
+            ));
         }
+        let old = prev
+            .as_ref()
+            .map(|i| (i.version.as_str(), &i.folders))
+            .or_else(|| offer.as_ref().map(|o| (MANUAL, &o.folders)));
 
         // The old version goes to a backup, then the new one in; on any failure
         // the old one comes back.
         let mut backup = None;
-        if let Some(prev) = &prev {
-            let dir = self.backups.join(&p.id).join(format!("{}-{}", prev.version, nanos()));
+        if let Some((version, folders)) = old {
+            let dir = self.backups.join(checked(&p.id)?).join(format!("{}-{}", checked(version)?, nanos()));
             fs::create_dir_all(&dir)?;
             let saved = match settings::save_dir(&addons) {
-                Some(s) => settings::copy(&s, &dir.join(SETTINGS), &prev.folders),
+                Some(s) => settings::copy(&s, &dir.join(SETTINGS), folders),
                 None => Ok(0),
             };
             let saved = match saved {
@@ -523,7 +606,7 @@ impl Manager {
                 }
             };
             let mut moved = Vec::new();
-            for f in &prev.folders {
+            for f in folders {
                 let from = addons.join(checked(f)?);
                 if from.exists() {
                     if let Err(e) = move_dir(&from, &dir.join(f)) {
@@ -537,36 +620,36 @@ impl Manager {
                 }
             }
             backup = Some(Backup {
-                version: prev.version.clone(),
+                version: version.to_owned(),
                 folders: moved,
                 path: dir,
                 settings: saved,
                 at: state::now(),
             });
         }
-        let mut placed = Vec::new();
-        for f in &x.folders {
-            if let Err(e) = state::rename(&staging.0.join(f), &addons.join(f)) {
-                for q in &placed {
-                    let _ = fs::remove_dir_all(addons.join(q));
-                }
-                if let Some(b) = &backup {
-                    if !restore(&addons, &b.path, &b.folders) {
-                        return Err(stranded(e.into(), &b.path));
-                    }
-                    let _ = fs::remove_dir_all(&b.path);
-                }
-                return Err(e.into());
+        // The backup must also survive a failed write of state.json.
+        let undo = |e: Error, placed: &[String]| {
+            for q in placed {
+                let _ = fs::remove_dir_all(addons.join(q));
             }
-            placed.push(f.clone());
+            if let Some(b) = &backup {
+                if !restore(&addons, &b.path, &b.folders) {
+                    return stranded(e, &b.path);
+                }
+                let _ = fs::remove_dir_all(&b.path);
+            }
+            e
+        };
+        for (n, f) in x.folders.iter().enumerate() {
+            if let Err(e) = state::rename(&staging.0.join(f), &addons.join(f)) {
+                return Err(undo(e.into(), &x.folders[..n]));
+            }
         }
 
-        let mut backups = prev.map(|i| i.backups).unwrap_or_default();
-        backups.extend(backup);
-        while backups.len() > self.state.prefs.keep_backups {
-            let old = backups.remove(0);
-            let _ = fs::remove_dir_all(&old.path);
-        }
+        let mut backups = prev.as_ref().map(|i| i.backups.clone()).unwrap_or_default();
+        backups.extend(backup.clone());
+        let expired: Vec<_> =
+            backups.drain(..backups.len().saturating_sub(self.state.prefs.keep_backups.max(1))).collect();
         self.state.installed.retain(|i| i.project != p.id);
         self.state.installed.push(Installed {
             project: p.id.clone(),
@@ -579,12 +662,21 @@ impl Manager {
             held: false,
             backups,
         });
-        self.save()
+        if let Err(e) = self.save() {
+            let failed = self.state.installed.pop().expect("just installed");
+            self.state.installed.extend(prev);
+            return Err(undo(e, &failed.folders));
+        }
+        for old in expired {
+            let _ = fs::remove_dir_all(&old.path);
+        }
+        Ok(())
     }
 
     /// Puts back the version before the last update, with the saved settings it
     /// had then. Settings made since for other characters stay as they are. The
     /// addon is then held, or the next "update all" would undo the rollback.
+    /// Restoring the player's original copy instead ends management.
     pub fn rollback(&mut self, project: &str) -> Result<String> {
         if self.state.native(project).is_some() {
             return self.rollback_mod(project);
@@ -623,9 +715,22 @@ impl Manager {
             if let Some(s) = &saves {
                 settings::copy(&b.path.join(SETTINGS), s, &b.folders)?;
             }
-            Ok(())
+            // Keep the old files available until the state change is durable.
+            if b.version == MANUAL {
+                self.state.installed.retain(|i| i.project != project);
+            } else {
+                let i = self.state.get_mut(project).expect("checked above");
+                i.version = b.version.clone();
+                i.folders = b.folders.clone();
+                i.backups.pop();
+                i.held = true;
+                i.at = state::now();
+            }
+            self.save()
         })();
         if let Err(e) = swap {
+            self.state.installed.retain(|i| i.project != project);
+            self.state.installed.push(inst);
             for f in &placed {
                 let _ = move_dir(&addons.join(f), &b.path.join(f));
             }
@@ -641,13 +746,6 @@ impl Manager {
             return Err(e);
         }
         let _ = fs::remove_dir_all(&b.path);
-        let i = self.state.get_mut(project).expect("checked above");
-        i.version = b.version.clone();
-        i.folders = b.folders;
-        i.backups.pop();
-        i.held = true;
-        i.at = state::now();
-        self.save()?;
         Ok(b.version)
     }
 
@@ -781,6 +879,8 @@ fn copy_dir(from: &Path, to: &Path) -> Result<()> {
             copy_dir(&e.path(), &to.join(e.file_name()))?;
         } else if t.is_file() {
             fs::copy(e.path(), to.join(e.file_name()))?;
+        } else {
+            return Err(Error::Refused(format!("Cannot back up {} across disks", e.path().display())));
         }
     }
     Ok(())
@@ -1066,6 +1166,60 @@ mod tests {
         let r = release(&f.key, "1.0.0", &v1);
         assert!(matches!(f.m.install_verified(&project(), &r, "release", &v1), Err(Error::Refused(_))));
         assert_eq!(read(&f, "kit/mine.lua"), "mine");
+    }
+
+    #[test]
+    fn takeover_requires_the_exact_offer_and_restores_the_unmanaged_copy() {
+        let mut f = fixture();
+        fs::create_dir(f.addons.join("kit")).unwrap();
+        fs::write(f.addons.join("kit/mine.lua"), "mine").unwrap();
+        let save = f.addons.parent().unwrap().join("AddonSaveData/account/Kit_0_Acct.xml");
+        fs::create_dir_all(save.parent().unwrap()).unwrap();
+        fs::write(&save, "before").unwrap();
+        let zip = make_zip(&[("Kit/toc.xml", b"one"), ("Extra/toc.xml", b"two")]);
+        let r = release(&f.key, "1.0.0", &zip);
+        let folders = vec!["Extra".into(), "Kit".into()];
+        let offer = f.m.takeover(&project(), &r, &folders).unwrap().unwrap();
+        assert_eq!(offer.folders, ["kit"]);
+        let mut wrong = offer.clone();
+        wrong.version = "0.1.0".into();
+        assert!(f.m.place(&project(), &r, "release", &zip, &[wrong]).is_err());
+        fs::create_dir(f.addons.join("Extra")).unwrap();
+        assert!(f.m.place(&project(), &r, "release", &zip, std::slice::from_ref(&offer)).is_err());
+        assert_eq!(read(&f, "kit/mine.lua"), "mine");
+        fs::remove_dir(f.addons.join("Extra")).unwrap();
+        f.m.place(&project(), &r, "release", &zip, &[offer]).unwrap();
+        assert_eq!(read(&f, "Kit/toc.xml"), "one");
+        fs::write(&save, "after").unwrap();
+        f.m.state = State::load(&f.m.state_path).unwrap();
+        assert_eq!(f.m.rollback("kit").unwrap(), "manual");
+        assert_eq!(read(&f, "kit/mine.lua"), "mine");
+        assert_eq!(fs::read_to_string(save).unwrap(), "before");
+        assert!(!f.addons.join("Extra").exists());
+        assert!(State::load(&f.m.state_path).unwrap().get("kit").is_none());
+    }
+
+    #[test]
+    fn failed_state_writes_undo_both_takeover_and_restore() {
+        let mut f = fixture();
+        fs::create_dir(f.addons.join("Kit")).unwrap();
+        fs::write(f.addons.join("Kit/mine.lua"), "mine").unwrap();
+        let zip = make_zip(&[("Kit/toc.xml", b"one")]);
+        let r = release(&f.key, "1.0.0", &zip);
+        let offer = f.m.takeover(&project(), &r, &["Kit".into()]).unwrap().unwrap();
+        let blocked = f.m.state_path.with_extension("json.tmp");
+        fs::create_dir_all(&blocked).unwrap();
+        assert!(f.m.place(&project(), &r, "release", &zip, std::slice::from_ref(&offer)).is_err());
+        assert_eq!(read(&f, "Kit/mine.lua"), "mine");
+        assert!(f.m.state.get("kit").is_none());
+        fs::remove_dir(&blocked).unwrap();
+        f.m.place(&project(), &r, "release", &zip, &[offer]).unwrap();
+        fs::create_dir(&blocked).unwrap();
+        assert!(f.m.rollback("kit").is_err());
+        assert_eq!(read(&f, "Kit/toc.xml"), "one");
+        fs::remove_dir(&blocked).unwrap();
+        f.m.rollback("kit").unwrap();
+        assert_eq!(read(&f, "Kit/mine.lua"), "mine");
     }
 
     #[test]

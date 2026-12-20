@@ -13,7 +13,9 @@ declare global {
   }
 }
 
-interface Backup { version: string; settings: number; at: number }
+interface Takeover { project: string; name: string; version: string; sha256: string; addons: string; folders: string[] }
+type InstallResult = { Ask: Takeover[] } | { Done: string[] };
+interface Backup { folders: string[]; version: string; settings: number; at: number }
 interface Installed { project: string; name: string; version: string; channel: string; folders: string[]; how: string; at: number; held: boolean; backups: Backup[] }
 interface ModFile { name: string; sha256: string; size: number }
 interface Mod { project: string; name: string; version: string; channel: string; files: ModFile[]; disabled: boolean; at: number; held: boolean; backups: { version: string; at: number }[] }
@@ -103,6 +105,9 @@ let slide = 0; // the addon in Discover's banner
 
 async function refresh(): Promise<void> {
   state = await call<Overview>("overview");
+  // Once taken over, a folder is no longer an unmanaged result of the last scan.
+  const owned = new Set(state.installed.flatMap((i) => i.folders.map((f) => f.toLowerCase())));
+  folders = folders.filter((f) => !owned.has(f.name.toLowerCase()));
   // What the last check found holds only for the versions it found them for.
   updates = updates.filter((u) => {
     const have = haveOf(u.project);
@@ -243,7 +248,7 @@ function moreFor(i: Installed | Mod, p?: Project): HTMLElement {
     p?.links.issues ? { label: "Report a problem", run: () => openLink(p.links.issues) } : null,
     p?.links.page ? { label: "See it on the DRED site", run: () => openLink(p.links.page) } : null,
     // Saved settings go back too, over the ones made since: that is asked for twice.
-    b && { label: `Roll back to ${b.version}`, ask: settings ? "Sure? Settings go back too; close WildStar first" : undefined, run: () => rollback(i) },
+    b && { label: b.version === "manual" ? "Restore my original copy" : `Roll back to ${b.version}`, ask: settings ? "Sure? Settings go back too; close WildStar first" : undefined, run: () => rollback(i) },
     { label: "Remove", ask: !mod && state.prefs.delete_saves ? "Sure? Its saved settings go too" : "Sure? Remove it", run: () => (mod ? removeMod(mod) : remove(i)) },
   ]);
 }
@@ -283,8 +288,7 @@ function renderInstalled(): void {
       rows.push(row(cell));
     }
   }
-  const owned = new Set(state.installed.flatMap((i) => i.folders.map((f) => f.toLowerCase())));
-  for (const f of folders.filter((f) => f.how === "unmanaged" && !owned.has(f.name.toLowerCase()) && asked(f.name))) {
+  for (const f of folders.filter((f) => f.how === "unmanaged" && asked(f.name))) {
     rows.push(row(el("td", "", el("div", "who", tile(f.name, f.name, undefined), el("div", "", el("div", "nm", f.name), el("div", "chips", chip("Not from DRED", "t-warn"), ...outOfDate([f.name]))))), el("td", "", "Left as it is"), el("td", "", "–"), el("td", "", "–"), el("td", "", "–"), el("td", "more")));
   }
   if (rows.length) box.replaceChildren(table([["Name", ""], ["Action", "142px"], ["Latest version", "110px"], ["Channel", "118px"], ["Author", "130px"], ["", "44px"]], rows));
@@ -357,14 +361,51 @@ async function lookForUpdates(): Promise<void> {
   for (const w of withdrawn) log(`${w.name} ${w.version} was withdrawn${w.reason ? `: ${w.reason}` : "."} See Native mods.`, "err");
 }
 
-async function install(id: string, channel: string): Promise<void> {
+// Only a player's own install can ask. Closing the dialog never grants consent.
+function askTakeover(offers: Takeover[]): Promise<boolean> {
+  const box = el("dialog", "consent") as HTMLDialogElement;
+  const title = offers.length === 1 ? `Let DRED manage ${offers[0].name}?` : "Let DRED manage these addons?";
+  box.setAttribute("aria-label", title);
+  const cancel = button("Cancel", "btn ghost", async () => box.close());
+  cancel.autofocus = true;
+  box.append(
+    el("div", "nm big text", title),
+    el("div", "", "Check the folders DRED will replace in this game installation.", el("div", "desc text", offers[0].addons)),
+    ...offers.map((o) => el("div", "card text", el("b", "", `${o.name} ${o.version}`), ...o.folders.map((f) => el("div", "", f)))),
+    el("div", "", el("b", "", "Close WildStar first. "), "DRED will back up your files and saved settings before installing."),
+    el("div", "dim", "To undo this, choose “Restore my original copy” in the addon’s menu. Older backups expire at your backup limit. Removing an addon deletes its backups."),
+    el("div", "line end", cancel, button("Back up and install", "btn", async () => box.close("install"))),
+  );
+  return new Promise((resolve) => {
+    box.addEventListener("close", () => {
+      box.remove();
+      resolve(box.returnValue === "install");
+    });
+    document.body.append(box);
+    box.showModal();
+  });
+}
+
+async function install(id: string, channel: string, version: string | null = null): Promise<void> {
   log(`Installing ${id}…`);
+  let done: string[];
   try {
-    const done = await call<string[]>("install", { id, channel });
-    log(done.length ? `Installed ${done.join(", ")}.` : `${id} is up to date.`, "ok");
+    const request = (agreed: Takeover[]) => call<InstallResult>("install", { id, channel, version, agreed });
+    let result = await request([]);
+    if ("Ask" in result) {
+      if (!(await askTakeover(result.Ask))) {
+        log("Installation cancelled. Your folders are unchanged.");
+        return;
+      }
+      result = await request(result.Ask);
+      if ("Ask" in result) throw new Error("The install changed. Please start again.");
+    }
+    done = result.Done;
   } finally {
     await refresh(); // an addon it needs may be in, even if it is not
   }
+  const held = version && haveOf(id)?.held;
+  log(done.length ? `Installed ${done.join(", ")}.${held ? " It stays at this version until you ask for updates again." : ""}` : `${id} is up to date.`, "ok");
 }
 
 // Takes a waiting update. A native mod that places more files than before asks first.
@@ -491,11 +532,7 @@ function renderMods(): void {
 
 // Installs the version picked on an addon's page.
 async function installVersion(p: Project, version: string): Promise<void> {
-  log(`Installing ${p.name} ${version}…`);
-  const done = await call<string[]>("install_version", { id: p.id, version });
-  await refresh();
-  const held = state.installed.find((i) => i.project === p.id)?.held;
-  log(`Installed ${done.join(", ")}.${held ? " It stays at this version until you ask for updates again." : ""}`, "ok");
+  return install(p.id, "", version);
 }
 
 async function letGo(i: Installed | Mod): Promise<void> {
@@ -506,7 +543,14 @@ async function letGo(i: Installed | Mod): Promise<void> {
 
 async function rollback(i: Installed | Mod): Promise<void> {
   const v = await call<string>("rollback", { id: i.project });
-  log(`${i.name} is back at ${v}, and stays there until you ask for updates again.`, "ok");
+  if (v === "manual" && "folders" in i) {
+    for (const name of i.backups.at(-1)!.folders) {
+      folders.push({ name, project: null, version: null, how: "unmanaged" });
+    }
+    log(`Restored your original copy of ${i.name}. DRED no longer manages it.`, "ok");
+  } else {
+    log(`${i.name} is back at ${v}, and stays there until you ask for updates again.`, "ok");
+  }
   await refresh();
 }
 

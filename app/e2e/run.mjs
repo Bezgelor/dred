@@ -169,6 +169,11 @@ async function walk() {
   const server = await serve((m) => tell(m));
   const start = async (t) => void (tell = t);
   const on = async (m, exe) => {
+    if (m === "cancelled" || m === "restored") {
+      assert.equal(fs.readFileSync(path.join(addons, "Ledger", "mine.lua"), "utf8"), "custom");
+      if (m === "cancelled") assert(!has(addons, "CarbineLib"), "cancel installed a dependency");
+      return;
+    }
     if (m === "mod on") return assert.equal(fs.statSync(path.join(client, "version.dll")).size, 420000);
     if (m === "mod off") return assert(!has(client, "version.dll"), "a mod that is off is still in place");
     if (m === "withdraw") return server.withdraw();
@@ -182,6 +187,7 @@ async function walk() {
   console.log("Every screen");
   computer();
   write(path.join(addons, "FieldKit", "toc.xml"), "x");
+  write(path.join(addons, "Ledger", "mine.lua"), "custom");
   write(path.join(addons, "QuestLog", "toc.xml"), QUEST_LOG.toc);
   state(server.base, { addons_dir: addons, installed: [{ project: "field-kit", name: "Field Kit", version: "1.0.0", channel: "release", folders: ["FieldKit"], how: "installed", at: 1, backups: [] }] });
   await play(exe, ["dred://install/ledger"], server.key, start, on);

@@ -71,7 +71,7 @@ export async function serve(told) {
     });
   }
   const addon = (project, folder, version, channel, at, changelog, extra = {}) =>
-    add(project, version, channel, at, zip(`${folder}/toc.xml`, `<Addon Name='${folder}' Version='${version}'/>`), `${project}.zip`, { api_versions: [16], changelog, ...extra });
+    add(project, version, channel, at, zip(`${folder}/toc.xml`, `<Addon Name='${folder}' Version='${version}'/>`), `${project}.zip`, { api_versions: [16], files: [{ name: `${folder}/toc.xml` }], changelog, ...extra });
 
   const needs = { dependencies: [{ id: "carbine-lib", version: "1.0.0", type: "required" }] };
   addon("ledger", "Ledger", "2.5.0", "beta", "2026-12-18T10:00:00Z", "Try the new guild bank view.", needs);
