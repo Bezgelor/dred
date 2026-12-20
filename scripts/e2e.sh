@@ -127,6 +127,7 @@ ok "browse: search with channel and API filters finds it; a miss says so"
 c "$DRED/p/bezgelor-field-kit/v/1.1.14" | grep -q "BezgelorFieldKit-1.1.14.zip" || fail "release page"
 ok "release page shows the file"
 c "$DRED/api/v1/projects/bezgelor-field-kit" | grep -q '"release": "1.1.14"' || fail "API project"
+c "$DRED/api/v1/projects?q=field" | grep -q '"release": "1.1.14"' || fail "API list gives no latest version"
 ok "API lists the Field Kit"
 
 # Staff pages need a sign-in.

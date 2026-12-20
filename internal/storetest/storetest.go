@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -287,6 +288,25 @@ func testProjectsAndReleases(t *testing.T, s catalog.Store) {
 	pub, _ := s.Releases(ctx, "bezgelor-field-kit", true)
 	if len(pub) != 2 {
 		t.Errorf("published releases: %d, want 2", len(pub))
+	}
+	latest, err := s.LatestVersions(ctx, []string{"bezgelor-field-kit", "gemini-lib", "nope"})
+	if err != nil || latest["bezgelor-field-kit"][catalog.ChannelRelease].String() != "1.1.14" || len(latest["nope"]) != 0 {
+		t.Errorf("latest versions: %v %v", latest, err)
+	}
+	for id, byChannel := range latest {
+		rs, _ := s.Releases(ctx, id, true)
+		want := map[catalog.Channel]catalog.Version{}
+		for _, r := range rs {
+			if _, ok := want[r.Channel]; !ok {
+				want[r.Channel] = r.Version
+			}
+		}
+		if !reflect.DeepEqual(byChannel, want) {
+			t.Errorf("latest versions of %s: %v, want %v", id, byChannel, want)
+		}
+	}
+	if none, err := s.LatestVersions(ctx, nil); err != nil || len(none) != 0 {
+		t.Errorf("latest versions of nothing: %v %v", none, err)
 	}
 	v, _ := catalog.ParseVersion("1.1.14")
 	r, err := s.Release(ctx, "bezgelor-field-kit", v)

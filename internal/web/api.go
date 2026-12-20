@@ -191,8 +191,24 @@ func (s *Server) apiProjects(w http.ResponseWriter, r *http.Request) {
 		Page     int          `json:"page"`
 		PerPage  int          `json:"per_page"`
 	}{Projects: []apiProject{}, Total: total, Page: pg, PerPage: 50}
+	ids := make([]string, len(ps))
+	for i, p := range ps {
+		ids[i] = p.ID
+	}
+	latest, err := s.store.LatestVersions(r.Context(), ids)
+	if err != nil {
+		s.log.Error("api latest versions", "err", err)
+		writeJSONError(w, http.StatusInternalServerError, "server error")
+		return
+	}
 	for _, p := range ps {
-		out.Projects = append(out.Projects, s.toAPIProject(p, false))
+		a := s.toAPIProject(p, false)
+		// The app offers Install from a list, so it needs to know what there is.
+		a.Latest = map[string]string{}
+		for ch, v := range latest[p.ID] {
+			a.Latest[string(ch)] = v.String()
+		}
+		out.Projects = append(out.Projects, a)
 	}
 	writeJSON(w, http.StatusOK, out)
 }

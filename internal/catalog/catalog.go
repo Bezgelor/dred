@@ -590,6 +590,9 @@ type Store interface {
 	SearchProjects(ctx context.Context, q SearchQuery) ([]Project, int, error)
 	CreateRelease(ctx context.Context, r Release) (Release, error)
 	Releases(ctx context.Context, projectID string, publishedOnly bool) ([]Release, error)
+	// LatestVersions gives each project's highest published version by channel. A
+	// project with nothing published is left out.
+	LatestVersions(ctx context.Context, projectIDs []string) (map[string]map[Channel]Version, error)
 	Release(ctx context.Context, projectID string, v Version) (Release, error)
 	Dependents(ctx context.Context, projectID string) ([]string, error)
 	// DependentReleases lists the published releases of other projects that

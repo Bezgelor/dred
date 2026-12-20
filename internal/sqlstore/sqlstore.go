@@ -1137,6 +1137,38 @@ func (s *Store) Releases(ctx context.Context, projectID string, publishedOnly bo
 	return out, s.fillDeps(ctx, out)
 }
 
+func (s *Store) LatestVersions(ctx context.Context, projectIDs []string) (map[string]map[catalog.Channel]catalog.Version, error) {
+	out := map[string]map[catalog.Channel]catalog.Version{}
+	if len(projectIDs) == 0 {
+		return out, nil
+	}
+	args := make([]any, len(projectIDs))
+	for i, id := range projectIDs {
+		args[i] = id
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT project_id, channel, major, minor, patch FROM releases
+		WHERE state = 'published' AND project_id IN (?`+strings.Repeat(", ?", len(projectIDs)-1)+`)
+		ORDER BY major DESC, minor DESC, patch DESC`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, ch string
+		var v catalog.Version
+		if err := rows.Scan(&id, &ch, &v.Major, &v.Minor, &v.Patch); err != nil {
+			return nil, err
+		}
+		if out[id] == nil {
+			out[id] = map[catalog.Channel]catalog.Version{}
+		}
+		if _, ok := out[id][catalog.Channel(ch)]; !ok {
+			out[id][catalog.Channel(ch)] = v
+		}
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) Release(ctx context.Context, projectID string, v catalog.Version) (catalog.Release, error) {
 	r, err := scanRelease(s.db.QueryRowContext(ctx, `SELECT `+releaseCols+` FROM releases r WHERE r.project_id = ? AND r.major = ? AND r.minor = ? AND r.patch = ?`,
 		projectID, v.Major, v.Minor, v.Patch))

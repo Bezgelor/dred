@@ -983,6 +983,9 @@ func TestUploadDownloadAndAPI(t *testing.T) {
 	if list.Total != 1 || list.Projects[0].ID != "bezgelor-field-kit" || list.Projects[0].Downloads != 2 || list.Projects[0].Description != "" {
 		t.Fatalf("api list: %+v", list)
 	}
+	if l := list.Projects[0].Latest; len(l) != 2 || l["release"] != "1.1.14" || l["beta"] != "1.2.0" {
+		t.Errorf("api list: latest versions %v", l)
+	}
 	var proj apiProject
 	apiGet(t, anon, "/api/v1/projects/bezgelor-field-kit", http.StatusOK, &proj)
 	if proj.Author != "Bezgelor" || proj.Latest["release"] != "1.1.14" || proj.Latest["beta"] != "1.2.0" || proj.License != "AGPL-3.0-only" || len(proj.Categories) != 2 || proj.Description == "" {
