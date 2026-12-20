@@ -62,7 +62,8 @@ installs it. DRED's `signer_socket` is `/run/dred-signer/sock`.
 
 ## Building them into the app
 
-1. Both public keys go into `PINNED` in `app/core/src/record.rs`, under their key ids, in one commit.
+1. Both public keys go into `PINNED` in `app/core/src/record.rs`, under their key ids. The active key is in, for test
+   builds; the standby goes in before any build is given to players.
 2. Someone other than its author compares the ids and keys in that commit with what `init` printed, not with
    `/api/v1/key`: the server's word is what the pinned keys exist to check. A key id is the first 8 bytes of the public
    key's SHA-256, so it can be worked out again from the key.
@@ -97,8 +98,7 @@ both copies of the standby offline, check the key id, and write down the date.
 ## The app's own updates
 
 The **update key** signs new versions of the app. The app holds one, in
-`KEY` in `app/src-tauri/src/update.rs`, and it is empty until the key is made, so no build updates itself yet. It is a
-minisign key, as Tauri's tools make it.
+`KEY` in `app/src-tauri/src/update.rs` (key id `8D7C0F620FE34CAA`). It is a minisign key, as Tauri's tools make it.
 
 * It is made and used on the computer that makes the releases, behind a passphrase, with one encrypted backup kept
   apart. It is never put on the DRED host or given to the build runners.

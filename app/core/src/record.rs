@@ -25,9 +25,16 @@ pub struct Pinned {
     pub key: [u8; 32],
 }
 
-/// The release keys this build trusts. Empty until DRED's signing key is made
-/// (spec 3.5); with no key, every install is refused.
-pub const PINNED: &[Pinned] = &[];
+/// The release keys this build trusts (spec 3.5). An id is the first 8 bytes of the
+/// key's SHA-256. The standby key joins the active one before the first release to
+/// players (docs/SIGNING.md).
+pub const PINNED: &[Pinned] = &[Pinned {
+    id: "e34d641bdb04ad0e",
+    key: [
+        0xb8, 0x14, 0x36, 0x90, 0xef, 0x48, 0x8a, 0xdf, 0xdb, 0x11, 0xd9, 0x64, 0x87, 0xa4, 0x73, 0x2d, 0xd9, 0x21,
+        0x08, 0xa6, 0xc2, 0xa0, 0xe8, 0x79, 0x89, 0x6c, 0x0d, 0xce, 0x6d, 0xe8, 0xc6, 0x6f,
+    ],
+}];
 
 /// The keys a record may be checked against.
 #[derive(Clone, Default)]
@@ -256,6 +263,25 @@ mod tests {
         for bad in ["", "2026-12-18", "2026-12-18T10:00:00", "2026-13-01T00:00:00Z", "2026-12-18T10:00:00+0800"] {
             assert_eq!(utc_second(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn pinned_keys() {
+        use sha2::{Digest, Sha256};
+        for p in PINNED {
+            assert_eq!(p.id, hex::encode(&Sha256::digest(p.key)[..8]));
+            VerifyingKey::from_bytes(&p.key).unwrap();
+        }
+        // A release on dred.bezgelor.com, signed with the active key.
+        let tapthat = Record {
+            project: "tapthat",
+            version: "1.0.0",
+            channel: "release",
+            sha256: "a50eb1e3f6b651cf4f0e3c44cd055ad654fad0f081d5eb041df74b24930bc3db",
+            published_at: "2026-12-19T22:01:55Z",
+        };
+        let sig = "b9DUMIy1KM2jwysCCYiQ6JdErbttPHG9mfeL6Ygm8twLFdgXpgFpmP1M5xsbQgr0kqxPEeItgWXGjPL6j8DyCg==";
+        Keys::trusted().verify(&tapthat, "e34d641bdb04ad0e", sig).unwrap();
     }
 
     #[test]

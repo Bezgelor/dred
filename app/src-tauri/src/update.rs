@@ -6,8 +6,8 @@ use tauri::{AppHandle, Manager, Runtime, Url};
 use tauri_plugin_updater::{Error, Update, UpdaterBuilder, UpdaterExt};
 
 /// The public key the app's updates are signed with, as the Tauri tools print it.
-/// Empty until that key is made; with no key the app never looks for updates.
-const KEY: &str = "";
+/// With no key the app never looks for updates.
+const KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDhEN0MwRjYyMEZFMzRDQUEKUldTcVRPTVBZZzk4amREUzJFRi96TVkrMHhMeFNWZ0hSWm9UaW1ZTWdmdWN1aUthNFlGUzliZWoK";
 
 /// Where the app looks. It belongs to whoever ships the app, so it does not follow
 /// the DRED server the player chose.
