@@ -517,7 +517,10 @@ config, archive reader, layout and the CDN download, and says it has no process 
 command line, the Windows start, the Proton manager and its play path, about 5,500 lines) is in the program's own
 crate. So the launching code goes into the shared crate upstream, offered to its author, before phase 2b depends
 on it; copying it into the app with credit is the fallback. Its code is reviewed like any dependency the app ships
-(it was one squashed commit, untested on real Windows), and the app is AGPL-3.0 as a result, as the server is.
+(it was one squashed commit, untested on real Windows). None of it is in DRED yet. DRED's own code is BSD-3-Clause
+(Kaihanga, 2026-12-19) and may be used inside an AGPL-3.0 work, so it stays so; an app that ships WS Launcher's code
+is, as a whole, under the AGPL-3.0, unless its author offers it under another licence too. Changes Kaihanga makes for
+WS Launcher may be dual-licensed or relicensed as its author needs.
 
 ### 6.3 Rules the app keeps
 

@@ -2,7 +2,7 @@
   "name": "dred-app-ui",
   "private": true,
   "version": "0.1.0",
-  "license": "AGPL-3.0-only",
+  "license": "BSD-3-Clause",
   "scripts": {
     "build": "tsc -p .",
     "check": "tsc -p . --noEmit",

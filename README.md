@@ -311,3 +311,15 @@ internal/fieldkit   the Field Kit listing and its fixture zip
 internal/ratelimit  per-address token bucket
 internal/config     file and environment configuration
 ```
+
+## Licence
+
+DRED is under the [BSD 3-Clause License](LICENSE): use it, change it and share it, and keep the copyright notice.
+The libraries it uses have their own licences, and so does each addon a DRED site lists.
+
+**Name and logos.** The licence covers the code. It gives no right to the DRED and Bezgelor names and logos as the
+identity of something else. If you run your own copy or publish a changed one, say that it is built on DRED, but give
+it a name and a logo of its own, so that nobody takes it for this project or thinks we stand behind it.
+
+DRED is an unofficial fan project, not affiliated with or endorsed by NCSOFT or Carbine Studios. WildStar is a
+trademark of NCSOFT.
