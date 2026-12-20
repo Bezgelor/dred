@@ -20,7 +20,29 @@ jobs:
     steps:
       - checkout
       # One command a step: PowerShell goes on after a program fails.
-      - run: {name: Tools, command: "rustc --version; cargo --version; node --version", working_directory: app}
+      # The image's own Rust is the GNU one, which lacks dlltool here; Tauri wants Microsoft's.
+      - run:
+          name: Tools
+          command: |
+            $ErrorActionPreference = "Stop"
+            $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            if (-not $vs) { throw "this image has no Microsoft C++ tools" }
+            $ErrorActionPreference = "Continue"
+            $rust = "1.95.0-x86_64-pc-windows-msvc"
+            if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) {
+              curl.exe -sSfLo rustup-init.exe https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe
+              .\rustup-init.exe -y --no-modify-path --profile minimal --default-toolchain none
+              Remove-Item rustup-init.exe
+            }
+            # Every later step starts a new PowerShell, which reads this.
+            $profileFile = $PROFILE.CurrentUserAllHosts
+            New-Item -ItemType Directory -Force (Split-Path $profileFile) | Out-Null
+            Add-Content $profileFile '$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"'
+            . $profileFile
+            rustup toolchain install $rust --profile minimal --component clippy
+            rustup default $rust
+            rustc -vV; cargo --version; node --version; "C++ tools: $vs"
+            if (-not (rustc -vV | Select-String "host: x86_64-pc-windows-msvc")) { throw "Rust is not Microsoft's" }
       - run: {name: UI tools, command: npm ci --no-audit --no-fund, working_directory: app}
       - run: {name: UI, command: npm run build, working_directory: app}
       - run: {name: Tests, command: cargo test --locked --workspace, working_directory: app, no_output_timeout: 30m}
