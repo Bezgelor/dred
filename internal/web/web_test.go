@@ -3801,6 +3801,9 @@ func TestNativeBuilds(t *testing.T) {
 	if _, body := staff.get("/staff/queue?approved=shades&version=9.9.9"); strings.Contains(body, `id="approved"`) {
 		t.Error("the queue says a release that is not there was approved")
 	}
+	if _, body := anon.get("/p/shades"); !strings.Contains(body, "client build 16042") || !strings.Contains(body, "<td>16042</td>") || strings.Contains(body, "<th>API</th>") {
+		t.Errorf("the project's page does not name the client build: %s", body)
+	}
 	if _, body := anon.get("/p/shades/v/0.1.0"); !strings.Contains(body, `id="native-files"`) || !strings.Contains(body, "16042") || !strings.Contains(body, "wsmod/settings.ini") {
 		t.Errorf("release page: %s", body)
 	}

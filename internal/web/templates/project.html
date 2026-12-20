@@ -22,9 +22,9 @@
   <div class="shots">{{range .D.Shots}}<figure><a href="/p/{{.ProjectID}}/s/{{.SHA256}}{{.Ext}}"><img src="/p/{{.ProjectID}}/s/{{.SHA256}}{{.Ext}}" width="{{.Width}}" height="{{.Height}}" alt="{{if .Caption}}{{.Caption}}{{else}}Screenshot of {{$p.Name}}{{end}}" loading="lazy"></a>{{with .Caption}}<figcaption>{{.}}</figcaption>{{end}}</figure>{{end}}</div>{{end}}
   <h2 id="versions">Versions</h2>
   {{if .D.Releases}}<table>
-    <tr><th>Version</th><th>Channel</th><th>API</th><th>Published</th><th>Size</th><th>Downloads</th><th>State</th></tr>
+    <tr><th>Version</th><th>Channel</th><th>{{if eq $p.Kind "native"}}Client build{{else}}API{{end}}</th><th>Published</th><th>Size</th><th>Downloads</th><th>State</th></tr>
     {{range .D.Releases}}<tr{{if or (eq .State "withdrawn") (eq .State "deleted")}} class="withdrawn"{{end}}>
-      <td><a href="/p/{{$p.ID}}/v/{{.Version}}">{{.Version}}</a></td><td>{{.Channel}}</td><td>{{ints .APIVersions}}</td>
+      <td><a href="/p/{{$p.ID}}/v/{{.Version}}">{{.Version}}</a></td><td>{{.Channel}}</td><td>{{if eq $p.Kind "native"}}{{.ClientBuild}}{{else}}{{ints .APIVersions}}{{end}}</td>
       <td>{{date .PublishedAt}}</td><td>{{bytes .FileSize}}</td><td>{{count .Downloads}}</td>
       <td>{{if eq .State "published"}}<span class="chip t-ok">published</span>{{else if or (eq .State "withdrawn") (eq .State "deleted")}}<span class="chip t-bad">{{.State}}</span>{{else}}<span class="chip t-warn">{{.State}}</span>{{end}}</td></tr>{{end}}
   </table>{{else}}<p class="empty">No releases yet.</p>{{end}}
@@ -51,7 +51,7 @@
     <div class="kv">Owners<b>{{range $i, $o := $p.Owners}}{{if $i}}, {{end}}<a href="/u/{{$o.ID}}">{{$o.DisplayName}}</a>{{else}}none yet{{end}}</b></div>
     <div class="kv">Id<b class="mono">{{$p.ID}}</b></div>
   </div>
-  {{with .D.Current}}<h3>Game versions</h3><div class="card chips">{{range .APIVersions}}<span class="chip">API {{.}}</span>{{end}}{{if and $.Bezgelor .Bezgelor}}<span class="chip">Bezgelor {{.Bezgelor}}</span>{{end}}</div>{{end}}
+  {{with .D.Current}}<h3>Game versions</h3><div class="card chips">{{range .APIVersions}}<span class="chip">API {{.}}</span>{{end}}{{with .ClientBuild}}<span class="chip">client build {{.}}</span>{{end}}{{if and $.Bezgelor .Bezgelor}}<span class="chip">Bezgelor {{.Bezgelor}}</span>{{end}}</div>{{end}}
   <h3>Categories</h3><div class="card chips"><span class="chip">{{$p.Kind}}</span>{{range $p.Categories}}<a class="chip" href="/projects?category={{.}}">{{.}}</a>{{end}}</div>
   {{if .D.Latest}}<h3>{{if eq (len .D.Latest) 1}}Main file{{else}}Main files{{end}}</h3><div class="card">{{range .D.Latest}}<div class="kv">{{.Channel}}<b><a href="/p/{{$p.ID}}/v/{{.Release.Version}}">{{$p.Name}} {{.Release.Version}}</a></b></div>{{end}}</div>{{end}}
   {{if or $p.SourceURL .D.Issues $p.DiscordURL $p.Repo $p.ForgeRepo}}<h3>Links</h3><div class="card">
