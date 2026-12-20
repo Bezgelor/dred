@@ -135,6 +135,8 @@ func (s *Server) parseTemplates() error {
 		"initial":  initial,
 		"icon":     iconPath,
 		"address":  shortAddress,
+		"sortname": func(s string) string { return sortNames[s] },
+		"licences": func() []licence { return licences },
 		"short":    func(s string) string { return s[:min(12, len(s))] },
 		"add":      func(a, b int) int { return a + b },
 		"plural": func(n int, one, many string) string {
@@ -153,10 +155,10 @@ func (s *Server) parseTemplates() error {
 	s.pages = map[string]*template.Template{}
 	for _, p := range pages {
 		name := strings.TrimSuffix(strings.TrimPrefix(p, "templates/"), ".html")
-		if name == "layout" {
+		if name == "layout" || name == "fields" {
 			continue
 		}
-		t, err := template.New(name).Funcs(funcs).ParseFS(templateFS, "templates/layout.html", p)
+		t, err := template.New(name).Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/fields.html", p)
 		if err != nil {
 			return fmt.Errorf("template %s: %w", name, err)
 		}

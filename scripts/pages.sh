@@ -56,6 +56,17 @@ KEY=$(c "$DRED/account/2fa" | sed -n 's/.*data-secret="\([A-Z2-7]*\)".*/\1/p')
 c -X POST "$DRED/account/2fa" --data-urlencode "csrf=$CSRF" -d action=on -d code="$("$BIN/oidcstub" -totp "$KEY")" > "$OUT/account-2fa-on.html"
 get account-2fa-manage /account/2fa
 get staff-new /projects/new
+# More projects, so that browse has something to sort and filter.
+add() { c -o /dev/null -X POST "$DRED/projects" --data-urlencode "csrf=$CSRF" -d kind="$2" -d license="$3" -d state=listed --data-urlencode "name=$1" \
+	--data-urlencode "author=$4" --data-urlencode "categories=$5" --data-urlencode "summary=$6" -d external_url=https://example.org/mod; }
+add "Better Quest Log" addon MIT "Quill" "quests, ui" "Quests sorted by distance, with a small map."
+add "Auction House Helper With A Long Name" addon GPL-3.0-only "Someone With A Long Name (theirs)" "auction, economy, ui" "Prices, history and one-click relisting for people who live at the auction house."
+add "Raid Frames" addon GPL-3.0-only "" "group, raid, unit-frames" "Compact frames for forty."
+add "Shadows" native MIT "Maker" "graphics" "Sharper shadows."
+get browse-more "/projects"
+get browse-cards "/projects?view=cards&category=ui"
+get edit /p/better-quest-log/edit
+for f in browse categories newproject queue home; do c "$DRED/static/$f.js" > "$OUT/$f.js"; done
 get upload /p/bezgelor-field-kit/upload
 get audit /staff/audit
 get home-staff /

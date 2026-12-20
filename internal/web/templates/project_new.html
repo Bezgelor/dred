@@ -1,41 +1,72 @@
 {{define "content"}}
 <h1>New project</h1>
+<p class="by">A project is the page players find your work on. Only its name and licence are needed; you can change everything but the id later.</p>
+<form method="get" action="/projects/new" class="rivet card prefill" id="prefill">
+  <label for="repo"><b>Is it on GitHub?</b> Fill this form in from the repository.</label>
+  <div class="withchk"><input id="repo" name="repo" type="url" value="{{.D.From}}" placeholder="https://github.com/you/your-addon" required><button class="btn ghost" type="submit">Fill in</button></div>
+  {{with .D.FromError}}<p class="banner bad" id="prefill-error">{{.}}</p>{{end}}
+  {{with .D.Filled}}<p class="banner ok" id="prefilled">Filled in from {{.}}. Nothing is saved yet: check each part, then create the project.</p>{{end}}
+</form>
 {{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
-<div class="formcols">
-<form method="post" action="/projects" class="rivet card" id="new-project">
+<div class="newcols">
+<form method="post" action="/projects" id="new-project">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <label for="name">Name <small>unique, ignoring case and spacing</small></label><div class="withchk"><input id="name" name="name" value="{{.D.Name}}" required maxlength="80" autocomplete="off"><span class="chk" id="name-chk" aria-live="polite"></span></div>
-  <label for="id">Id <small>made from the name; edit it if you like; it never changes once created</small></label><div class="withchk"><input id="id" name="id" value="{{.D.ID}}" pattern="[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?" maxlength="64" autocomplete="off" placeholder="made from the name"><span class="chk" id="id-chk" aria-live="polite"></span></div>
-  <label for="kind">Kind</label><select id="kind" name="kind"><option value="addon"{{if eq .D.Kind "addon"}} selected{{end}}>addon</option>{{if .Bezgelor}}<option value="module"{{if eq .D.Kind "module"}} selected{{end}}>server module</option>{{end}}<option value="native"{{if eq .D.Kind "native"}} selected{{end}}>native client mod (discovery listing)</option></select>
-  <label for="author">Author <small>optional: the team or person credited; empty shows the owner accounts</small></label><input id="author" name="author" value="{{.D.Author}}" maxlength="80">
-  <label for="summary">Summary <small>one line</small></label><input id="summary" name="summary" value="{{.D.Summary}}" maxlength="200">
-  <label for="description">Description <small>plain text; blank lines make paragraphs</small></label><textarea id="description" name="description">{{.D.Description}}</textarea>
-  <label for="license">Licence <small>SPDX, required</small></label><input id="license" name="license" value="{{.D.License}}" required placeholder="MIT">
-  <label for="categories">Categories <small>comma separated, up to five</small></label><input id="categories" name="categories" value="{{.D.Categories}}">
-  <label for="source_url">Source</label><input id="source_url" name="source_url" type="url" value="{{.D.SourceURL}}">
-  <label for="issues_url">Issues</label><input id="issues_url" name="issues_url" type="url" value="{{.D.IssuesURL}}">
-  <label for="discord_url">Discord</label><input id="discord_url" name="discord_url" type="url" value="{{.D.DiscordURL}}">
-  <label for="external_url">Author's page <small>native client mods only: where players get it; DRED links there and hosts nothing</small></label><input id="external_url" name="external_url" type="url" value="{{.D.ExternalURL}}">
-  {{if .ForgeURL}}<fieldset class="host"><legend>Source</legend>
-    <label class="check"><input type="radio" name="host" value="forge"{{if eq .D.Host "forge"}} checked{{end}}> On the forge: a repository at {{.ForgeURL}} is made with the project, for its source, issues and builds</label>
-    <label class="check"><input type="radio" name="host" value=""{{if ne .D.Host "forge"}} checked{{end}}> Elsewhere: upload releases here, or link a GitHub repository later</label>
+  <fieldset class="sect"><legend>What is it?</legend>
+    <div class="choices">
+      <label class="choice"><input type="radio" name="kind" value="addon"{{if eq .D.Kind "addon"}} checked{{end}}><b>Addon</b><span>Lua and XML in the game's Addons folder, with a <span class="mono">toc.xml</span>. Most projects are this.</span></label>
+      <label class="choice"><input type="radio" name="kind" value="native"{{if eq .D.Kind "native"}} checked{{end}}><b>Native client mod</b><span>A DLL or program that changes the game client itself.</span></label>
+      {{if .Bezgelor}}<label class="choice"><input type="radio" name="kind" value="module"{{if eq .D.Kind "module"}} checked{{end}}><b>Server module</b><span>An extension for a Bezgelor server, for people who run one.</span></label>{{end}}
+    </div>
+    <div id="native-fields"><label for="external_url">Where players get it now</label><input id="external_url" name="external_url" type="url" value="{{.D.ExternalURL}}" placeholder="https://github.com/you/your-mod/releases">
+    <p class="hint">For native client mods only. A native mod runs with the player's full rights, so DRED hosts only those it builds from source and a person has reviewed. Until then yours is listed with a link to this page and the badge "not built or checked by DRED". Ask a moderator to have it built.</p></div>
+  </fieldset>
+  <fieldset class="sect"><legend>Name</legend>
+    <label for="name">Name</label><div class="withchk"><input id="name" name="name" value="{{.D.Name}}" required maxlength="80" autocomplete="off" placeholder="Better Quest Log"><span class="chk" id="name-chk" aria-live="polite"></span></div>
+    <p class="hint">What players see. No two projects may share one.</p>
+    <label for="id">Id</label><div class="withchk"><input id="id" name="id" value="{{.D.ID}}" pattern="[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?" maxlength="64" autocomplete="off" placeholder="better-quest-log"><span class="chk" id="id-chk" aria-live="polite"></span></div>
+    <p class="hint">Made from the name. It is the page's address, <span class="mono">/p/<span id="id-echo">your-id</span></span>, and the name other addons use to depend on yours. <b>It never changes once created.</b></p>
+    <label for="author">Made by</label><input id="author" name="author" value="{{.D.Author}}" maxlength="80" placeholder="{{.Viewer.User.DisplayName}}">
+    <p class="hint">The team or person to credit. Leave it empty and it says {{.Viewer.User.DisplayName}}. If it is someone else's work, name them here and say so in the description.</p>
+  </fieldset>
+  <fieldset class="sect"><legend>Tell players about it</legend>
+    <label for="summary">Summary <small class="count" data-for="summary"></small></label><input id="summary" name="summary" value="{{.D.Summary}}" maxlength="200" placeholder="Quests sorted by distance, with a small map.">
+    <p class="hint">One line, shown in every list. Say what it does, not that it is an addon.</p>
+    <label for="description">Description</label><textarea id="description" name="description" rows="9" placeholder="What it does, and what it replaces.&#10;&#10;How to open it in game, such as /bql.&#10;&#10;Anything it needs, or does not get on with.">{{.D.Description}}</textarea>
+    <p class="hint">Plain text; a blank line starts a new paragraph. You can add a picture and screenshots once the project is created.</p>
+    {{template "field-categories" .D}}
+  </fieldset>
+  <fieldset class="sect"><legend>Licence and source</legend>
+    {{template "field-licence" .D}}
+    {{if .ForgeURL}}<span class="lab">Where its source lives</span><div class="choices two">
+      <label class="choice"><input type="radio" name="host" value=""{{if ne .D.Host "forge"}} checked{{end}}><b>Elsewhere, or nowhere yet</b><span>Upload zips here, or have DRED import releases from GitHub.</span></label>
+      <label class="choice"><input type="radio" name="host" value="forge"{{if eq .D.Host "forge"}} checked{{end}}><b>On DRED's forge</b><span>A Git repository at {{.ForgeURL}} is made for it, with issues. DRED builds each version you tag.</span></label>
+    </div>{{end}}
+    <label for="source_url">Source page</label><input id="source_url" name="source_url" type="url" value="{{.D.SourceURL}}" placeholder="https://github.com/you/your-addon">
+    <details class="more"{{if or .D.IssuesURL .D.DiscordURL}} open{{end}}><summary>Issue tracker and Discord</summary>
+      <label for="issues_url">Where to report a problem</label><input id="issues_url" name="issues_url" type="url" value="{{.D.IssuesURL}}" placeholder="https://github.com/you/your-addon/issues">
+      <label for="discord_url">Discord invite</label><input id="discord_url" name="discord_url" type="url" value="{{.D.DiscordURL}}" placeholder="https://discord.gg/...">
+    </details>
+  </fieldset>
+  {{if .Viewer.Staff}}<fieldset class="sect"><legend>Who can see it</legend>
+    <div class="choices two">
+      <label class="choice"><input type="radio" name="state" value="listed"{{if ne .D.State "draft"}} checked{{end}}><b>Everyone</b><span>Listed at once, even before it has a release.</span></label>
+      <label class="choice"><input type="radio" name="state" value="draft"{{if eq .D.State "draft"}} checked{{end}}><b>Only you and staff</b><span>A draft, until you list it on its edit page.</span></label>
+    </div>
   </fieldset>{{end}}
-  <label for="state">State{{if not .Viewer.Staff}} <small>a new project is seen only by you until a moderator approves its first release</small>{{end}}</label><select id="state" name="state">{{range $s := (list "listed" "draft" "hidden" "archived")}}<option value="{{$s}}"{{if eq $.D.State $s}} selected{{end}}>{{$s}}</option>{{end}}</select>
-  <p style="margin-top:14px"><button class="btn" type="submit">Create</button></p>
+  <p class="submit"><button class="btn big" type="submit">Create project</button> <a class="btn ghost" href="/projects">Cancel</a></p>
 </form>
 <aside class="help" aria-label="Help">
-  <h3>Name and id</h3>
-  <p>The name is what players see. No two projects may share one, ignoring case and spacing.</p>
-  <p>The id is the project's address, <span class="mono">/p/&lt;id&gt;</span>, and the name a <span class="mono">dred.json</span> uses to depend on it. It is made from the name, and you can change it until you create the project. After that it never changes.</p>
-  <h3>Licence</h3>
-  <p>An SPDX identifier, such as <span class="mono">MIT</span>, <span class="mono">GPL-3.0-or-later</span> or <span class="mono">AGPL-3.0-only</span>, or an expression such as <span class="mono">MIT OR Apache-2.0</span>. DRED hosts only what its licence lets it share.</p>
-  <h3>Author and categories</h3>
-  <p>Author is the team or person credited as the maker. Leave it empty to show the owner accounts. Up to five categories, in lower case, such as <span class="mono">ui, tools</span>.</p>
-  <h3>Native client mods</h3>
-  <p>A mod that changes the client itself runs native code with the player's full rights. Until DRED builds and signs it from source, it is listed for discovery only: a "Not built or checked by DRED" badge, a link to the author's page, no download here, never installed by the app, and left out of browse unless asked for.</p>
+  <div id="preview" hidden><h3>How it will look</h3>
+    <div class="tile"><div class="ic" aria-hidden="true" data-p="letter"></div><div class="nm" data-p="name"></div><div class="by">by <span data-p="author"></span></div><div class="desc" data-p="summary"></div><div class="chips" data-p="categories"></div></div></div>
   <h3>What happens next</h3>
-  <p>You become the project's owner, and it opens on its own page. A draft or hidden project is seen only by staff and its owners. Then upload a release: an addon zip with its <span class="mono">toc.xml</span>.</p>
+  <ol>
+    <li>The project opens on its own page, and you are its owner.</li>
+    <li>Add a picture and screenshots: players choose with their eyes.</li>
+    <li>Upload a release: a zip of the addon's folder with its <span class="mono">toc.xml</span>, or import one from GitHub.</li>
+    <li>{{if .Viewer.Staff}}It is scanned and signed, then public.{{else}}A moderator looks at the first release. Until then only you can see the project.{{end}}</li>
+  </ol>
 </aside>
 </div>
+<script src="/static/categories.js" defer></script>
 <script src="/static/newproject.js" defer></script>
 {{end}}

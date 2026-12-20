@@ -394,7 +394,7 @@ How the keys are made, kept and replaced is planned in [SIGNING.md](SIGNING.md) 
 ### 3.6 Catalogue features
 
 Search (name, summary, author, category), filters (kind, category, author, API version, channel), sort (updated, downloads,
-name), project page (description, screenshots, versions with changelogs, dependencies and dependents, licence,
+newest, name, author, and best match for a search), project page (description, screenshots, versions with changelogs, dependencies and dependents, licence,
 a box about its author with their most downloaded other projects: the credited author when one is named, as whoever
 lists a project need not have made it, otherwise its owners;
 links, owners, compatibility badge for modules; an **Install** button that opens an addon in the desktop app, 6.5,

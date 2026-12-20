@@ -30,10 +30,9 @@ type projectForm struct {
 	Host                                                                                                                    string // "forge": keep the source in a new repository on DRED's forge
 	ID, Kind, Name, Author, Summary, Description, License, SourceURL, IssuesURL, DiscordURL, ExternalURL, Categories, State string
 	Error                                                                                                                   string
-}
-
-func (s *Server) newProjectForm(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, http.StatusOK, "project_new", "New project", projectForm{Kind: string(catalog.KindAddon), State: string(catalog.StateListed)})
+	// Shown, not posted (prefill.go): the repository the form was filled in from, or why it was not, and the categories to suggest.
+	From, Filled, FromError string
+	Known                   []catalog.CategoryCount
 }
 
 func validURL(raw string) bool {
@@ -112,6 +111,9 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 	if s.forge == nil {
 		f.Host = ""
 	}
+	if !viewerFrom(r).Staff && f.State == "" {
+		f.State = string(catalog.StateDraft) // the form does not ask them: below, it is a draft either way
+	}
 	p, err := f.validate(s.cfg.Bezgelor.Enabled)
 	if err == nil {
 		err = s.checkNewProject(r, p)
@@ -128,7 +130,7 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 			// The repository first: a project on the forge never exists without one.
 			if err = s.makeForgeRepo(r.Context(), &p); err != nil {
 				f.Error = err.Error()
-				s.render(w, r, http.StatusUnprocessableEntity, "project_new", "New project", f)
+				s.renderNew(w, r, http.StatusUnprocessableEntity, f)
 				return
 			}
 		}
@@ -153,7 +155,7 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	f.Error = err.Error()
-	s.render(w, r, http.StatusUnprocessableEntity, "project_new", "New project", f)
+	s.renderNew(w, r, http.StatusUnprocessableEntity, f)
 }
 
 // maxProjectsPerAuthor caps what one account that is not staff may create,

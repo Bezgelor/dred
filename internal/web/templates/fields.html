@@ -1,0 +1,9 @@
+{{/* Fields the new-project and edit forms share. Each is given the form. */}}
+{{define "field-licence"}}<label for="license">Licence</label>
+<input id="license" name="license" value="{{.License}}" required placeholder="MIT" list="licences" autocomplete="off" aria-describedby="license-about">
+<datalist id="licences">{{range licences}}<option value="{{.ID}}">{{.About}}</option>{{end}}</datalist>
+<p class="hint" id="license-about" aria-live="polite">Choose one, or type any SPDX expression, such as <span class="mono">MIT OR Apache-2.0</span>. Use the licence in your source: DRED shares only what its licence allows.</p>{{end}}
+{{define "field-categories"}}<label for="categories">Categories</label>
+<div class="picker" id="category-picker" data-max="5"><input id="categories" name="categories" value="{{.Categories}}" placeholder="ui, quests" autocomplete="off" aria-describedby="categories-hint"></div>
+<template id="known-categories">{{range .Known}}<i data-n="{{.N}}">{{.Name}}</i>{{end}}</template>
+<p class="hint" id="categories-hint">Up to five. Players browse by these, so prefer one that is there already.</p>{{end}}

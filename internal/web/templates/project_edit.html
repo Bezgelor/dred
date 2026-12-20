@@ -11,12 +11,12 @@
   <label for="author">Author <small>optional: the team or person credited; empty shows the owner accounts</small></label><input id="author" name="author" value="{{.D.F.Author}}" maxlength="80">
   <label for="summary">Summary <small>one line</small></label><input id="summary" name="summary" value="{{.D.F.Summary}}" maxlength="200">
   <label for="description">Description <small>plain text; blank lines make paragraphs</small></label><textarea id="description" name="description">{{.D.F.Description}}</textarea>
-  <label for="license">Licence <small>SPDX, required</small></label><input id="license" name="license" value="{{.D.F.License}}" required placeholder="MIT">
-  <label for="categories">Categories <small>comma separated, up to five</small></label><input id="categories" name="categories" value="{{.D.F.Categories}}">
+  {{template "field-licence" .D.F}}
+  {{template "field-categories" .D.F}}
   <label for="source_url">Source</label><input id="source_url" name="source_url" type="url" value="{{.D.F.SourceURL}}">
   <label for="issues_url">Issues</label><input id="issues_url" name="issues_url" type="url" value="{{.D.F.IssuesURL}}">
   <label for="discord_url">Discord</label><input id="discord_url" name="discord_url" type="url" value="{{.D.F.DiscordURL}}">
-  <label for="external_url">Author's page <small>native client mods only: where players get it; DRED links there and hosts nothing</small></label><input id="external_url" name="external_url" type="url" value="{{.D.F.ExternalURL}}">
+  {{if eq .D.P.Kind "native"}}<label for="external_url">Author's page <small>native client mods only: where players get it; DRED links there and hosts nothing</small></label><input id="external_url" name="external_url" type="url" value="{{.D.F.ExternalURL}}">{{end}}
   <label for="state">State <small>{{if .D.Lock}}a moderator hid this project; only a moderator can list it again{{else}}draft is seen only by you and staff; archived is kept for the record{{end}}</small></label><select id="state" name="state"{{if .D.Lock}} disabled{{end}}>{{range $s := (list "listed" "draft" "archived")}}<option value="{{$s}}"{{if eq $.D.F.State $s}} selected{{end}}>{{$s}}</option>{{end}}{{if or .Viewer.Staff .D.Lock}}<option value="hidden"{{if eq .D.F.State "hidden"}} selected{{end}}>hidden</option>{{end}}</select>
   <p style="margin-top:14px"><button class="btn" type="submit">Save</button> <a class="btn ghost" href="/p/{{.D.P.ID}}">Cancel</a></p>
 </form>
@@ -64,4 +64,5 @@
   <p style="margin-top:10px"><button class="btn" type="submit">Add screenshot</button></p>
 </form>{{end}}
 </div>
+<script src="/static/categories.js" defer></script>
 {{end}}

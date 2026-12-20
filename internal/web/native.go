@@ -451,6 +451,7 @@ func (s *Server) renderEdit(w http.ResponseWriter, r *http.Request, status int, 
 	if v := viewerFrom(r); v != nil && v.Staff && d.Native == nil {
 		d.Native = s.loadNativeForm(r.Context(), d.P)
 	}
+	d.F.Known = s.knownCategories(r.Context())
 	if d.Native != nil {
 		d.Recipes = nativeRecipes
 	}

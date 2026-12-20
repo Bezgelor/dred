@@ -753,6 +753,24 @@ func likeEscape(s string) string {
 	return "%" + strings.ToLower(r.Replace(s)) + "%"
 }
 
+func (s *Store) Categories(ctx context.Context) ([]catalog.CategoryCount, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT c.category, COUNT(*) FROM project_categories c JOIN projects p ON p.id = c.project_id
+		WHERE p.state IN ('listed', 'archived') AND p.discovery = 0 GROUP BY c.category ORDER BY COUNT(*) DESC, c.category`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalog.CategoryCount
+	for rows.Next() {
+		var c catalog.CategoryCount
+		if err := rows.Scan(&c.Name, &c.N); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) SearchProjects(ctx context.Context, q catalog.SearchQuery) ([]catalog.Project, int, error) {
 	var where []string
 	var args []any
@@ -807,6 +825,16 @@ func (s *Store) SearchProjects(ctx context.Context, q catalog.SearchQuery) ([]ca
 		order = `LOWER(p.name), p.id`
 	case catalog.SortDownloads:
 		order = `downloads DESC, p.id`
+	case catalog.SortNew:
+		order = `p.created_at DESC, p.id`
+	case catalog.SortAuthor:
+		order = `CASE WHEN p.author = '' THEN 1 ELSE 0 END, LOWER(p.author), LOWER(p.name), p.id`
+	case catalog.SortRelevance:
+		if t := strings.TrimSpace(q.Text); t != "" {
+			pat := likeEscape(t)
+			order = `CASE WHEN LOWER(p.name) = ? THEN 0 WHEN LOWER(p.name) LIKE ? ESCAPE '\' THEN 1 WHEN LOWER(p.name) LIKE ? ESCAPE '\' THEN 2 ELSE 3 END, downloads DESC, LOWER(p.name), p.id`
+			args = append(args, strings.ToLower(t), pat[1:], pat)
+		}
 	}
 	limit := q.Limit
 	if limit <= 0 || limit > 200 {

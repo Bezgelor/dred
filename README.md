@@ -273,7 +273,7 @@ The read API is JSON, needs no key, is limited per address and is cached for 60 
 archived projects.
 
 ```text
-GET /api/v1/projects?q=&kind=&category=&channel=&api=&sort=updated|downloads|name&page=
+GET /api/v1/projects?q=&kind=&category=&channel=&api=&sort=updated|downloads|new|name|author|relevance&page=
 GET /api/v1/projects/{id}
 GET /api/v1/projects/{id}/releases
 GET /api/v1/projects/{id}/releases/{version}

@@ -1,19 +1,32 @@
 {{define "content"}}
 <h1>{{with .D.Q.Author}}By {{.}}{{else}}Browse{{end}}</h1>
-<form class="filters" method="get" action="/projects">
-  <div><label for="q">Search</label><input id="q" type="search" name="q" value="{{.D.Q.Text}}"></div>
-  <div><label for="kind">Kind</label><select id="kind" name="kind"><option value="">any</option>
-    <option value="addon"{{if eq .D.Q.Kind "addon"}} selected{{end}}>addon</option>{{if .Bezgelor}}<option value="module"{{if eq .D.Q.Kind "module"}} selected{{end}}>server module</option>{{end}}<option value="native"{{if eq .D.Q.Kind "native"}} selected{{end}}>native client mod</option></select></div>
-  <div><label for="category">Category</label><input id="category" name="category" value="{{.D.Q.Category}}"></div>
-  <div><label for="sort">Sort</label><select id="sort" name="sort">
-    <option value="updated"{{if eq .D.Q.Sort "updated"}} selected{{end}}>recently updated</option>
-    <option value="downloads"{{if eq .D.Q.Sort "downloads"}} selected{{end}}>most downloaded</option>
-    <option value="name"{{if eq .D.Q.Sort "name"}} selected{{end}}>name</option></select></div>
-  <div>{{with .D.Q.Author}}<input type="hidden" name="author" value="{{.}}">{{end}}<button class="btn" type="submit">Filter</button></div>
-  <label class="check"><input type="checkbox" name="discovery" value="1"{{if .D.Q.IncludeDiscovery}} checked{{end}}> include native mods DRED has not built</label>
-</form>
-<div class="bar"><span>{{.D.Total}} found</span>{{if .D.Q.Author}}<a href="/projects">everyone's projects</a>{{end}}{{with .Viewer}}{{if .Staff}}<a href="/projects?all=1">include drafts and hidden</a>{{end}}{{end}}</div>
-{{if .D.Projects}}<div class="rows">{{range .D.Projects}}{{template "row" .}}{{end}}</div>
-{{else}}<p class="empty">No project matches.</p>{{end}}
+<div class="browse">
+<details class="rail" id="filters" open><summary>Filters</summary>
+  <nav aria-label="Kind"><h2>Kind</h2>{{range .D.Kinds}}<a href="{{.URL}}"{{if .On}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>
+  {{if .D.Categories}}<nav aria-label="Category"><h2>Category</h2>{{range .D.Categories}}<a href="{{.URL}}"{{if .On}} aria-current="true"{{end}}><span>{{.Label}}</span><small>{{.N}}</small></a>{{end}}</nav>{{end}}
+  <nav aria-label="Releases"><h2>Releases</h2>{{range .D.Channels}}<a href="{{.URL}}"{{if .On}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>
+  {{if or .D.DiscoveryURL .D.AllURL}}<nav aria-label="Show more"><h2>Show more</h2>{{with .D.DiscoveryURL}}<a href="{{.}}">Native mods DRED has not built</a>{{end}}{{with .D.AllURL}}<a href="{{.}}">Drafts and hidden</a>{{end}}</nav>{{end}}
+</details>
+<section class="found" aria-label="Projects">
+<div class="bar"><b>{{.D.Total}} found</b>{{range .D.Active}}<a class="chip on" href="{{.URL}}" aria-label="Remove the filter {{.Label}}">{{.Label}} ×</a>{{end}}{{if .D.Active}}<a href="/projects">Clear all</a>{{end}}
+  <form method="get" action="/projects" id="sort-form">{{range .D.Keep}}<input type="hidden" name="{{.K}}" value="{{.V}}">{{end}}<label for="sort">Sort</label><select id="sort" name="sort" autocomplete="off">{{range .D.Sorts}}<option value="{{.Label}}"{{if .On}} selected{{end}}>{{sortname .Label}}</option>{{end}}</select><button class="btn ghost" type="submit">Sort</button></form>
+  <span class="views"><a href="{{.D.ListURL}}"{{if not .D.Cards}} aria-current="true"{{end}} aria-label="As a list" title="List"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 2h14v2H1zM1 7h14v2H1zM1 12h14v2H1z"/></svg></a><a href="{{.D.CardsURL}}"{{if .D.Cards}} aria-current="true"{{end}} aria-label="As cards" title="Cards"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 1h6v6H1zM9 1h6v6H9zM1 9h6v6H1zM9 9h6v6H9z"/></svg></a></span>
+</div>
+{{if not .D.Rows}}<p class="empty">No project matches.{{if .D.Active}} <a href="/projects">Show everything</a>{{end}}</p>
+{{else if .D.Cards}}<div class="grid">{{range .D.Rows}}<div class="cell">{{template "tile" .P}}{{template "get" .}}</div>{{end}}</div>
+{{else}}<table class="list"><thead><tr><th><a href="{{index .D.Heads "name"}}">Name</a></th><th><span class="sr">Get it</span></th><th class="n"><a href="{{index .D.Heads "downloads"}}">Downloads</a></th><th><a href="{{index .D.Heads "updated"}}">Updated</a></th><th>Category</th><th>Game</th><th><a href="{{index .D.Heads "author"}}">Author</a></th></tr></thead>
+<tbody>{{range .D.Rows}}{{$p := .P}}<tr>
+  <td class="what"><a class="ic" href="/p/{{.P.ID}}" tabindex="-1" aria-hidden="true">{{with icon .P}}<img src="{{.}}" alt="" loading="lazy">{{else}}{{initial .P.Name}}{{end}}</a>
+    <div><div class="nm"><a href="/p/{{.P.ID}}">{{.P.Name}}</a>{{if eq .P.State "archived"}} <span class="chip t-warn">archive</span>{{else if ne .P.State "listed"}} <span class="chip t-bad">{{.P.State}}</span>{{end}}{{if .P.Discovery}} <span class="chip t-warn">not built or checked by DRED</span>{{else if eq .P.Kind "native"}} <span class="chip">native</span>{{else if eq .P.Kind "module"}} <span class="chip">server module</span>{{end}}</div><div class="desc">{{.P.Summary}}</div></div></td>
+  <td class="get">{{template "get" .}}</td>
+  <td class="n">{{if .P.Discovery}}–{{else}}{{count .P.Downloads}}{{end}}</td>
+  <td class="when">{{date .P.UpdatedAt}}</td>
+  <td class="cat">{{range $i, $c := .P.Categories}}{{if $i}}, {{end}}<a href="/projects?category={{$c}}">{{$c}}</a>{{end}}</td>
+  <td class="game">{{with .Latest}}{{if .ClientBuild}}{{.ClientBuild}}{{else}}{{with .APIVersions}}API {{ints .}}{{end}}{{end}}{{end}}</td>
+  <td class="who">{{if .P.Author}}<a href="/projects?author={{.P.Author}}">{{.P.Author}}</a>{{else}}{{range $i, $o := .P.Owners}}{{if $i}}, {{end}}<a href="/u/{{$o.ID}}">{{$o.DisplayName}}</a>{{end}}{{end}}</td>
+</tr>{{end}}</tbody></table>{{end}}
 {{if gt .D.Pages 1}}<div class="pager">{{if .D.PrevURL}}<a class="btn ghost" href="{{.D.PrevURL}}">Previous</a>{{end}}<span>page {{.D.Page}} of {{.D.Pages}}</span>{{if .D.NextURL}}<a class="btn ghost" href="{{.D.NextURL}}">Next</a>{{end}}</div>{{end}}
+</section></div>
+<script src="/static/browse.js" defer></script>
 {{end}}
+{{define "get"}}{{if .Install}}<a class="btn" href="{{.Install}}">Install</a>{{else if .Latest}}<a class="btn" href="/p/{{.P.ID}}/v/{{.Latest.Version}}/download" aria-label="Download {{.P.Name}} {{.Latest.Version}}">Download</a>{{else}}<a class="btn ghost" href="/p/{{.P.ID}}">View</a>{{end}}{{end}}

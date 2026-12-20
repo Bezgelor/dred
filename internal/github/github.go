@@ -136,6 +136,54 @@ func (c *Client) Releases(ctx context.Context, r Repo) ([]Release, error) {
 	return out, nil
 }
 
+// About is what a repository says of itself.
+type About struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Homepage    string   `json:"homepage"`
+	Language    string   `json:"language"`
+	Topics      []string `json:"topics"`
+	HasIssues   bool     `json:"has_issues"`
+	Owner       struct {
+		Login string `json:"login"`
+	} `json:"owner"`
+	License struct {
+		SPDX string `json:"spdx_id"` // NOASSERTION when GitHub cannot tell
+	} `json:"license"`
+	Readme string `json:"-"` // as written; empty when there is none
+}
+
+// About reads a repository's description, licence, topics and README.
+func (c *Client) About(ctx context.Context, r Repo) (About, error) {
+	u := c.API + "/repos/" + url.PathEscape(r.Owner) + "/" + url.PathEscape(r.Name)
+	resp, err := c.get(ctx, u, "application/vnd.github+json")
+	if err != nil {
+		return About{}, fmt.Errorf("github: %w", err)
+	}
+	defer resp.Body.Close()
+	switch {
+	case resp.StatusCode == http.StatusNotFound:
+		return About{}, ErrNotFound
+	case resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests:
+		return About{}, errors.New("github: rate limited; try again later")
+	case resp.StatusCode != http.StatusOK:
+		return About{}, fmt.Errorf("github: repository: HTTP %d", resp.StatusCode)
+	}
+	var a About
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&a); err != nil {
+		return About{}, fmt.Errorf("github: repository: %w", err)
+	}
+	// The README is a help, not a need: without it the rest still stands.
+	if rd, err := c.get(ctx, u+"/readme", "application/vnd.github.raw+json"); err == nil {
+		defer rd.Body.Close()
+		if rd.StatusCode == http.StatusOK {
+			b, _ := io.ReadAll(io.LimitReader(rd.Body, 256<<10))
+			a.Readme = string(b)
+		}
+	}
+	return a, nil
+}
+
 // ErrTooLarge: the asset is over the limit.
 var ErrTooLarge = errors.New("github: file too large")
 

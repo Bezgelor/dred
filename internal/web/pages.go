@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -81,7 +82,7 @@ func searchFromQuery(q url.Values) (catalog.SearchQuery, int) {
 	if !sq.Channel.Valid() {
 		sq.Channel = ""
 	}
-	if sq.Sort != catalog.SortName && sq.Sort != catalog.SortDownloads {
+	if !slices.Contains(catalog.Sorts, sq.Sort) {
 		sq.Sort = catalog.SortUpdated
 	}
 	sq.IncludeDiscovery = q.Get("discovery") == "1"
@@ -92,38 +93,155 @@ func searchFromQuery(q url.Values) (catalog.SearchQuery, int) {
 	return sq, max(page, 1)
 }
 
-type browseData struct {
-	Q        catalog.SearchQuery
-	Projects []catalog.Project
-	Total    int
-	Page     int
-	Pages    int
-	PrevURL  string
-	NextURL  string
+// browseRow is a project in the browse list, with the release its buttons give.
+type browseRow struct {
+	P       catalog.Project
+	Latest  *catalog.Release
+	Install template.URL // opens it in the desktop app; empty if this DRED offers none
 }
 
+// browseLink is a link to the same list with one filter changed.
+type browseLink struct {
+	Label string
+	URL   string
+	N     int
+	On    bool
+}
+
+type browseData struct {
+	Q            catalog.SearchQuery
+	Rows         []browseRow
+	Total        int
+	Page         int
+	Pages        int
+	PrevURL      string
+	NextURL      string
+	Cards        bool // pictures side by side instead of a list
+	ListURL      string
+	CardsURL     string
+	Kinds        []browseLink
+	Categories   []browseLink
+	Channels     []browseLink
+	Sorts        []browseLink            // Label is the order's name in the address
+	Heads        map[string]string       // a column's own order, for its heading
+	Active       []browseLink            // the filters in force; each link takes one away
+	Keep         []struct{ K, V string } // what the sort menu's form sends along
+	DiscoveryURL string                  // native mods DRED has not built too, when they are left out
+	AllURL       string                  // staff: drafts and hidden too
+}
+
+var sortNames = map[string]string{catalog.SortUpdated: "Latest update", catalog.SortDownloads: "Total downloads", catalog.SortNew: "Newest",
+	catalog.SortName: "Name", catalog.SortAuthor: "Author", catalog.SortRelevance: "Best match"}
+
+var kindNames = map[catalog.Kind]string{catalog.KindAddon: "Addons", catalog.KindNative: "Native client mods", catalog.KindModule: "Server modules"}
+
 func (s *Server) browse(w http.ResponseWriter, r *http.Request) {
-	sq, pg := searchFromQuery(r.URL.Query())
+	q := r.URL.Query()
+	sq, pg := searchFromQuery(q)
+	if sq.Text != "" && q.Get("sort") == "" {
+		sq.Sort = catalog.SortRelevance
+	}
 	sq.Limit, sq.Offset = pageSize, (pg-1)*pageSize
+	staff := false
 	if v := viewerFrom(r); v != nil && v.Staff {
-		sq.IncludeHidden = r.URL.Query().Get("all") == "1"
+		staff, sq.IncludeHidden = true, q.Get("all") == "1"
 	}
 	ps, total, err := s.store.SearchProjects(r.Context(), sq)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-	d := browseData{Q: sq, Projects: ps, Total: total, Page: pg, Pages: max((total+pageSize-1)/pageSize, 1)}
-	link := func(p int) string {
-		q := r.URL.Query()
-		q.Set("page", strconv.Itoa(p))
-		return "/projects?" + q.Encode()
+	cats, err := s.store.Categories(r.Context())
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	d := browseData{Q: sq, Total: total, Page: pg, Pages: max((total+pageSize-1)/pageSize, 1), Cards: q.Get("view") == "cards", Heads: map[string]string{}}
+	for _, p := range ps {
+		row := browseRow{P: p, Install: s.installLink(p)}
+		rs, err := s.store.Releases(r.Context(), p.ID, true)
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		if l := latestByChannel(rs); len(l) > 0 {
+			row.Latest = &l[0].Release
+		}
+		d.Rows = append(d.Rows, row)
+	}
+	// with is this list's address with k set to v, from its first page; an empty v leaves k out.
+	with := func(k, v string) string {
+		c := url.Values{}
+		for _, key := range []string{"q", "kind", "category", "channel", "api", "author", "discovery", "all", "sort", "view"} {
+			if x := q.Get(key); x != "" {
+				c.Set(key, x)
+			}
+		}
+		c.Del(k)
+		if v != "" {
+			c.Set(k, v)
+		}
+		if len(c) == 0 {
+			return "/projects"
+		}
+		return "/projects?" + c.Encode()
 	}
 	if pg > 1 {
-		d.PrevURL = link(pg - 1)
+		d.PrevURL = with("page", strconv.Itoa(pg-1))
 	}
 	if pg < d.Pages {
-		d.NextURL = link(pg + 1)
+		d.NextURL = with("page", strconv.Itoa(pg+1))
+	}
+	d.ListURL, d.CardsURL = with("view", ""), with("view", "cards")
+	if staff && !sq.IncludeHidden {
+		d.AllURL = with("all", "1")
+	}
+	if !sq.IncludeDiscovery && sq.Kind != catalog.KindNative && !sq.IncludeHidden {
+		d.DiscoveryURL = with("discovery", "1")
+	}
+	d.Kinds = []browseLink{{Label: "Everything", URL: with("kind", ""), On: sq.Kind == ""}}
+	kinds := []catalog.Kind{catalog.KindAddon, catalog.KindNative}
+	if s.cfg.Bezgelor.Enabled {
+		kinds = append(kinds, catalog.KindModule)
+	}
+	for _, k := range kinds {
+		d.Kinds = append(d.Kinds, browseLink{Label: kindNames[k], URL: with("kind", string(k)), On: sq.Kind == k})
+	}
+	for _, c := range cats {
+		d.Categories = append(d.Categories, browseLink{Label: c.Name, URL: with("category", c.Name), N: c.N, On: sq.Category == c.Name})
+	}
+	d.Channels = []browseLink{{Label: "Any", URL: with("channel", ""), On: sq.Channel == ""}}
+	for _, c := range catalog.Channels {
+		d.Channels = append(d.Channels, browseLink{Label: "Has a " + string(c), URL: with("channel", string(c)), On: sq.Channel == c})
+	}
+	for _, o := range catalog.Sorts {
+		if o == catalog.SortRelevance && sq.Text == "" {
+			continue
+		}
+		d.Sorts = append(d.Sorts, browseLink{Label: o, On: sq.Sort == o})
+		d.Heads[o] = with("sort", o)
+	}
+	for _, f := range []struct {
+		key, label string
+		on         bool
+	}{
+		{"q", "“" + sq.Text + "”", sq.Text != ""},
+		{"kind", kindNames[sq.Kind], sq.Kind != ""},
+		{"category", sq.Category, sq.Category != ""},
+		{"channel", "has a " + string(sq.Channel), sq.Channel != ""},
+		{"api", "API " + strconv.Itoa(sq.APIVersion), sq.APIVersion != 0},
+		{"author", "by " + sq.Author, sq.Author != ""},
+		{"discovery", "native mods DRED has not built", sq.IncludeDiscovery},
+		{"all", "drafts and hidden", sq.IncludeHidden},
+	} {
+		if f.on {
+			d.Active = append(d.Active, browseLink{Label: f.label, URL: with(f.key, "")})
+		}
+	}
+	for _, k := range []string{"q", "kind", "category", "channel", "api", "author", "discovery", "all", "view"} {
+		if v := q.Get(k); v != "" {
+			d.Keep = append(d.Keep, struct{ K, V string }{k, v})
+		}
 	}
 	s.render(w, r, http.StatusOK, "browse", "Browse", d)
 }

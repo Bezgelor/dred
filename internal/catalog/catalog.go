@@ -484,7 +484,20 @@ const (
 	SortUpdated   = "updated"
 	SortDownloads = "downloads"
 	SortName      = "name"
+	SortNew       = "new"    // newest project first
+	SortAuthor    = "author" // the credited author; projects without one last
+	SortRelevance = "relevance"
 )
+
+// Sorts are the orders a search can ask for. Relevance is how well the name
+// matches the text searched for, then downloads.
+var Sorts = []string{SortUpdated, SortDownloads, SortNew, SortName, SortAuthor, SortRelevance}
+
+// CategoryCount is a category and how many public projects are in it.
+type CategoryCount struct {
+	Name string
+	N    int
+}
 
 // SearchQuery filters and orders projects. Zero values mean "any".
 type SearchQuery struct {
@@ -655,6 +668,9 @@ type Store interface {
 	RevokeProjectToken(ctx context.Context, projectID string, id int64, at time.Time) error
 	// ProjectTokenByHash finds an active token and stamps its last use. ErrNotFound: unknown or revoked.
 	ProjectTokenByHash(ctx context.Context, hash string, at time.Time) (ProjectToken, error)
+
+	// Categories lists the categories of public projects, discovery listings left out, most used first.
+	Categories(ctx context.Context) ([]CategoryCount, error)
 
 	// Screenshots (spec 3.2), oldest first.
 	AddScreenshot(ctx context.Context, sc Screenshot) (Screenshot, error)

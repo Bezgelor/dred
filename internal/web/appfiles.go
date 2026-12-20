@@ -53,7 +53,7 @@ func (s *Server) appFile(w http.ResponseWriter, r *http.Request) {
 // installLink opens the addon in the desktop app (spec 6.5), or is empty while this
 // DRED offers no app: a link nothing answers would only puzzle people.
 func (s *Server) installLink(p catalog.Project) template.URL {
-	if p.Kind != catalog.KindAddon || !p.State.Public() {
+	if (p.Kind != catalog.KindAddon && p.Kind != catalog.KindNative) || p.Discovery || !p.State.Public() {
 		return ""
 	}
 	f, err := openAppFile(s.cfg.AppDir(), appFeed)
