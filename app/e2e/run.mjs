@@ -71,8 +71,14 @@ function build(script) {
 
 // Chromium's debugging connection into the app's window; Windows only, as WebKit has none.
 const PORT = 9333;
+// A build machine runs everything as administrator, and WebView2 then takes the flag from a
+// machine-wide setting only: not from WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS.
+function debuggable(exe) {
+  const flags = `--remote-debugging-port=${PORT} --disable-backgrounding-occluded-windows --disable-renderer-backgrounding`;
+  execFileSync("reg", ["add", "HKLM\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments", "/v", path.basename(exe), "/t", "REG_SZ", "/d", flags, "/f"]);
+}
 async function debug() {
-  for (let i = 0; i < 120; i++, await sleep(500)) {
+  for (let i = 0; i < 60; i++, await sleep(500)) {
     const page = await fetch(`http://127.0.0.1:${PORT}/json`).then((r) => r.json()).then((l) => l.find((t) => t.type === "page"), () => null);
     if (!page) continue;
     const ws = new WebSocket(page.webSocketDebuggerUrl), waiting = new Map(), heard = {};
@@ -91,7 +97,8 @@ async function debug() {
     });
     return { send, heard, close: () => ws.close() };
   }
-  throw new Error("the app's window did not open");
+  const browsers = execFileSync("powershell", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | ForEach-Object { $_.CommandLine }"], { encoding: "utf8" });
+  throw new Error(`nothing answers on the debugging port. WebView2 runs as:\n${browsers.slice(0, 3000) || "nothing"}`);
 }
 
 let window_; // the debugging connection of the app that runs
@@ -104,10 +111,11 @@ async function picture(name) {
 
 // Starts the app, gives every message of the walk to `on`, and stops the app at the last one.
 async function play(exe, args, key, start, on) {
+  if (windows) debuggable(exe);
   const log = fs.openSync(path.join(work, "app.log"), "a");
   const p = spawn(exe, args, {
     stdio: ["ignore", log, log],
-    env: { ...env, DRED_APP_DEV_KEY: key, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT} --disable-backgrounding-occluded-windows --disable-renderer-backgrounding` },
+    env: { ...env, DRED_APP_DEV_KEY: key },
   });
   const gone = new Promise((_, no) => {
     p.on("error", no);

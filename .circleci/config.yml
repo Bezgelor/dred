@@ -74,9 +74,9 @@ jobs:
             if (-not (rustc -vV | Select-String "host: x86_64-pc-windows-msvc")) { throw "Rust is not Microsoft's" }
       - run: {name: UI tools, command: npm ci --no-audit --no-fund, working_directory: app}
       - run: {name: UI, command: npm run build, working_directory: app}
+      - run: {name: Walk every screen, command: node e2e/run.mjs, working_directory: app, no_output_timeout: 30m}
       - run: {name: Tests, command: cargo test --locked --workspace, working_directory: app, no_output_timeout: 30m}
       - run: {name: Clippy, command: cargo clippy --locked --workspace --all-targets -- -D warnings, working_directory: app}
-      - run: {name: Walk every screen, command: node e2e/run.mjs, working_directory: app, no_output_timeout: 30m}
       - run: {name: Installer, command: npx tauri build --bundles nsis, working_directory: app, no_output_timeout: 30m}
       - run:
           name: Install it, start it, open a link, use it, remove it
