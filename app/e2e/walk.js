@@ -70,6 +70,7 @@ async function install() {
   await until("an older version", () => said("Installed Treasure Ledger 2.3.5. It stays"));
   await picture("older-version");
   go("installed");
+  check(installed("Treasure Ledger").textContent.includes("Test author"), "no author for an addon just installed");
   await menu(installed("Treasure Ledger"), "Get updates again");
   (await until("an update", () => within(installed("Treasure Ledger"), "Update"))).click();
   await until("up to date", () => installed("Treasure Ledger").textContent.includes("Up to date"));
@@ -138,6 +139,7 @@ async function nativeMod() {
   button(".consent", "Install").click();
   await until("mod installed", () => said("Installed Soft Light 0.9.1"));
   check(!document.querySelector(".consent"), "consent stays open");
+  check(mod().textContent.includes("Test author") && !mod().textContent.includes("–"), `the installed mod's row: ${mod().textContent}`);
   await tell("mod on");
   await picture("native-mods");
   await menu(mod(), "Switch off");

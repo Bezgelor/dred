@@ -252,7 +252,7 @@ function renderInstalled(): void {
   // Those with an update first, then by name.
   const waits = (i: Installed): number => (updates.some((u) => u.project === i.project) ? 0 : 1);
   for (const i of [...state.installed].sort((a, b) => waits(a) - waits(b) || a.name.localeCompare(b.name))) {
-    const l = listings.find((x) => x.project === i.project);
+    const l = listed(i.project, i.channel);
     if (!asked(i.name, l?.author ?? "", ...i.folders)) continue;
     const u = updates.find((x) => x.project === i.project);
     const marks = [i.how === "adopted" && chip("Adopted", "t-ok"), i.held && chip("Kept at this version", "t-warn"), ...outOfDate(i.folders)].filter((m) => m);
@@ -396,7 +396,7 @@ async function askMod(id: string, version: string | null, channel: string): Prom
     throw new Error("Native mods go next to the game itself: choose WildStar's client folder first.");
   }
   const { project: p, releases } = details?.project.id === id ? details : await call<Details>("details", { id });
-  const want = version ?? gets(channel).map((c) => p.latest[c]).filter((v) => v).sort((a, b) => b!.localeCompare(a!, "en", { numeric: true }))[0];
+  const want = version ?? newest(p, channel);
   const r = releases.find((x) => x.version === want && x.state === "published");
   if (!r) throw new Error(`${p.name} ${want ?? ""} is not on offer.`);
   if (!r.trusted) throw new Error(`${p.name} ${r.version} is not signed by a key this app trusts.`);
@@ -449,7 +449,7 @@ function renderMods(): void {
   if (!state.client_dir) body.append(el("div", "banner offer", "Choose WildStar's client folder to install them.", button("Choose the folder", "btn", async () => show("settings"))));
   const rows: HTMLElement[] = [];
   for (const m of [...state.mods].sort((a, b) => a.name.localeCompare(b.name))) {
-    const l = listings.find((x) => x.project === m.project);
+    const l = listed(m.project, m.channel);
     const u = updates.find((x) => x.project === m.project);
     const t = state.mod_trouble.find((x) => x.project === m.project);
     const marks = [
@@ -516,6 +516,16 @@ async function search(): Promise<void> {
 
 const levels = ["release", "beta", "alpha"];
 const gets = (channel: string): string[] => levels.slice(0, levels.indexOf(channel) + 1);
+
+const newest = (p: Project, channel: string): string | undefined =>
+  gets(channel).map((c) => p.latest[c]).filter((v) => v).sort((a, b) => b!.localeCompare(a!, "en", { numeric: true }))[0];
+
+// What the server lists for something installed. The last check for updates says; what was
+// installed since then is known from the screen it was found on.
+function listed(id: string, channel: string): Omit<Listing, "project"> | undefined {
+  const p = [details?.project, ...mods, ...(found?.projects ?? []), ...recent, ...popular].find((x) => x?.id === id);
+  return listings.find((x) => x.project === id) ?? (p && { author: p.author, icon: p.icon, latest: newest(p, channel) ?? null });
+}
 
 // The channel a new install takes: the player's, or the steadiest one that has a version.
 function channelFor(p: Project): string | undefined {
