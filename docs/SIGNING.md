@@ -132,7 +132,8 @@ signature goes on before this step, as it changes the file.
 
 ## Still to build
 
-* **Windows.** The app is set up for a per-user installer, but none has been built or run on Windows yet.
+* **Windows.** The installer is built, and tried against the live site, on a build machine (`app/README.md`). An update of
+  an installed app has not been tried there yet, and the installer carries no code signature of its own.
 * **macOS.** Nothing makes its installer or update files yet, so there "release an app that no longer trusts the key"
   means asking players to download it.
 
