@@ -82,7 +82,7 @@ form.inline{display:inline}
 .side{display:flex;flex-direction:column;gap:12px}
 .side h3{font-size:12px;letter-spacing:.22em;color:var(--steel);text-transform:uppercase;border-bottom:1px solid var(--line);padding-bottom:5px}
 .card{background:#111314;border:1px solid var(--line);border-radius:3px;padding:12px;font-size:13px}
-.kv{display:flex;justify-content:space-between;gap:12px;padding:2px 0;color:var(--dim)}.kv b{color:var(--text);font-weight:600;text-align:right}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:2px 0;color:var(--dim)}.kv b{color:var(--text);font-weight:600;text-align:right;min-width:0;overflow-wrap:anywhere}
 
 .rows{display:flex;flex-direction:column;gap:9px}
 .row{display:grid;grid-template-columns:54px 1fr auto;gap:14px;background:var(--iron2);border:1px solid var(--line);border-radius:4px;padding:12px 14px;position:relative}
