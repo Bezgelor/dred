@@ -39,6 +39,8 @@ code,.mono{font:12.5px ui-monospace,"Cascadia Mono",Menlo,monospace;word-break:b
 }
 /* Bezgelor's own logo, inside the title bar: grey and dim until the mouse or the keyboard
    is on it, when its flask comes to the boil. In layers, like DRED's. */
+.top nav .me{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;padding:0;font:800 17px var(--narrow);letter-spacing:0;color:var(--steel2);background:linear-gradient(#34393d,#1d2023);border:2px solid var(--rust)}
+.top nav .me:hover{border-color:var(--orange);color:var(--text);text-decoration:none}
 .maker{position:relative;flex:none;width:60px;aspect-ratio:780/691;margin:-7px 0 -7px auto;filter:grayscale(1) brightness(.6);transition:filter .2s}
 .maker>*{position:absolute;pointer-events:none}
 .maker .art{left:0;top:0;width:100%;height:auto}
