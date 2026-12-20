@@ -1,5 +1,7 @@
-# Builds and tries the desktop app on Windows and Linux. Nothing runs on a push: start a pipeline
-# by hand in CircleCI with the parameter `windows` or `linux` set to true. Windows time is dear.
+# Builds and tries the desktop app on Windows and Linux, and builds native client mods (spec 1.4).
+# Nothing runs on a push: start a pipeline by hand in CircleCI with the parameter `windows`, `linux`
+# or `native` set to true. Windows time is dear. A native build takes the parameters that
+# `dred build-native` prints; its token is for that one build and ends with it.
 #
 # No secrets, no contexts, no orbs. The app's updates are signed elsewhere, with a key that
 # is never given to a build machine (docs/SIGNING.md). Do not add a key to this project.
@@ -13,7 +15,31 @@ parameters:
     type: boolean
     default: false
 
+  native:
+    type: boolean
+    default: false
+  dred: {type: string, default: ""}
+  build: {type: string, default: ""}
+  token: {type: string, default: ""}
+  recipe: {type: string, default: ""}
+  version: {type: string, default: ""}
+  files: {type: string, default: ""}
+
 jobs:
+  native-mod:
+    machine: {image: "ubuntu-2404:current"}
+    resource_class: medium
+    environment:
+      DRED_URL: << pipeline.parameters.dred >>
+      BUILD: << pipeline.parameters.build >>
+      TOKEN: << pipeline.parameters.token >>
+      RECIPE: << pipeline.parameters.recipe >>
+      VERSION: << pipeline.parameters.version >>
+      FILES: << pipeline.parameters.files >>
+    steps:
+      - checkout
+      - run: {name: Build and send to DRED, command: ci/native/build.sh, no_output_timeout: 20m}
+
   windows-app:
     machine:
       image: windows-server-2022-gui:2026.10.2
@@ -142,6 +168,9 @@ jobs:
       - store_artifacts: {path: shots, destination: shots}
 
 workflows:
+  native:
+    when: << pipeline.parameters.native >>
+    jobs: [native-mod]
   linux:
     when: << pipeline.parameters.linux >>
     jobs: [linux-app]

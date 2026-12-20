@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -87,6 +88,40 @@ func (s *Server) buildMirrored(ctx context.Context, p catalog.Project, tag strin
 	return b, status, msg
 }
 
+// BuildByHand records a build of a mirrored native mod's tag for someone to
+// start where DRED's runners are, and gives what that run needs: the build's id
+// and one-time token, the version and the files, with recipe naming the job. It
+// is for "dred build-native", whose user runs DRED's host. A tag whose build
+// failed, or whose run died, can be built again.
+func (s *Server) BuildByHand(ctx context.Context, owner catalog.User, id, tag string) (map[string]string, error) {
+	if s.forge == nil {
+		return nil, errors.New("this DRED has no forge configured")
+	}
+	p, err := s.store.Project(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !mirrored(p) || !slices.ContainsFunc(p.Owners, func(u catalog.User) bool { return u.ID == owner.ID }) {
+		return nil, errors.New(p.ID + " is not a mirrored native mod of that account")
+	}
+	v, commit, _, msg := s.mirroredTag(ctx, p, tag)
+	if msg != "" {
+		return nil, errors.New(msg)
+	}
+	b, _, in, _, msg := s.recordBuild(ctx, p, tag, commit, v, owner.ID, true)
+	if msg != "" {
+		return nil, errors.New(msg)
+	}
+	nb, err := s.store.NativeBuild(ctx, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	in["recipe"] = nb.Recipe
+	s.store.Audit(ctx, catalog.AuditEntry{At: s.now(), ActorID: owner.ID, Action: "build.start", Target: "project:" + p.ID + "@" + v.String(),
+		Detail: fmt.Sprintf("tag %s commit %s, build %d, by dred build-native", tag, commit, b.ID)})
+	return in, nil
+}
+
 func (s *Server) tryMirrored(ctx context.Context, p catalog.Project, tag string, actorID int64, addr string) (catalog.Build, int, string) {
 	if !mirrored(p) {
 		return catalog.Build{}, http.StatusConflict, p.ID + " is not a mirrored native mod"
@@ -94,14 +129,24 @@ func (s *Server) tryMirrored(ctx context.Context, p catalog.Project, tag string,
 	if !s.canPublish(ctx, s.actorFor(ctx, actorID), p) {
 		return catalog.Build{}, http.StatusForbidden, "the account asking for the build cannot publish " + p.ID
 	}
+	v, commit, status, msg := s.mirroredTag(ctx, p, tag)
+	if msg != "" {
+		return catalog.Build{}, status, msg
+	}
+	return s.queueBuild(ctx, p, tag, commit, v, actorID, addr)
+}
+
+// mirroredTag syncs a mirror and checks one of its tags: its version and
+// commit, or a status and the reason it is not built.
+func (s *Server) mirroredTag(ctx context.Context, p catalog.Project, tag string) (catalog.Version, string, int, string) {
 	v, err := catalog.ParseVersion(strings.TrimPrefix(tag, "v"))
 	if err != nil {
-		return catalog.Build{}, http.StatusUnprocessableEntity, "tag " + tag + " is not a version (v1.2.3), so nothing is built"
+		return v, "", http.StatusUnprocessableEntity, "tag " + tag + " is not a version (v1.2.3), so nothing is built"
 	}
 	_, name, _ := strings.Cut(p.ForgeRepo, "/")
 	if err := s.forge.SyncMirror(ctx, name); err != nil {
 		s.log.Error("forge mirror sync", "project", p.ID, "err", err)
-		return catalog.Build{}, http.StatusBadGateway, "the forge did not sync the mirror"
+		return v, "", http.StatusBadGateway, "the forge did not sync the mirror"
 	}
 	var t forge.Tag
 	deadline := s.now().Add(mirrorWait)
@@ -112,28 +157,28 @@ func (s *Server) tryMirrored(ctx context.Context, p catalog.Project, tag string,
 		}
 		select {
 		case <-ctx.Done():
-			return catalog.Build{}, http.StatusGatewayTimeout, "gave up waiting for the mirror"
+			return v, "", http.StatusGatewayTimeout, "gave up waiting for the mirror"
 		case <-time.After(time.Second):
 		}
 	}
 	if errors.Is(err, forge.ErrNotFound) {
-		return catalog.Build{}, http.StatusUnprocessableEntity, "tag " + tag + " is not in " + p.Repo + " (after syncing the mirror)"
+		return v, "", http.StatusUnprocessableEntity, "tag " + tag + " is not in " + p.Repo + " (after syncing the mirror)"
 	} else if err != nil {
 		s.log.Error("forge tag", "project", p.ID, "tag", tag, "err", err)
-		return catalog.Build{}, http.StatusBadGateway, "the forge did not answer about tag " + tag
+		return v, "", http.StatusBadGateway, "the forge did not answer about tag " + tag
 	}
 	repo, err := s.forge.Repo(ctx, name)
 	if err != nil {
 		s.log.Error("forge repository", "project", p.ID, "err", err)
-		return catalog.Build{}, http.StatusBadGateway, "the forge did not answer about the mirror"
+		return v, "", http.StatusBadGateway, "the forge did not answer about the mirror"
 	}
 	if on, err := s.forge.InHistory(ctx, name, repo.DefaultBranch, t.CommitSHA, mirrorHistory); err != nil {
 		s.log.Error("forge compare", "project", p.ID, "tag", tag, "err", err)
-		return catalog.Build{}, http.StatusBadGateway, "the forge did not answer about tag " + tag
+		return v, "", http.StatusBadGateway, "the forge did not answer about tag " + tag
 	} else if !on {
-		return catalog.Build{}, http.StatusUnprocessableEntity, fmt.Sprintf("tag %s is not among the newest %d commits of %s; releases are built from the default branch", tag, mirrorHistory, repo.DefaultBranch)
+		return v, "", http.StatusUnprocessableEntity, fmt.Sprintf("tag %s is not among the newest %d commits of %s; releases are built from the default branch", tag, mirrorHistory, repo.DefaultBranch)
 	}
-	return s.queueBuild(ctx, p, tag, t.CommitSHA, v, actorID, addr)
+	return v, t.CommitSHA, 0, ""
 }
 
 // buildMirroredLater runs buildMirrored after the request has been answered:
@@ -168,6 +213,10 @@ func (s *Server) buildTag(w http.ResponseWriter, r *http.Request) {
 	tag := strings.TrimSpace(r.PostFormValue("tag"))
 	if _, err := catalog.ParseVersion(strings.TrimPrefix(tag, "v")); err != nil || len(tag) > 64 {
 		s.errorPage(w, r, http.StatusUnprocessableEntity, "Not a version tag", "Give a tag such as v1.2.3.")
+		return
+	}
+	if !s.buildsOn() {
+		s.errorPage(w, r, http.StatusConflict, "Builds are started by hand", "This DRED starts builds by hand for now. An administrator runs: dred build-native")
 		return
 	}
 	actor := viewerFrom(r).User.ID

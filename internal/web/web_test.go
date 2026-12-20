@@ -3960,6 +3960,91 @@ func TestMirrors(t *testing.T) {
 	}
 }
 
+// A DRED without runners: a native mod listed by "dred import", its tags built by hand.
+func TestBuildByHand(t *testing.T) {
+	ctx := context.Background()
+	ff := &buildForge{fakeForge: &fakeForge{private: map[string]bool{}}, onMain: true, missing: map[string]bool{}}
+	fs := httptest.NewServer(ff)
+	defer fs.Close()
+	a := newApp(t, func(c *config.Config) {
+		c.Forge = config.Forge{URL: fs.URL, Token: "forge-admin", Org: "projects", MirrorHosts: []string{"github.com"}}
+	})
+	defer func(d time.Duration) { mirrorWait = d }(mirrorWait)
+	mirrorWait = 50 * time.Millisecond
+	staff := a.browser()
+	staff.signInStaff()
+	owner, err := a.store.UserByIdentity(ctx, "stub", "staff-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	noFiles := func(string) ([]byte, error) { return nil, os.ErrNotExist }
+	good := func() Listing {
+		return Listing{ID: "shadows", Name: "Shadows", Author: "Maker", License: "MIT", Native: &ListedNative{Source: "https://github.com/Maker/shadows",
+			Recipe: "meson-mingw64", ClientBuild: 16042, Files: []string{"build/version.dll -> version.dll", "LICENSE -> shadows/LICENSE.txt"}}}
+	}
+	for name, change := range map[string]func(*Listing){
+		"host":    func(l *Listing) { l.Native.Source = "https://example.org/a/b" },
+		"recipe":  func(l *Listing) { l.Native.Recipe = "make" },
+		"client":  func(l *Listing) { l.Native.ClientBuild = 0 },
+		"files":   func(l *Listing) { l.Native.Files = []string{"../x -> version.dll"} },
+		"zip":     func(l *Listing) { l.Zip = "x.zip" },
+		"licence": func(l *Listing) { l.License = "" },
+	} {
+		l := good()
+		change(&l)
+		if _, err := a.srvr.ImportListing(ctx, owner, l, noFiles, true); err == nil {
+			t.Errorf("%s: not refused", name)
+		}
+	}
+	const all = "project; a mirror of https://github.com/Maker/shadows; build settings"
+	for i, want := range []string{"would add " + all, "added " + all, "nothing to do: it is there"} {
+		if got, err := a.srvr.ImportListing(ctx, owner, good(), noFiles, i == 0); err != nil || got != want {
+			t.Fatalf("import %d: %q %v", i, got, err)
+		}
+	}
+	if p, _ := a.store.Project(ctx, "shadows"); p.Discovery || p.Repo != "https://github.com/Maker/shadows" || p.Kind != catalog.KindNative {
+		t.Fatalf("the listing: %+v", p)
+	}
+
+	// The site starts nothing itself, and says so.
+	if _, body := staff.get("/p/shadows/edit"); !strings.Contains(body, `id="by-hand"`) || strings.Contains(body, `id="build-tag"`) {
+		t.Errorf("the edit page offers a build nothing would run")
+	}
+	if resp, _ := staff.post("/p/shadows/native/build", url.Values{"tag": {"v1.0.0"}}); resp.StatusCode != http.StatusConflict {
+		t.Errorf("build tag: %d", resp.StatusCode)
+	}
+
+	if _, err := a.srvr.BuildByHand(ctx, catalog.User{ID: owner.ID + 99}, "shadows", "v1.0.0"); err == nil {
+		t.Error("another account's build was recorded")
+	}
+	first, err := a.srvr.BuildByHand(ctx, owner, "shadows", "v1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := a.srvr.BuildByHand(ctx, owner, "shadows", "v1.0.0") // the first run died
+	if err != nil || in["build"] != first["build"] || in["token"] == first["token"] {
+		t.Fatalf("again: %v %v", in, err)
+	}
+	if in["recipe"] != "meson-mingw64" || in["version"] != "1.0.0" || in["files"] != "build/version.dll LICENSE" || in["dred"] == "" {
+		t.Errorf("the run's parameters: %v", in)
+	}
+	source := func(tok string) int {
+		req, _ := http.NewRequest(http.MethodGet, a.srv.URL+"/forge/builds/"+in["build"]+"/source", nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		resp, _ := a.browser().do(req)
+		return resp.StatusCode
+	}
+	if code := source(first["token"]); code != http.StatusUnauthorized {
+		t.Errorf("the first run's token: %d", code)
+	}
+	if code := source(in["token"]); code != http.StatusOK {
+		t.Errorf("the source: %d", code)
+	}
+	if len(ff.inputs) != 0 {
+		t.Errorf("the forge was asked to run something: %v", ff.inputs)
+	}
+}
+
 // --- Fingerprints for the app (spec 6.1) ------------------------------------------
 
 func TestFingerprints(t *testing.T) {

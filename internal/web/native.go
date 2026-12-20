@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"embed"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -31,17 +32,23 @@ type nativeRecipe struct {
 	Name     string
 	Workflow string // the workflow file in the builder repository
 	About    string // for the settings form
-	text     string // the workflow, with %s for the runner label
 }
 
 // nativeHold is why every native release waits for a person (spec 1.4, rule 3).
 const nativeHold = "a native client mod: every release is reviewed by a person (spec 1.4)"
 
+//go:embed recipes
+var recipeFiles embed.FS
+
 var nativeRecipes = []nativeRecipe{{
 	Name:     "meson-mingw64",
 	Workflow: "native-meson-mingw64.yml",
 	About:    "Meson and Ninja, cross-compiled for 64-bit Windows with MinGW-w64; the project's tests run (Wine is there for those that need it). meson.build must declare the tag's version. Built in the directory build/.",
-	text: `# DRED's native build workflow, recipe meson-mingw64 (spec 1.4). DRED writes this file and puts it back if it is changed.
+}}
+
+// nativeWorkflow runs a recipe on the forge's native runners: %[1]s is the
+// recipe's name, %[2]s the runner label and %[3]s its script, recipes/NAME.sh.
+const nativeWorkflow = `# DRED's native build workflow, recipe %[1]s (spec 1.4). DRED writes this file and puts it back if it is changed.
 on:
   workflow_dispatch:
     inputs:
@@ -55,14 +62,14 @@ on:
         description: this build's one-time token
         required: true
       version:
-        description: the tag's version, which meson.build must declare
+        description: the tag's version, which the source must declare
         required: true
       files:
         description: the built files to send back, space separated
         required: true
 jobs:
   build:
-    runs-on: %s
+    runs-on: %[2]s
     steps:
       - name: Build
         env:
@@ -73,47 +80,29 @@ jobs:
           FILES: ${{ inputs.files }}
         run: |
           set -u
-          cat > cross.txt <<'EOC'
-          [binaries]
-          c = 'x86_64-w64-mingw32-gcc'
-          cpp = 'x86_64-w64-mingw32-g++'
-          ar = 'x86_64-w64-mingw32-ar'
-          strip = 'x86_64-w64-mingw32-strip'
-          windres = 'x86_64-w64-mingw32-windres'
-          [host_machine]
-          system = 'windows'
-          cpu_family = 'x86_64'
-          cpu = 'x86_64'
-          endian = 'little'
-          EOC
           cat > build.sh <<'EOS'
-          set -eu
-          curl -fsS -H "Authorization: Bearer $TOKEN" -o src.tar.gz "$DRED_URL/forge/builds/$BUILD/source"
-          sha256sum src.tar.gz
-          mkdir src
-          tar -xzf src.tar.gz -C src --strip-components=1
-          cd src
-          want=$(sed -n "s/^ *version *: *'\([^']*\)'.*/\1/p" meson.build | head -1)
-          [ "$want" = "$VERSION" ] || { echo "the tag says $VERSION but meson.build says $want"; exit 1; }
-          meson setup build --cross-file ../cross.txt --buildtype=release
-          meson compile -C build
-          meson test -C build --print-errorlogs
-          set -f
-          for f in $FILES; do [ -f "$f" ] || { echo "$f was not built"; exit 1; }; done
-          zip -X -q ../release.zip $FILES
-          cd ..
-          sha256sum release.zip
+%[3]s
           EOS
-          if sh build.sh > build.log 2>&1; then
+          if curl -fsS -H "Authorization: Bearer $TOKEN" -o src.tar.gz "$DRED_URL/forge/builds/$BUILD/source" && sh build.sh > build.log 2>&1; then
             cat build.log
             curl -fsS -H "Authorization: Bearer $TOKEN" -F file=@release.zip -F log=@build.log "$DRED_URL/forge/builds/$BUILD/result"
           else
+            touch build.log
             cat build.log
             curl -fsS -H "Authorization: Bearer $TOKEN" -F failed=1 -F log=@build.log "$DRED_URL/forge/builds/$BUILD/result"
             exit 1
           fi
-`,
-}}
+`
+
+// workflow is the recipe as a workflow file for the runners with that label.
+func (r nativeRecipe) workflow(label string) string {
+	script, err := recipeFiles.ReadFile("recipes/" + r.Name + ".sh")
+	if err != nil {
+		panic(err) // embedded with the binary
+	}
+	const indent = "          "
+	return fmt.Sprintf(nativeWorkflow, r.Name, label, indent+strings.ReplaceAll(strings.TrimRight(string(script), "\n"), "\n", "\n"+indent))
+}
 
 func recipeNamed(name string) (nativeRecipe, bool) {
 	for _, r := range nativeRecipes {
@@ -128,7 +117,7 @@ func recipeNamed(name string) (nativeRecipe, bool) {
 func (s *Server) builderWorkflows() map[string]string {
 	w := map[string]string{"build.yml": fmt.Sprintf(buildWorkflow, s.cfg.Forge.BuildLabel)}
 	for _, r := range nativeRecipes {
-		w[r.Workflow] = fmt.Sprintf(r.text, s.cfg.Forge.NativeLabel)
+		w[r.Workflow] = r.workflow(s.cfg.Forge.NativeLabel)
 	}
 	return w
 }
@@ -189,6 +178,7 @@ type nativeForm struct {
 	Saved       bool
 	// Shown, not posted: where the source is, and a mirror's webhook (mirror.go).
 	OnForge  bool
+	ByHand   bool // no runners: an administrator starts each build
 	Mirrored string
 	Hook     *catalog.ProjectHook
 	HookURL  string
@@ -216,7 +206,7 @@ func (s *Server) loadNativeForm(ctx context.Context, p catalog.Project) *nativeF
 
 // fillNativeForm adds what the form shows but does not post.
 func (s *Server) fillNativeForm(ctx context.Context, p catalog.Project, f *nativeForm) {
-	f.OnForge, f.Hosts = p.ForgeRepo != "", s.cfg.Forge.MirrorHosts
+	f.OnForge, f.ByHand, f.Hosts = p.ForgeRepo != "", !s.buildsOn(), s.cfg.Forge.MirrorHosts
 	if p.ForgeRepo != "" && p.Repo != "" {
 		f.Mirrored, f.HookURL = p.Repo, s.hookURL(p.ID)
 		if h, err := s.store.ProjectHook(ctx, p.ID); err == nil {

@@ -31,12 +31,27 @@ type Listing struct {
 	Changelog   string   `json:"changelog"`
 	Icon        string   `json:"icon"`        // a PNG or JPEG file, relative to the list
 	Screenshots []Shot   `json:"screenshots"` // likewise, in order
+	// For a native client mod instead of an addon: it has no zip, for DRED builds it.
+	Native *ListedNative `json:"native"`
+}
+
+// ListedNative is how DRED builds a listed native client mod (spec 1.4.2).
+type ListedNative struct {
+	Source      string   `json:"source"` // the public repository DRED mirrors
+	Recipe      string   `json:"recipe"`
+	ClientBuild int      `json:"client_build"`
+	Files       []string `json:"files"` // each "build/version.dll -> version.dll"
 }
 
 // Shot is a screenshot in a Listing.
 type Shot struct {
 	File    string `json:"file"`
 	Caption string `json:"caption"`
+}
+
+func (l Listing) form(kind catalog.Kind) projectForm {
+	return projectForm{ID: l.ID, Kind: string(kind), Name: l.Name, Author: l.Author, Summary: l.Summary, Description: l.Description,
+		License: l.License, SourceURL: l.SourceURL, IssuesURL: l.IssuesURL, Categories: strings.Join(l.Categories, ","), State: string(catalog.StateListed)}
 }
 
 // ImportListing lists an addon under owner and publishes its zip, with the
@@ -46,8 +61,10 @@ type Shot struct {
 // stopped half-way can be run again, and pictures can follow later. With dry
 // set it only checks. It returns what it did, or would do.
 func (s *Server) ImportListing(ctx context.Context, owner catalog.User, l Listing, read func(name string) ([]byte, error), dry bool) (string, error) {
-	f := projectForm{ID: l.ID, Kind: string(catalog.KindAddon), Name: l.Name, Author: l.Author, Summary: l.Summary, Description: l.Description,
-		License: l.License, SourceURL: l.SourceURL, IssuesURL: l.IssuesURL, Categories: strings.Join(l.Categories, ","), State: string(catalog.StateListed)}
+	if l.Native != nil {
+		return s.importNative(ctx, owner, l, read, dry)
+	}
+	f := l.form(catalog.KindAddon)
 	p, err := f.validate(s.cfg.Bezgelor.Enabled)
 	if err != nil {
 		return "", err
@@ -70,83 +87,23 @@ func (s *Server) ImportListing(ctx context.Context, owner catalog.User, l Listin
 	if err != nil {
 		return "", err
 	}
-	have, err := s.store.Project(ctx, p.ID)
-	isNew := errors.Is(err, catalog.ErrNotFound)
-	if err != nil && !isNew {
+	p, isNew, err := s.listProject(ctx, owner, p, l.Forge, dry)
+	if err != nil {
 		return "", err
 	}
 	did, publish := []string{}, true
 	if isNew {
 		did = append(did, "project")
-		if !dry {
-			p.CreatedAt, p.UpdatedAt = s.now(), s.now()
-			if l.Forge {
-				if err := s.makeForgeRepo(ctx, &p); err != nil {
-					return "", err
-				}
-			}
-			if err := s.store.CreateProject(ctx, p, []int64{owner.ID}); err != nil {
-				if l.Forge {
-					if derr := s.forge.DeleteRepo(ctx, p.ID); derr != nil {
-						s.log.Error("removing the repository of a project that was refused", "project", p.ID, "err", derr)
-					}
-				}
-				if errors.Is(err, catalog.ErrNameTaken) {
-					return "", errors.New("another project has that name")
-				}
-				return "", err
-			}
-			s.store.Audit(ctx, catalog.AuditEntry{At: s.now(), ActorID: owner.ID, Action: "project.create", Target: "project:" + p.ID, Detail: "by dred import"})
-			s.syncCollaborator(ctx, p, owner, true)
-		}
-	} else {
-		if !slices.ContainsFunc(have.Owners, func(u catalog.User) bool { return u.ID == owner.ID }) {
-			return "", errors.New("a project with that id belongs to another account")
-		}
-		p = have
-		if _, err := s.store.Release(ctx, p.ID, m.Version); err == nil {
-			publish = false
-		} else if !errors.Is(err, catalog.ErrNotFound) {
-			return "", err
-		}
+	} else if _, err := s.store.Release(ctx, p.ID, m.Version); err == nil {
+		publish = false
+	} else if !errors.Is(err, catalog.ErrNotFound) {
+		return "", err
 	}
-	if pics.icon != nil && p.Icon == "" {
-		did = append(did, "picture")
-		if !dry {
-			sum, _, err := s.blobs.Put(bytes.NewReader(pics.icon), ".png")
-			if err != nil {
-				return "", err
-			}
-			if err := s.store.SetProjectIcon(ctx, p.ID, sum); err != nil {
-				return "", err
-			}
-			s.store.Audit(ctx, catalog.AuditEntry{At: s.now(), ActorID: owner.ID, Action: "project.picture", Target: "project:" + p.ID, Detail: "by dred import, sha256 " + sum})
-		}
+	more, err := s.importPictures(ctx, owner, p, pics, dry)
+	if err != nil {
+		return "", err
 	}
-	if len(pics.shots) > 0 {
-		old, err := s.store.Screenshots(ctx, p.ID)
-		if err != nil {
-			return "", err
-		}
-		if len(old) == 0 {
-			did = append(did, fmt.Sprintf("%d screenshots", len(pics.shots)))
-			for _, sh := range pics.shots {
-				if dry {
-					break
-				}
-				sum, _, err := s.blobs.Put(bytes.NewReader(sh.data), sh.Ext)
-				if err != nil {
-					return "", err
-				}
-				sc := sh.Screenshot
-				sc.ProjectID, sc.SHA256, sc.CreatedBy, sc.CreatedAt = p.ID, sum, owner.ID, s.now()
-				if sc, err = s.store.AddScreenshot(ctx, sc); err != nil {
-					return "", err
-				}
-				s.store.Audit(ctx, catalog.AuditEntry{At: s.now(), ActorID: owner.ID, Action: "project.screenshot", Target: "project:" + p.ID, Detail: fmt.Sprintf("added %d by dred import, sha256 %s", sc.ID, sum)})
-			}
-		}
-	}
+	did = append(did, more...)
 	if publish {
 		what := fmt.Sprintf("release %s (API %v, %d files in %s)", m.Version, m.APIVersions, m.Files, strings.Join(m.Folders, ", "))
 		if dry {
@@ -171,6 +128,166 @@ func (s *Server) ImportListing(ctx context.Context, owner catalog.User, l Listin
 	case len(did) == 0:
 		return "nothing to do: " + m.Version.String() + " is there", nil
 	case dry:
+		return "would add " + strings.Join(did, "; "), nil
+	}
+	return "added " + strings.Join(did, "; "), nil
+}
+
+// listProject finds the listing's project, or creates it under owner.
+func (s *Server) listProject(ctx context.Context, owner catalog.User, p catalog.Project, onForge, dry bool) (catalog.Project, bool, error) {
+	have, err := s.store.Project(ctx, p.ID)
+	if err == nil {
+		if !slices.ContainsFunc(have.Owners, func(u catalog.User) bool { return u.ID == owner.ID }) {
+			return p, false, errors.New("a project with that id belongs to another account")
+		}
+		return have, false, nil
+	}
+	if !errors.Is(err, catalog.ErrNotFound) {
+		return p, false, err
+	}
+	if dry {
+		return p, true, nil
+	}
+	p.CreatedAt, p.UpdatedAt = s.now(), s.now()
+	if onForge {
+		if err := s.makeForgeRepo(ctx, &p); err != nil {
+			return p, true, err
+		}
+	}
+	if err := s.store.CreateProject(ctx, p, []int64{owner.ID}); err != nil {
+		if onForge {
+			if derr := s.forge.DeleteRepo(ctx, p.ID); derr != nil {
+				s.log.Error("removing the repository of a project that was refused", "project", p.ID, "err", derr)
+			}
+		}
+		if errors.Is(err, catalog.ErrNameTaken) {
+			return p, true, errors.New("another project has that name")
+		}
+		return p, true, err
+	}
+	s.store.Audit(ctx, catalog.AuditEntry{At: s.now(), ActorID: owner.ID, Action: "project.create", Target: "project:" + p.ID, Detail: "by dred import"})
+	s.syncCollaborator(ctx, p, owner, true)
+	return p, true, nil
+}
+
+// importPictures adds the pictures the project does not have yet.
+func (s *Server) importPictures(ctx context.Context, owner catalog.User, p catalog.Project, pics pictures, dry bool) ([]string, error) {
+	var did []string
+	if pics.icon != nil && p.Icon == "" {
+		did = append(did, "picture")
+		if !dry {
+			sum, _, err := s.blobs.Put(bytes.NewReader(pics.icon), ".png")
+			if err != nil {
+				return nil, err
+			}
+			if err := s.store.SetProjectIcon(ctx, p.ID, sum); err != nil {
+				return nil, err
+			}
+			s.store.Audit(ctx, catalog.AuditEntry{At: s.now(), ActorID: owner.ID, Action: "project.picture", Target: "project:" + p.ID, Detail: "by dred import, sha256 " + sum})
+		}
+	}
+	if len(pics.shots) > 0 {
+		old, err := s.store.Screenshots(ctx, p.ID)
+		if err != nil {
+			return nil, err
+		}
+		if len(old) == 0 {
+			did = append(did, fmt.Sprintf("%d screenshots", len(pics.shots)))
+			for _, sh := range pics.shots {
+				if dry {
+					break
+				}
+				sum, _, err := s.blobs.Put(bytes.NewReader(sh.data), sh.Ext)
+				if err != nil {
+					return nil, err
+				}
+				sc := sh.Screenshot
+				sc.ProjectID, sc.SHA256, sc.CreatedBy, sc.CreatedAt = p.ID, sum, owner.ID, s.now()
+				if sc, err = s.store.AddScreenshot(ctx, sc); err != nil {
+					return nil, err
+				}
+				s.store.Audit(ctx, catalog.AuditEntry{At: s.now(), ActorID: owner.ID, Action: "project.screenshot", Target: "project:" + p.ID, Detail: fmt.Sprintf("added %d by dred import, sha256 %s", sc.ID, sum)})
+			}
+		}
+	}
+	return did, nil
+}
+
+// importNative lists a native client mod, mirrors its source onto the forge and
+// sets how DRED builds it. It releases nothing: a tag is built, and a person
+// reviews the result (spec 1.4).
+func (s *Server) importNative(ctx context.Context, owner catalog.User, l Listing, read func(name string) ([]byte, error), dry bool) (string, error) {
+	if s.forge == nil {
+		return "", errors.New("native: DRED builds native mods only with a forge, and this one has none configured")
+	}
+	if l.Zip != "" || l.Channel != "" || l.Changelog != "" || l.Forge {
+		return "", errors.New("native: DRED builds a native mod from its source, so it takes no zip, channel, changelog or forge")
+	}
+	n := l.Native
+	source, err := mirrorURL(n.Source, s.cfg.Forge.MirrorHosts)
+	if err != nil {
+		return "", err
+	}
+	if _, known := recipeNamed(n.Recipe); !known {
+		return "", errors.New("recipe: choose one of DRED's")
+	}
+	if n.ClientBuild < 1 || n.ClientBuild > 1_000_000 {
+		return "", errors.New("client_build: the build number the mod targets, such as 16042")
+	}
+	files, err := parseNativeFiles(strings.Join(n.Files, "\n"))
+	if err != nil {
+		return "", err
+	}
+	f := l.form(catalog.KindNative)
+	f.ExternalURL = source
+	p, err := f.validate(s.cfg.Bezgelor.Enabled)
+	if err != nil {
+		return "", err
+	}
+	pics, err := readPictures(l, read)
+	if err != nil {
+		return "", err
+	}
+	p, isNew, err := s.listProject(ctx, owner, p, false, dry)
+	if err != nil {
+		return "", err
+	}
+	var did []string
+	if isNew {
+		did = append(did, "project")
+	} else if p.Kind != catalog.KindNative {
+		return "", errors.New("the project with that id is not a native client mod")
+	} else if p.ForgeRepo != "" && p.Repo != source {
+		return "", errors.New("the project with that id is built from another source")
+	}
+	if p.ForgeRepo == "" {
+		did = append(did, "a mirror of "+source)
+		if !dry {
+			if err := s.mirrorProject(ctx, &p, source); err != nil {
+				return "", err
+			}
+			s.store.Audit(ctx, catalog.AuditEntry{At: s.now(), ActorID: owner.ID, Action: "project.mirror", Target: "project:" + p.ID, Detail: source + " mirrored as " + p.ForgeRepo + " by dred import"})
+		}
+	}
+	if _, err := s.store.NativeBuild(ctx, p.ID); errors.Is(err, catalog.ErrNotFound) {
+		did = append(did, "build settings")
+		if !dry {
+			if err := s.store.SetNativeBuild(ctx, catalog.NativeBuild{ProjectID: p.ID, Recipe: n.Recipe, ClientBuild: n.ClientBuild, Files: files, UpdatedBy: owner.ID, UpdatedAt: s.now()}); err != nil {
+				return "", err
+			}
+			s.store.Audit(ctx, catalog.AuditEntry{At: s.now(), ActorID: owner.ID, Action: "native.settings", Target: "project:" + p.ID,
+				Detail: fmt.Sprintf("%s, client %d, files: %s, by dred import", n.Recipe, n.ClientBuild, strings.Join(n.Files, "; "))})
+		}
+	} else if err != nil {
+		return "", err
+	}
+	more, err := s.importPictures(ctx, owner, p, pics, dry)
+	if err != nil {
+		return "", err
+	}
+	if did = append(did, more...); len(did) == 0 {
+		return "nothing to do: it is there", nil
+	} else if dry {
 		return "would add " + strings.Join(did, "; "), nil
 	}
 	return "added " + strings.Join(did, "; "), nil

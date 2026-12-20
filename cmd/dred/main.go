@@ -58,6 +58,7 @@ const usage = `usage:
   dred role revoke    [-config FILE] PROVIDER:SUBJECT ROLE
   dred seed-fieldkit  [-config FILE] [-zip FILE] [-owner PROVIDER:SUBJECT]
   dred import         [-config FILE] -owner PROVIDER:SUBJECT [-yes] LIST.json    (check a list of addons; -yes lists and publishes them)
+  dred build-native   [-config FILE] -owner PROVIDER:SUBJECT PROJECT TAG    (record a build of a mirrored native mod; prints the run's parameters, a secret token among them)
   dred sign-again     [-config FILE] [-yes]    (list published releases the signer's current key has not signed; -yes signs them)
   dred signer init    -key FILE                       (make the signing key; prints its id and public key)
   dred signer serve   -key FILE -socket FILE -log FILE (the signing service, a process of its own)
@@ -78,7 +79,7 @@ func run(args []string) error {
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	cfgPath := fs.String("config", os.Getenv("DRED_CONFIG"), "configuration file (JSON)")
 	zipPath := fs.String("zip", "", "seed-fieldkit: a real Field Kit zip instead of the fixture")
-	owner := fs.String("owner", "", "seed-fieldkit, import: PROVIDER:SUBJECT of the listing's owner")
+	owner := fs.String("owner", "", "seed-fieldkit, import, build-native: PROVIDER:SUBJECT of the listing's owner")
 	yes := fs.Bool("yes", false, "sign-again, import: do it, rather than only say what would be done")
 	if err := fs.Parse(rest); err != nil {
 		return err
@@ -125,6 +126,11 @@ func run(args []string) error {
 			return errors.New(usage)
 		}
 		return importList(ctx, cfg, st, *owner, fs.Arg(0), *yes)
+	case "build-native":
+		if fs.NArg() != 2 || *owner == "" {
+			return errors.New(usage)
+		}
+		return buildNative(ctx, cfg, st, *owner, fs.Arg(0), fs.Arg(1))
 	case "sign-again":
 		return signAgain(ctx, cfg, st, *yes)
 	}
@@ -273,6 +279,24 @@ func importList(ctx context.Context, cfg config.Config, st catalog.Store, owner,
 		fmt.Println("nothing was changed: run it again with -yes")
 	}
 	return nil
+}
+
+// buildNative records a build to be started by hand, and prints what its run needs.
+func buildNative(ctx context.Context, cfg config.Config, st catalog.Store, owner, project, tag string) error {
+	u, err := lookup(ctx, st, owner)
+	if err != nil {
+		return err
+	}
+	s, err := newServer(ctx, cfg, st, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	if err != nil {
+		return err
+	}
+	defer s.Wait()
+	in, err := s.BuildByHand(ctx, u, project, tag)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(in)
 }
 
 func addLocal(ctx context.Context, st catalog.Store, name string) error {

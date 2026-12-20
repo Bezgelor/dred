@@ -32,7 +32,7 @@
   <label for="files">Files <small>one a line: the built file, then its name in the client folder, such as build/version.dll -&gt; version.dll</small></label><textarea id="files" name="files" required>{{.Files}}</textarea>
   <p style="margin-top:14px"><button class="btn" type="submit">{{if .OnForge}}Save build settings{{else}}Mirror and save{{end}}</button></p>
 </form>
-{{if and .Mirrored .Saved}}<form method="post" action="/p/{{$.D.P.ID}}/native/build" class="card inline" id="build-tag"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+{{if and .Mirrored .Saved}}{{if .ByHand}}<p id="by-hand">Builds are started by hand on this DRED for now: an administrator runs <code>dred build-native</code> with the tag.</p>{{else}}<form method="post" action="/p/{{$.D.P.ID}}/native/build" class="card inline" id="build-tag"><input type="hidden" name="csrf" value="{{$.CSRF}}">
   <label for="tag">Build a tag of the source repository</label> <input id="tag" name="tag" placeholder="v1.2.3" required maxlength="64"> <button class="btn ghost" type="submit">Build tag</button>
   <p class="by">DRED syncs the mirror and starts the build; the release then waits in the review queue. If the tag is not found, the audit log says why.</p></form>
 <h3 id="mirror-hook">Builds on release</h3>
@@ -41,7 +41,7 @@
 <form method="post" action="/p/{{$.D.P.ID}}/hook" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="create"><button class="btn ghost" type="submit">New secret</button></form>
 <form method="post" action="/p/{{$.D.P.ID}}/hook" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="delete"><button class="btn ghost" type="submit">Turn off</button></form>
 {{else}}<p>Off. With a webhook on the source repository, each release published there is built here.</p>
-<form method="post" action="/p/{{$.D.P.ID}}/hook"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="create"><button class="btn" type="submit">Set up a webhook</button></form>{{end}}{{end}}{{end}}
+<form method="post" action="/p/{{$.D.P.ID}}/hook"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="create"><button class="btn" type="submit">Set up a webhook</button></form>{{end}}{{end}}{{end}}{{end}}
 <h2 id="picture">Picture</h2>
 {{with .D.IconError}}<p class="banner bad">{{.}}</p>{{end}}
 <p class="by">Shown beside the name here and in the app; without one, its first letter stands in. PNG or JPEG, up to 5 MB and at least 64 pixels a side; 256 by 256 is best. The middle square is kept and scaled down to that.</p>

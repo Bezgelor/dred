@@ -664,6 +664,9 @@ type Store interface {
 
 	// Builds (spec 7). CreateBuild: ErrConflict when the project has a build of that tag.
 	CreateBuild(ctx context.Context, b Build, tokenHash string) (Build, error)
+	// RestartBuild queues the build of b's tag anew, with a new token, when it
+	// has not succeeded. ErrConflict: it has.
+	RestartBuild(ctx context.Context, b Build, tokenHash string) (Build, error)
 	Build(ctx context.Context, id int64) (Build, error)
 	// BuildByToken finds a build by its job token's hash. ErrNotFound: none.
 	BuildByToken(ctx context.Context, tokenHash string) (Build, error)

@@ -238,41 +238,19 @@ func (s *Server) startBuild(r *http.Request, fullName, repo, branch, tag, pusher
 	return s.queueBuild(ctx, p, tag, t.CommitSHA, v, actor.User.ID, s.clientAddr(r))
 }
 
+// byHand is why a build does not start by itself on a DRED without runners.
+const byHand = "this DRED starts builds by hand for now: ask an administrator to build the tag"
+
 // queueBuild records a build of a checked tag and starts the class's
 // workflow on the forge.
 func (s *Server) queueBuild(ctx context.Context, p catalog.Project, tag, commit string, v catalog.Version, actorID int64, addr string) (catalog.Build, int, string) {
-	_, repo, _ := strings.Cut(p.ForgeRepo, "/")
-	workflow, inputs := forge.BuildWorkflow, map[string]string{}
-	if p.Kind == catalog.KindNative {
-		var status int
-		var msg string
-		if workflow, inputs, status, msg = s.nativeDispatch(ctx, p, v); msg != "" {
-			return catalog.Build{}, status, msg
-		}
-	} else {
-		toc, err := s.forge.File(ctx, repo, "toc.xml", commit)
-		if errors.Is(err, forge.ErrNotFound) {
-			return catalog.Build{}, http.StatusUnprocessableEntity, "no toc.xml at the top of the repository at " + tag
-		} else if err != nil {
-			s.log.Error("forge file", "project", p.ID, "tag", tag, "err", err)
-			return catalog.Build{}, http.StatusBadGateway, "the forge did not answer about tag " + tag
-		}
-		folder, err := addonzip.TocName(toc)
-		if err != nil {
-			return catalog.Build{}, http.StatusUnprocessableEntity, err.Error()
-		}
-		inputs["folder"] = folder
+	if !s.buildsOn() {
+		return catalog.Build{}, http.StatusConflict, byHand
 	}
-	raw := auth.RandomToken(32)
-	b, err := s.store.CreateBuild(ctx, catalog.Build{ProjectID: p.ID, Tag: tag, CommitSHA: commit, Version: v.String(), ActorID: actorID,
-		State: catalog.BuildQueued, CreatedAt: s.now()}, auth.HashToken(raw))
-	if errors.Is(err, catalog.ErrConflict) {
-		return catalog.Build{}, http.StatusOK, "tag " + tag + " has been built already; a release is never replaced, so raise the version"
-	} else if err != nil {
-		s.log.Error("build", "project", p.ID, "err", err)
-		return catalog.Build{}, http.StatusInternalServerError, "server error"
+	b, workflow, inputs, status, msg := s.recordBuild(ctx, p, tag, commit, v, actorID, false)
+	if msg != "" {
+		return b, status, msg
 	}
-	inputs["build"], inputs["dred"], inputs["token"] = strconv.FormatInt(b.ID, 10), s.cfg.BaseURL, raw
 	run, err := s.forge.Dispatch(ctx, s.cfg.Forge.BuildOrg, workflow, inputs)
 	if err != nil {
 		s.log.Error("forge dispatch", "project", p.ID, "build", b.ID, "err", err)
@@ -287,6 +265,48 @@ func (s *Server) queueBuild(ctx context.Context, p catalog.Project, tag, commit 
 	s.store.Audit(ctx, catalog.AuditEntry{At: s.now(), ActorID: actorID, Action: "build.start",
 		Target: "project:" + p.ID + "@" + v.String(), Detail: fmt.Sprintf("tag %s commit %s, forge run %d", tag, commit, run), Addr: addr})
 	return b, http.StatusCreated, ""
+}
+
+// recordBuild records a build of a checked tag: the workflow that makes it and
+// that workflow's inputs, its one-time token among them. With again set, a tag
+// whose build did not succeed is built anew.
+func (s *Server) recordBuild(ctx context.Context, p catalog.Project, tag, commit string, v catalog.Version, actorID int64, again bool) (catalog.Build, string, map[string]string, int, string) {
+	_, repo, _ := strings.Cut(p.ForgeRepo, "/")
+	workflow, inputs := forge.BuildWorkflow, map[string]string{}
+	if p.Kind == catalog.KindNative {
+		var status int
+		var msg string
+		if workflow, inputs, status, msg = s.nativeDispatch(ctx, p, v); msg != "" {
+			return catalog.Build{}, "", nil, status, msg
+		}
+	} else {
+		toc, err := s.forge.File(ctx, repo, "toc.xml", commit)
+		if errors.Is(err, forge.ErrNotFound) {
+			return catalog.Build{}, "", nil, http.StatusUnprocessableEntity, "no toc.xml at the top of the repository at " + tag
+		} else if err != nil {
+			s.log.Error("forge file", "project", p.ID, "tag", tag, "err", err)
+			return catalog.Build{}, "", nil, http.StatusBadGateway, "the forge did not answer about tag " + tag
+		}
+		folder, err := addonzip.TocName(toc)
+		if err != nil {
+			return catalog.Build{}, "", nil, http.StatusUnprocessableEntity, err.Error()
+		}
+		inputs["folder"] = folder
+	}
+	raw := auth.RandomToken(32)
+	nb := catalog.Build{ProjectID: p.ID, Tag: tag, CommitSHA: commit, Version: v.String(), ActorID: actorID, State: catalog.BuildQueued, CreatedAt: s.now()}
+	b, err := s.store.CreateBuild(ctx, nb, auth.HashToken(raw))
+	if again && errors.Is(err, catalog.ErrConflict) {
+		b, err = s.store.RestartBuild(ctx, nb, auth.HashToken(raw))
+	}
+	if errors.Is(err, catalog.ErrConflict) {
+		return catalog.Build{}, "", nil, http.StatusOK, "tag " + tag + " has been built already; a release is never replaced, so raise the version"
+	} else if err != nil {
+		s.log.Error("build", "project", p.ID, "err", err)
+		return catalog.Build{}, "", nil, http.StatusInternalServerError, "server error"
+	}
+	inputs["build"], inputs["dred"], inputs["token"] = strconv.FormatInt(b.ID, 10), s.cfg.BaseURL, raw
+	return b, workflow, inputs, http.StatusCreated, ""
 }
 
 // signerCanPublish reports whether the key that signed a tag belongs to a

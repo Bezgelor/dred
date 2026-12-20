@@ -1426,6 +1426,17 @@ func (s *Store) CreateBuild(ctx context.Context, b catalog.Build, tokenHash stri
 	return b, err
 }
 
+func (s *Store) RestartBuild(ctx context.Context, b catalog.Build, tokenHash string) (catalog.Build, error) {
+	out, err := scanBuild(s.db.QueryRowContext(ctx, `UPDATE builds SET commit_sha = ?, version = ?, actor_id = ?, token_hash = ?, state = ?, message = '', run_id = 0,
+		source_sha256 = '', log_sha256 = '', created_at = ?, finished_at = 0
+		WHERE project_id = ? AND tag = ? AND state <> 'succeeded' RETURNING `+buildCols,
+		b.CommitSHA, b.Version, b.ActorID, tokenHash, string(b.State), unix(b.CreatedAt), b.ProjectID, b.Tag))
+	if errors.Is(err, catalog.ErrNotFound) {
+		return catalog.Build{}, catalog.ErrConflict
+	}
+	return out, err
+}
+
 func (s *Store) Build(ctx context.Context, id int64) (catalog.Build, error) {
 	return scanBuild(s.db.QueryRowContext(ctx, `SELECT `+buildCols+` FROM builds WHERE id = ?`, id))
 }

@@ -928,6 +928,14 @@ func testBuilds(t *testing.T, s catalog.Store) {
 			t.Errorf("by token %q: %v", h, err)
 		}
 	}
+	again, err := s.RestartBuild(ctx, catalog.Build{ProjectID: "gemini-lib", Tag: "v1.2.0", CommitSHA: "abd", Version: "1.2.0", ActorID: owner.ID, State: catalog.BuildQueued, CreatedAt: now}, "hash-3")
+	if err != nil || again.ID != b.ID || again.CommitSHA != "abd" {
+		t.Fatalf("restart: %+v %v", again, err)
+	}
+	if _, err := s.BuildByToken(ctx, "hash-1"); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("the token of a restarted build still works: %v", err)
+	}
+	b = again
 	b.State, b.RunID, b.SourceSHA256 = catalog.BuildRunning, 7, "src"
 	if err := s.UpdateBuild(ctx, b); err != nil {
 		t.Fatal(err)
@@ -950,6 +958,9 @@ func testBuilds(t *testing.T, s catalog.Store) {
 	b.State = catalog.BuildFailed
 	if err := s.UpdateBuild(ctx, b); !errors.Is(err, catalog.ErrNotFound) {
 		t.Errorf("a finished build changed: %v", err)
+	}
+	if _, err := s.RestartBuild(ctx, b, "hash-4"); !errors.Is(err, catalog.ErrConflict) {
+		t.Errorf("a build that succeeded was restarted: %v", err)
 	}
 	if _, err := s.Build(ctx, 9999); !errors.Is(err, catalog.ErrNotFound) {
 		t.Errorf("no such build: %v", err)

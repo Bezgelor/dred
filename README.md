@@ -218,6 +218,25 @@ give `author` the maker's name and say in the description who made it.
   "icon": "some-addon.png", "screenshots": [{"file": "window.png", "caption": "..."}]}]
 ```
 
+A native client mod (docs/SPEC.md, 1.4) is listed the same way, but without a zip, for DRED builds it. `native` says how;
+its source is mirrored onto the forge, and nothing is released until a tag is built and a person has approved it:
+
+```json
+[{"id": "some-mod", "name": "Some Mod", "author": "Its Maker", "license": "MIT", "summary": "...",
+  "description": "Made by Its Maker, not by us. ...", "source_url": "https://...",
+  "native": {"source": "https://github.com/owner/name", "recipe": "meson-mingw64", "client_build": 16042,
+             "files": ["build/version.dll -> version.dll", "LICENSE -> some-mod/LICENSE.txt"]}}]
+```
+
+### Building a native mod by hand
+
+Without runners on the forge (no `forge.hook_secret`), an administrator starts each build.
+`dred build-native -owner PROVIDER:SUBJECT PROJECT TAG` syncs the mirror, checks the tag, records the build and prints the
+run's parameters as JSON. Start a CircleCI pipeline with them and `native` set to true; `ci/native/build.sh` builds the tag in a
+container without a network and sends DRED the result, which waits in the review queue. The output holds the build's
+one-time token (it ends with the build, or after six hours), so do not paste it anywhere else. A build that failed can be
+started again the same way.
+
 ### Projects on the forge
 
 With `forge` configured (`url` on a host name of its own, an administrator's `token` in `DRED_FORGE_TOKEN`, and the

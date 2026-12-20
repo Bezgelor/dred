@@ -626,14 +626,14 @@ project's source, issues and CI, and where DRED's own build jobs run.
   `meson-mingw64` recipe, 1.4.2; runners labelled `forge.native_label`, default `dred-native`). The runners themselves (rootless
   Podman on the forge's host, and the native toolchain image) wait until the app runs (Kaihanga, 2026-12-18); until
   then the build path is tested with the job played by the test run.
-* **Native mods build on CircleCI instead** (Kaihanga, 2026-12-19; not built yet, it comes with native mods after the
-  first release). The recipes stay DRED's and the exchange stays as it is: DRED starts a run in a project that only
-  its administrators can change, the job fetches the tagged source from DRED with a token for that build alone, and
-  sends the result back. What changes: DRED holds a CircleCI API token that can start runs, so that token is a secret
-  of the host; a build's own token is a run parameter, which CircleCI does not mask, so the project is private and
-  the token ends with the build; CircleCI does not cut the network after the dependencies are fetched, so the
-  recipe must do it; and CircleCI joins those who could alter a binary before DRED signs it. The signing key still
-  never reaches a build, and every native release is still reviewed by a person.
+* **Native mods build on CircleCI instead** (Kaihanga, 2026-12-19), and an administrator starts each build for now:
+  `dred build-native` records it and prints the run's parameters, so DRED holds no CircleCI token. The recipes stay
+  DRED's and the exchange stays as it is: in a project that only its administrators can change, the job fetches the
+  tagged source from DRED with a token for that build alone, and sends the result back. The mod's code runs in a
+  container with no network and no sight of that token, from a toolchain image whose base and package date are pinned.
+  A build's token is a run parameter, which CircleCI does not mask, so the project is private while builds run there
+  and the token ends with the build (six hours at most). CircleCI joins those who could alter a binary before DRED
+  signs it. The signing key never reaches a build, and every native release is still reviewed by a person.
 * **Operations:** 2-step verification as for DRED; daily backups on the same schedule as DRED's (on the shared instance, encrypted, to another machine: HOSTING.md);
   rate limits and the moderation queue for issues and comments; abandoned repositories archived, never deleted.
 
