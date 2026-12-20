@@ -403,7 +403,11 @@ func (s *Store) Roles(ctx context.Context, userID int64) ([]catalog.Role, error)
 
 // --- Sessions ---------------------------------------------------------------
 
+// CreateSession also drops the sessions that had ended by then: nothing else would.
 func (s *Store) CreateSession(ctx context.Context, se catalog.Session) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at <= ?`, unix(se.CreatedAt)); err != nil {
+		return err
+	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO sessions (token_hash, user_id, created_at, expires_at, pending) VALUES (?, ?, ?, ?, ?)`,
 		se.TokenHash, se.UserID, unix(se.CreatedAt), unix(se.ExpiresAt), b2i(se.Pending))
 	return err

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -202,6 +203,18 @@ func testSessionsAndLoginStates(t *testing.T, s catalog.Store) {
 		if !errors.Is(err, tt.wantErr) {
 			t.Errorf("%s: err = %v, want %v", tt.name, err, tt.wantErr)
 		}
+	}
+	// A later sign-in takes the ended ones away, and only those.
+	for i, at := range []time.Time{now.Add(30 * time.Minute), now.Add(time.Hour)} {
+		if err := s.CreateSession(ctx, catalog.Session{TokenHash: fmt.Sprintf("later%d", i), UserID: u.ID, CreatedAt: at, ExpiresAt: at.Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Session(ctx, "h1", now); (err == nil) != (i == 0) {
+			t.Errorf("after the sign-in at %v: the ended session gives %v", at, err)
+		}
+	}
+	if err := s.CreateSession(ctx, catalog.Session{TokenHash: "h1", UserID: u.ID, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
 	}
 	if err := s.DeleteSession(ctx, "h1"); err != nil {
 		t.Fatal(err)
