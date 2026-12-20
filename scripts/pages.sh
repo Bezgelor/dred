@@ -35,6 +35,11 @@ get() { c "$DRED$2" > "$OUT/$1.html"; }
 
 # Anonymous views.
 get home /
+get getapp-none /get
+mkdir -p "$WORK/data/app"
+head -c 3962698 /dev/zero > "$WORK/data/app/DRED_0.1.0_x64-setup.exe"
+head -c 84683256 /dev/zero > "$WORK/data/app/DRED_0.1.0_amd64.AppImage"
+get getapp /get
 get browse "/projects"
 get browse-search "/projects?q=field&channel=release&api=16"
 get browse-empty "/projects?q=no-such-addon"

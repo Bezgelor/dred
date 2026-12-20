@@ -56,12 +56,24 @@ func (s *Server) installLink(p catalog.Project) template.URL {
 	if (p.Kind != catalog.KindAddon && p.Kind != catalog.KindNative) || p.Discovery || !p.State.Public() {
 		return ""
 	}
-	f, err := openAppFile(s.cfg.AppDir(), appFeed)
-	if err != nil {
+	if !s.appOffered() {
 		return ""
 	}
-	f.Close()
 	return template.URL("dred://install/" + p.ID) // an id is lowercase letters, digits and hyphens
+}
+
+// appOffered reports whether there is an app to open the link: a feed, or installers.
+func (s *Server) appOffered() bool {
+	root, err := os.OpenRoot(s.cfg.AppDir())
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	if _, err := root.Stat(appFeed); err == nil {
+		return true
+	}
+	_, names := newestInstallers(root)
+	return len(names) > 0
 }
 
 // openAppFile opens a file inside dir, not following a link out of it.

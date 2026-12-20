@@ -532,8 +532,9 @@ on it; copying it into the app with credit is the fallback. Its code is reviewed
   The signature covers the version, so an old file cannot be offered as a new one. The app looks at the address of
   whoever ships it (`/app/latest.json` on dred.bezgelor.com), not at the DRED server the player chose; it asks before
   it installs, and waits for any addon change to finish. The website's header always offers "Get the app", a page
-  that says the app is not ready until that feed names an installer, then lists one for each system. On Linux only the AppImage updates itself: a package belongs
-  to the system.
+  with the installers the feed names, the visitor's system first. Before the first feed it offers the newest installers
+  in the folder, and with none it says the app is not ready. On Linux only the AppImage updates itself: a package
+  belongs to the system.
 * Sends nothing about the player beyond the download request (no account needed to download; signing in only to
   follow projects or publish).
 

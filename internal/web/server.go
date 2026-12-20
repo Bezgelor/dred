@@ -64,6 +64,7 @@ type Server struct {
 	reportLimit *ratelimit.Limiter
 	log         *slog.Logger
 	now         func() time.Time
+	appSums     fileSums // the desktop app's installers
 
 	mailer     mail.Sender    // notices to authors (spec 3.1); nil when no SMTP server is configured
 	scanner    *scan.Scanner  // antivirus (spec 3.4); nil when none is configured

@@ -4294,6 +4294,10 @@ func TestInstallButton(t *testing.T) {
 		t.Fatal(err)
 	}
 	shown("no app", false)
+	if err := os.WriteFile(filepath.Join(data, "app", "DRED_0.1.0_x64-setup.exe"), []byte("app"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	shown("an installer and no feed", true)
 }
 
 func TestShortAddress(t *testing.T) {

@@ -103,7 +103,9 @@ The **update key** signs new versions of the app. The app holds one, in
 * It is made and used on the computer that makes the releases, behind a passphrase, with one encrypted backup kept
   apart. It is never put on the DRED host or given to the build runners.
 * DRED only hands the files out. They go into `<data_dir>/app/`: the feed, `latest.json`, and the files it names,
-  served at `/app/`. With no feed there, DRED answers that nothing is newer.
+  served at `/app/`. With no feed there, DRED answers that nothing is newer, and its "Get the app" page offers the
+  newest `DRED_<version>_x64-setup.exe` and `DRED_<version>_amd64.AppImage` in the folder. Those are for a first
+  install only: nothing but HTTPS and the SHA-256 on the page vouches for them.
 * Someone who controls DRED can withhold an update, and nothing more: the app refuses a file signed with another key, a
   changed file, a signature that names no version, and an old file announced under a new number.
 * The app trusts one update key at a time. To change it, sign one last release with the old key that carries the new

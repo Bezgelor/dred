@@ -1,9 +1,38 @@
-{{define "content"}}<div class="narrow">
-<h1>Get the DRED app</h1>
-<p class="by" style="margin-top:4px">It finds your WildStar folder, installs addons with one click, keeps them up to date and puts the old version back when an update goes wrong. It updates itself, and asks first. {{if .D.Files}}Version {{.D.Version}}.{{end}}</p>
-{{if not .D.Files}}<div class="maker-box" style="margin-top:14px"><div><div class="nm">Not ready yet</div><div class="by">The first installers are still being built and tested. This page will list them for Windows, Linux and macOS as soon as there are some. Until then, addons can be downloaded from their pages and unpacked into your WildStar folder.</div></div></div>{{end}}
-{{range $i, $f := .D.Files}}<div class="maker-box" style="grid-template-columns:1fr auto;margin-top:14px">
-  <div><div class="nm">{{$f.System}}</div><div class="by">{{$f.Note}}</div></div>
-  <a class="btn{{if $i}} ghost{{end}}" href="{{$f.URL}}">Download</a>
-</div>{{end}}
+{{define "content"}}<div class="getapp">
+<section class="pitch">
+  <div>
+    <h1>Your WildStar addons, sorted</h1>
+    <p class="lead">Find an addon, press Install, play. The DRED app puts it in the right folder, keeps it up to date, and brings the old version back if an update goes wrong.</p>
+    {{if .D.Files}}{{with index .D.Files 0}}<p class="acts"><a class="btn big" id="download" href="{{.URL}}">Download for {{.System}}</a></p>
+    <p class="by">Version {{$.D.Version}}{{if $.D.Early}}, an early version{{end}}. {{bytes .Size}}. {{.Needs}}.</p>{{end}}
+    {{if gt (len .D.Files) 1}}<p class="by">Also for {{range $i, $f := .D.Files}}{{if $i}}{{if gt $i 1}}, {{end}}<a href="{{$f.URL}}">{{$f.System}}</a>{{end}}{{end}}. There is no macOS app yet.</p>{{end}}
+    {{else}}<p class="banner">Not ready yet. Until there is an installer here, download addons from their pages and unpack them into your WildStar Addons folder.</p>{{end}}
+    <p class="free">Free. No ads, and no account needed.</p>
+  </div>
+  <img src="/static/app-discover.webp" width="1010" height="724" alt="The DRED app's Discover page: a featured addon, and rows of the latest and the most popular addons, each with an Install button.">
+</section>
+<h2>What it does for you</h2>
+<ul class="points">
+  <li><h3>Installs in one click</h3><p>It finds your WildStar folder, and fetches any other addon yours needs. Press Install in the app or here on the site.</p></li>
+  <li><h3>Keeps addons current</h3><p>It shows what changed before you update. Let it update on its own if you like, or keep an addon at the version you trust.</p></li>
+  <li><h3>Takes you back</h3><p>The version before is kept, with its saved settings. If an update breaks something, go back from the addon's menu.</p></li>
+  <li><h3>Checks what it installs</h3><p>DRED scans and signs every release, and the app refuses a file that does not match. It leaves addons you put in by hand alone.</p></li>
+</ul>
+{{if .D.Files}}<h2>Getting started</h2>
+<div class="start">
+{{range .D.Files}}<section class="card"><h3>{{.System}}</h3>
+  <ol>{{if eq .System "Windows"}}
+    <li>Open the file you downloaded. It installs for you only, and needs no administrator rights.</li>
+    <li>Windows may say it does not know the app, as it has no paid-for Windows certificate yet. Choose <b>More info</b>, then <b>Run anyway</b>.</li>
+    <li>Confirm the WildStar folder DRED finds, and pick an addon.</li>{{else if eq .System "Linux"}}
+    <li>Make the file executable: <code>chmod +x {{.Name}}</code>, or in its properties.</li>
+    <li>Open it. There is nothing to install.</li>
+    <li>Confirm the WildStar folder DRED finds in your Wine or Proton prefix, and pick an addon.</li>{{else}}
+    <li>Open the file you downloaded, and pick an addon.</li>{{end}}
+  </ol>
+  <p><a class="btn ghost" href="{{.URL}}">Download for {{.System}}</a> <span class="by">{{bytes .Size}}</span></p>
+  <details><summary>Check the file</summary><p class="by">SHA-256 of {{.Name}}</p><code>{{.SHA256}}</code></details>
+</section>{{end}}
+</div>
+{{if .D.Early}}<p class="by">This is an early version: expect a rough edge or two. The version of each addon before an update is kept, so you can always go back.</p>{{end}}{{end}}
 </div>{{end}}
