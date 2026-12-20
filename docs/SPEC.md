@@ -592,6 +592,9 @@ styling is DRED's own.
   (every hour, 6 hours, day, or only at the start); installing updates automatically, off at first, with a switch of
   its own for native mods (one that adds a file still asks); the channel new installs take; how many earlier versions
   to keep (1 to 10); and whether removing an addon deletes its saved settings. All of it works only while the app is open.
+* **The website's landing page** opens with Featured (Kaihanga, 2026-12-19): the most downloaded projects that have a
+  picture, one at a time in front with its neighbours dimmed behind it. It moves on every 6 seconds, waits under the
+  mouse, has a stop button, and stays still for those who ask their system for less motion.
 * **The website's header** shows the signed-in person's avatar in place of "Sign in": the first letter of their
   name until Bezgelor accounts have pictures to send.
 * **Native mods** (decision 9) get a consent screen: a plain statement that the mod runs outside the game's sandbox,
