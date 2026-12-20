@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { serve } from "./server.mjs";
+import { QUEST_LOG, serve } from "./server.mjs";
 
 const LIVE = "https://dred.bezgelor.com";
 const windows = process.platform === "win32";
@@ -172,6 +172,7 @@ async function walk() {
     if (m === "mod on") return assert.equal(fs.statSync(path.join(client, "version.dll")).size, 420000);
     if (m === "mod off") return assert(!has(client, "version.dll"), "a mod that is off is still in place");
     if (m === "withdraw") return server.withdraw();
+    if (m === "break files" || m === "mend files") return server.breakFiles(m === "break files");
     assert.equal(m, "link");
     const second = spawn(exe, ["dred://install/field-kit"], { stdio: "ignore", env });
     const code = await Promise.race([new Promise((r) => second.on("exit", r)), sleep(30_000, "still running", { ref: false })]);
@@ -181,6 +182,7 @@ async function walk() {
   console.log("Every screen");
   computer();
   write(path.join(addons, "FieldKit", "toc.xml"), "x");
+  write(path.join(addons, "QuestLog", "toc.xml"), QUEST_LOG.toc);
   state(server.base, { addons_dir: addons, installed: [{ project: "field-kit", name: "Field Kit", version: "1.0.0", channel: "release", folders: ["FieldKit"], how: "installed", at: 1, backups: [] }] });
   await play(exe, ["dred://install/ledger"], server.key, start, on);
   for (const [folder, version] of [["Ledger", "2.5.0"], ["FieldKit", "1.1.0"], ["CarbineLib", "1.0.0"]]) {

@@ -48,12 +48,16 @@ function png(w, h, at) {
   return "data:image/png;base64," + file.toString("base64");
 }
 
+/** The toc.xml of Quest Log Plus 0.9.0, which a player may have put in by hand, and its folder's fingerprint. */
+const toc = "<Addon Name='QuestLog' Version='0.9.0'/>";
+export const QUEST_LOG = { toc, sum: sha256(`QuestLog/toc.xml\t${sha256(toc)}\n`) };
+
 /** Starts the server. `told` hears the walk's messages: the searches that start with "e2e ". */
 export async function serve(told) {
   const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
   const key = "k1:" + publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("base64");
   const files = {}, releases = {};
-  let base = "";
+  let base = "", broken = false;
 
   function add(project, version, channel, at, body, name, extra) {
     const sum = sha256(body), path = `/files/${project}-${version}`;
@@ -76,7 +80,8 @@ export async function serve(told) {
   addon("ledger", "Ledger", "2.3.0", "release", "2026-12-01T10:00:00Z", "", { state: "withdrawn", withdrawn_reason: "Lost saved totals on log-out.", file: undefined });
   addon("field-kit", "FieldKit", "1.0.5", "release", "2026-12-02T10:00:00Z", "Reports include the client version.");
   addon("field-kit", "FieldKit", "1.1.0", "release", "2026-12-09T10:00:00Z", "Shows the server status.\nFixes a lost report after a reload.");
-  addon("carbine-lib", "CarbineLib", "1.0.0", "release", "2026-11-20T10:00:00Z", "First release on DRED.");
+  addon("carbine-lib", "CarbineLib", "1.0.0", "beta", "2026-11-20T10:00:00Z", "First release on DRED.");
+  addon("quest-log", "QuestLog", "0.9.0", "beta", "2026-11-21T10:00:00Z", "");
   const dll = "x".repeat(420000);
   add("soft-light", "0.9.1", "release", "2026-12-12T10:00:00Z", zip("version.dll", dll), "soft-light.zip", {
     changelog: "Softer lamps.", client_build: 16042, files: [{ name: "version.dll", sha256: sha256(dll), size: dll.length }],
@@ -93,12 +98,12 @@ export async function serve(told) {
       description: "Open it with /ledger.\n\nTreasure Ledger remembers what each of your characters carries and banks.",
       links: { source: "https://example.org/treasure-ledger", discord: "https://discord.example/ledger" }, screenshots: [{ url: picture, caption: "Sample picture one" }, { url: picture, caption: "Sample picture two" }],
     },
-    { id: "carbine-lib", name: "Carbine Lib", summary: "Shared code other addons use.", downloads: 900, latest: { release: "1.0.0" } },
+    { id: "carbine-lib", name: "Carbine Lib", summary: "Shared code other addons use.", downloads: 900, latest: { beta: "1.0.0" } },
     { id: "old-timers", name: "Old Raid Timers", author: "Someone else", summary: "A listing that links to its original page.", downloads: 0, latest: {}, discovery: true },
     { id: "raid-frames", name: "Raid Frames Plus", icon: ring, categories: ["Raid and party"], summary: "Compact raid and party frames with debuff tracking.", downloads: 31000, latest: { release: "3.1.0" } },
     { id: "mini-map", name: "Mini Map Pro", icon: "data:image/png;base64,AAAA", author: "Someone else", categories: ["Map and travel"], summary: "Zoom, pins and a cleaner ring.", downloads: 9400, latest: { release: "1.4.0" } },
     { id: "nameplates", name: "Nameplates", categories: ["Raid and party"], summary: "Readable names and casts over targets.", downloads: 5200, latest: { release: "2.0.1" } },
-    { id: "quest-log", name: "Quest Log Plus", author: "Someone else", categories: ["Map and travel"], summary: "Sorts quests by zone.", downloads: 700, latest: { release: "0.9.0" } },
+    { id: "quest-log", name: "Quest Log Plus", author: "Someone else", categories: ["Map and travel"], summary: "Sorts quests by zone.", downloads: 700, latest: { beta: "0.9.0" } },
     { id: "soft-light", kind: "native", name: "Soft Light", license: "MIT", links: { source: "https://example.org/soft-light" }, summary: "Optional lighting for the game client.", downloads: 31, latest: { release: "0.9.1" } },
   ].map((p) => ({ kind: "addon", author: "Test author", categories: [], updated_at: `2026-12-1${p.name.length % 9}T10:00:00Z`, ...p }));
 
@@ -117,7 +122,7 @@ export async function serve(told) {
       await told(said.slice(4));
       return { projects: [], total: 0, page: 1, per_page: 50 };
     }
-    if (path === "/api/v1/fingerprints") return { matches: [] };
+    if (path === "/api/v1/fingerprints") return { matches: [{ folder_sha256: QUEST_LOG.sum, project: "quest-log", version: "0.9.0", url: "" }] };
     if (path === "/api/v1/projects") return list(url.searchParams);
     const [, id, all, version] = path.match(/^\/api\/v1\/projects\/([^/]+)(\/releases)?(?:\/([^/]+))?$/) ?? [];
     if (version) return whole(releases[id]?.find((r) => r.version === version));
@@ -127,7 +132,7 @@ export async function serve(told) {
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, base);
-    if (files[url.pathname]) return res.end(files[url.pathname]);
+    if (files[url.pathname]) return res.end(broken ? "broken" : files[url.pathname]);
     const body = await answer(url);
     res.writeHead(body ? 200 : 404, { "content-type": "application/json" });
     res.end(JSON.stringify(body ?? { error: "not found" }));
@@ -137,6 +142,7 @@ export async function serve(told) {
   return {
     base, key,
     withdraw: () => Object.assign(releases["soft-light"][0], { state: "withdrawn", withdrawn_reason: "It crashed on log-in." }),
+    breakFiles: (b) => void (broken = b),
     close: () => server.close(),
   };
 }

@@ -97,6 +97,12 @@ async function mine() {
   document.body.click();
 }
 
+async function foundInPlace() {
+  const pick = all("#installed-rows select").find((s) => s.ariaLabel === "Channel for Quest Log Plus");
+  check(installed("Quest Log Plus").textContent.includes("Adopted") && pick.value === "beta", "a beta found in place does not get betas");
+  check(installed("Quest Log Plus").textContent.includes("0.9.0"), "no latest version for an addon found in place");
+}
+
 async function secondLink() {
   await tell("link"); // run.mjs starts the app again with a link
   await until("the link's page in this window", () => byId("page-body").textContent.includes("Report bugs"));
@@ -158,6 +164,46 @@ async function nativeMod() {
   await until("mod removed", () => said("Removed Soft Light"));
 }
 
+// What a check found does not outlive the addon it was found for.
+async function removeAndBringBack() {
+  go("installed");
+  check(byId("update-count").textContent === "1", "Field Kit has no update waiting");
+  installed("Field Kit").querySelector(".dots").click();
+  button(".menu", "Remove").click();
+  button(".menu", "Sure? Remove it").click();
+  await until("removed", () => said("Removed Field Kit") && !installed("Field Kit"));
+  check(byId("update-count").hidden, "an addon that is gone still has an update");
+  go("browse");
+  button("#category", "Crafting ✕").click();
+  const row = await until("Field Kit in Browse", () => browsed("Field Kit"));
+  check(within(row, "Install"), "Browse offers an update for an addon that is gone");
+  row.querySelector(".name").click();
+  (await until("Versions", () => button("#page-body .tabs", "Versions"))).click();
+  within(line("#page-body", "1.0.5"), "Install").click();
+  await until("the older version", () => said("Installed Field Kit 1.0.5. It stays"));
+  go("installed");
+  await menu(installed("Field Kit"), "Get updates again");
+  await until("its update", () => byId("update-count").textContent === "1");
+  await tell("break files");
+  byId("update-all").click();
+  await until("a failed update said as one", () => [...byId("log").querySelectorAll(".err")].some((e) => e.textContent.startsWith("Could not update Field Kit")));
+  check(byId("update-count").textContent === "1", "a failed update no longer waits");
+  await tell("mend files");
+}
+
+// A row of cards stays where it was scrolled, whatever is drawn again.
+async function shelves() {
+  go("discover");
+  const cards = () => document.querySelector("#discover-body .cards");
+  await until("cards", () => cards()?.scrollWidth > cards()?.clientWidth);
+  cards().scrollTo({ left: 150, behavior: "instant" });
+  const at = cards().scrollLeft;
+  check(at > 0, "the cards do not scroll");
+  document.querySelector(".hero [title='Next addon']").click();
+  await sleep(100);
+  check(cards().scrollLeft === at, `the cards went from ${at} to ${cards().scrollLeft}`);
+}
+
 async function settings() {
   const toggles = () => all("#prefs-updates .toggle");
   document.querySelector("[data-rail=settings]").click();
@@ -169,11 +215,14 @@ async function settings() {
   await until("updated on its own", () => said("Updated on its own: ") && byId("update-count").hidden);
   document.querySelector("[data-rail=settings]").click();
   await picture("settings");
+  byId("licences").click();
+  await until("licences", () => !byId("view-licences").hidden && byId("licence-text").textContent.includes("Microsoft Corporation"));
+  await picture("licences");
 }
 
 try {
   const fresh = !(await call("overview")).installed.length;
-  for (const step of fresh ? [firstStart] : [link, discover, browse, install, mine, secondLink, sortAndUpdate, nativeMod, settings]) {
+  for (const step of fresh ? [firstStart] : [link, discover, browse, install, mine, foundInPlace, secondLink, sortAndUpdate, nativeMod, removeAndBringBack, shelves, settings]) {
     await step();
     await tell(`passed ${step.name}`);
   }

@@ -163,6 +163,7 @@ tr.over>td{border-bottom:0}
 .sub{font:800 12px "Arial Narrow","Segoe UI",sans-serif;letter-spacing:.22em;color:var(--steel);text-transform:uppercase;margin-top:6px}
 .pager{display:flex;gap:12px;align-items:center;justify-content:center;color:var(--dim)}
 .note,.dim{color:var(--dim)}
+.licences{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11.5px;color:var(--dim);user-select:text}
 .card{background:#111314;border:1px solid var(--line);border-radius:3px;padding:10px;font-size:12.5px}
 .kv{display:flex;justify-content:space-between;gap:10px;padding:2px 0;color:var(--dim)}
 .kv b{color:var(--parch);font-weight:600;overflow-wrap:anywhere;text-align:right}

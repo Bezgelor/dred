@@ -193,11 +193,14 @@ impl Manager {
                     continue;
                 }
                 let name = self.api.project(&m.project).await.map(|p| p.name).unwrap_or_else(|_| m.project.clone());
+                // One that is a beta goes on getting betas: many addons have nothing else.
+                let of = self.api.release(&m.project, &m.version).await.map(|r| r.channel).unwrap_or_default();
+                let channel = CHANNELS.into_iter().find(|c| *c == of).unwrap_or("release");
                 self.state.installed.push(Installed {
                     project: m.project.clone(),
                     name,
                     version: m.version.clone(),
-                    channel: "release".into(),
+                    channel: channel.into(),
                     folders: vec![folder.clone()],
                     how: "adopted".into(),
                     at: state::now(),
@@ -326,6 +329,11 @@ impl Manager {
                 p.name
             )));
         }
+        // An addon another one needs comes from the steadiest channel that has it.
+        let channel = match best(&p, channel) {
+            None if depth > 0 => CHANNELS.into_iter().find(|c| best(&p, c).is_some()).unwrap_or(channel),
+            _ => channel,
+        };
         let version = match want {
             Some(v) => v.to_string(),
             None => best(&p, channel).ok_or_else(|| Error::Refused(format!("{} has no {channel} release", p.name)))?,
@@ -538,7 +546,7 @@ impl Manager {
         }
         let mut placed = Vec::new();
         for f in &x.folders {
-            if let Err(e) = fs::rename(staging.0.join(f), addons.join(f)) {
+            if let Err(e) = state::rename(&staging.0.join(f), &addons.join(f)) {
                 for q in &placed {
                     let _ = fs::remove_dir_all(addons.join(q));
                 }
@@ -644,21 +652,34 @@ impl Manager {
     }
 
     /// Deletes an addon's folders and its backups, and its saved settings if the
-    /// player wants that.
+    /// player wants that. If one folder cannot go, as when the game holds a file
+    /// in it open, none does.
     pub fn remove(&mut self, project: &str) -> Result<()> {
         let addons = self.addons()?;
         let inst =
             self.state.get(project).cloned().ok_or_else(|| Error::Refused(format!("{project} is not installed")))?;
+        let backups = self.backups.join(checked(project)?);
+        let mut there = Vec::new();
         for f in &inst.folders {
-            let p = addons.join(checked(f)?);
-            match fs::symlink_metadata(&p) {
-                Ok(m) if m.file_type().is_symlink() => fs::remove_file(&p)?,
-                Ok(_) => fs::remove_dir_all(&p)?,
+            match fs::symlink_metadata(addons.join(checked(f)?)) {
+                Ok(_) => there.push(f.clone()),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e.into()),
             }
         }
-        let _ = fs::remove_dir_all(self.backups.join(checked(project)?));
+        let aside = Scratch::new(&addons, "old")?;
+        for (n, f) in there.iter().enumerate() {
+            if let Err(e) = state::rename(&addons.join(f), &aside.0.join(f)) {
+                if !restore(&addons, &aside.0, &there[..n]) {
+                    let e = stranded(e.into(), &aside.0);
+                    std::mem::forget(aside); // the only copy: not to be deleted
+                    return Err(e);
+                }
+                return Err(e.into());
+            }
+        }
+        drop(aside);
+        let _ = fs::remove_dir_all(backups);
         self.state.installed.retain(|i| i.project != project);
         self.save()?;
         if let Some(saves) = settings::save_dir(&addons).filter(|_| self.state.prefs.delete_saves) {
@@ -733,13 +754,13 @@ fn move_dir(from: &Path, to: &Path) -> Result<()> {
     if let Some(p) = to.parent() {
         fs::create_dir_all(p)?;
     }
-    if fs::rename(from, to).is_ok() {
+    if state::rename(from, to).is_ok() {
         return Ok(());
     }
     // Out of the way in one step before it is deleted, so a file the game holds
     // open stops the move with the folder whole rather than half gone.
     let gone = from.with_file_name(format!(".dred-gone-{}-{}", std::process::id(), nanos()));
-    if let Err(e) = copy_dir(from, to).and_then(|_| Ok(fs::rename(from, &gone)?)) {
+    if let Err(e) = copy_dir(from, to).and_then(|_| Ok(state::rename(from, &gone)?)) {
         let _ = fs::remove_dir_all(to);
         return Err(e);
     }
@@ -911,6 +932,29 @@ mod tests {
         assert_eq!(read(&f, "Kit_Map/toc.xml"), "map one");
         f.m.remove("kit").unwrap();
         assert!(names(&f).is_empty());
+    }
+
+    /// A file that is open on Windows holds its folder: the other folders must stay too.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_in_use_stops_a_removal_whole() {
+        let mut f = fixture();
+        let z = make_zip(&[("Kit/toc.xml", b"one"), ("Kit_Map/toc.xml", b"map")]);
+        let r = release(&f.key, "1.0.0", &z);
+        f.m.install_verified(&project(), &r, "release", &z).unwrap();
+        let open = fs::File::open(f.addons.join("Kit_Map/toc.xml")).unwrap();
+        let e = f.m.remove("kit").unwrap_err().to_string();
+        assert!(e.contains("close it and try again"), "{e}");
+        assert_eq!(folder_names(&f.addons).unwrap(), vec!["Kit", "Kit_Map"]);
+        assert!(f.m.state.get("kit").is_some());
+        // Let go of within the second, as an antivirus does, it goes through.
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            drop(open);
+        });
+        f.m.remove("kit").unwrap();
+        t.join().unwrap();
+        assert_eq!(fs::read_dir(&f.addons).unwrap().count(), 0);
     }
 
     #[test]

@@ -448,7 +448,7 @@ fn run_moves(client: &Path, moves: &[(PathBuf, PathBuf)], scratch: Option<Scratc
     let mut made = Vec::new();
     for (n, (from, to)) in moves.iter().enumerate() {
         let Err(e) = move_file(from, to, &mut made) else { continue };
-        let stuck = moves[..n].iter().rev().filter(|(from, to)| fs::rename(to, from).is_err()).count();
+        let stuck = moves[..n].iter().rev().filter(|(from, to)| state::rename(to, from).is_err()).count();
         for d in made.iter().rev() {
             let _ = fs::remove_dir(d);
         }
@@ -477,7 +477,7 @@ fn move_file(from: &Path, to: &Path, made: &mut Vec<PathBuf>) -> Result<()> {
     if fs::symlink_metadata(to).is_ok() {
         return Err(Error::Refused(format!("{} already exists", to.display())));
     }
-    Ok(fs::rename(from, to)?)
+    Ok(state::rename(from, to)?)
 }
 
 #[cfg(test)]

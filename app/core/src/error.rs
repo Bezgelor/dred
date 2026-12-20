@@ -19,6 +19,9 @@ pub type Result<T> = std::result::Result<T, Error>;
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Error::Io(e) if crate::state::in_use(e) => {
+                write!(f, "{e}. If WildStar is running, close it and try again")
+            }
             Error::Io(e) => write!(f, "{e}"),
             Error::Http(e) => write!(f, "could not reach the server: {e}"),
             Error::Server(code, msg) => write!(f, "the server said {code}: {msg}"),

@@ -5,7 +5,7 @@ use crate::api::ReleaseFile;
 use crate::error::Result;
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 pub const DEFAULT_SERVER: &str = "https://dred.bezgelor.com";
@@ -147,7 +147,7 @@ impl State {
         f.write_all(&serde_json::to_vec_pretty(self)?)?;
         f.sync_all()?;
         drop(f);
-        fs::rename(&tmp, path)?;
+        rename(&tmp, path)?;
         Ok(())
     }
 
@@ -166,6 +166,28 @@ impl State {
     /// The project that owns an addon folder, if any (case ignored, as on Windows).
     pub fn owner_of(&self, folder: &str) -> Option<&Installed> {
         self.installed.iter().find(|i| i.folders.iter().any(|f| f.eq_ignore_ascii_case(folder)))
+    }
+}
+
+/// Whether Windows refused because a program has the file open, or a file below the folder.
+pub(crate) fn in_use(e: &io::Error) -> bool {
+    const ACCESS_DENIED: i32 = 5;
+    const SHARING_VIOLATION: i32 = 32;
+    cfg!(windows) && matches!(e.raw_os_error(), Some(ACCESS_DENIED | SHARING_VIOLATION))
+}
+
+/// Renames a file or folder. On Windows an antivirus opens new files to read them, and
+/// until it is done they cannot be moved: it is tried again for about a second.
+pub(crate) fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    let mut wait = std::time::Duration::from_millis(10);
+    loop {
+        match fs::rename(from, to) {
+            Err(e) if in_use(&e) && wait.as_millis() < 1000 => {
+                std::thread::sleep(wait);
+                wait *= 2;
+            }
+            done => return done,
+        }
     }
 }
 

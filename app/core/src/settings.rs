@@ -4,6 +4,7 @@
 //! folder's name: DRED takes no release where the two differ.
 
 use crate::error::Result;
+use crate::state;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -46,7 +47,7 @@ pub fn copy(from: &Path, to: &Path, addons: &[String]) -> Result<usize> {
             fs::create_dir_all(to)?;
             // Whole or not at all: the game must never find half a file.
             let tmp = dest.with_extension("dred-tmp");
-            if let Err(e) = fs::copy(e.path(), &tmp).and_then(|_| fs::rename(&tmp, &dest)) {
+            if let Err(e) = fs::copy(e.path(), &tmp).and_then(|_| state::rename(&tmp, &dest)) {
                 let _ = fs::remove_file(&tmp);
                 return Err(e.into());
             }

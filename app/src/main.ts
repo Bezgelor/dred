@@ -27,6 +27,7 @@ interface Candidate { path: string; source: string; exists: boolean }
 interface Folder { name: string; project: string | null; version: string | null; how: string }
 interface Update { project: string; name: string; from: string; to: string; channel: string; changes: { version: string; changelog: string }[]; native: boolean; asks: boolean }
 interface Listing { project: string; author: string; icon: string; latest: string | null }
+interface Updated { done: string[]; failed: string[] }
 interface Checked { updates: Update[]; listings: Listing[]; withdrawn: Withdrawn[] }
 interface Project { id: string; kind: string; name: string; author: string; icon: string; summary: string; description: string; license: string; categories: string[]; downloads: number; latest: Record<string, string>; discovery: boolean; external_url: string; updated_at: string; links: { page: string; source: string; issues: string; discord: string }; screenshots: { url: string; caption: string }[] }
 interface Release { version: string; channel: string; state: string; api_versions: number[]; changelog: string; withdrawn_reason: string; bezgelor: string; published_at: string; dependencies: { id: string; type: string }[]; file: { size: number } | null; build: { tag: string; commit: string; commit_url: string; log_url: string } | null; files: ModFile[]; trusted: boolean }
@@ -75,6 +76,7 @@ async function busy(b: HTMLButtonElement | null, run: () => Promise<unknown>): P
     await run();
   } catch (e) {
     log(String(e), "err");
+    if (String(e).includes("could not reach the server")) setOnline(false);
   } finally {
     if (b) b.disabled = false;
   }
@@ -89,6 +91,7 @@ let folders: Folder[] = []; // as the last scan found them
 let page = 1;
 let category = ""; // the category Browse is narrowed to
 let found: ProjectList | null = null; // the page of search results on show
+let searches = 0; // how many were asked for
 let popular: Project[] = []; // what Discover draws from: the most downloaded,
 let recent: Project[] = []; // and the last updated
 let details: Details | null = null; // the addon page on show
@@ -100,6 +103,12 @@ let slide = 0; // the addon in Discover's banner
 
 async function refresh(): Promise<void> {
   state = await call<Overview>("overview");
+  // What the last check found holds only for the versions it found them for.
+  updates = updates.filter((u) => {
+    const have = haveOf(u.project);
+    return have?.version === u.from && !have.held;
+  });
+  withdrawn = withdrawn.filter((w) => modOf(w.project)?.version === w.version);
   $("app-version").textContent = `App ${state.version}`;
   $("server").textContent = state.server;
   $("self-update").hidden = state.self_update;
@@ -328,15 +337,21 @@ async function checkUpdates(): Promise<void> {
   const auto = updates.filter((u) => state.prefs.auto_update && (!u.native || (state.prefs.auto_native && !u.asks)));
   if (!auto.length) return;
   log(`Installing ${auto.length} update${auto.length === 1 ? "" : "s"} on its own, as set in Settings…`);
-  const done = await call<string[]>("update_all", { auto: true });
+  const out = await call<Updated>("update_all", { auto: true });
   await refresh();
   await lookForUpdates();
-  log(`Updated on its own: ${done.join("; ")}.`, "ok");
+  tell("Updated on its own", out);
+}
+
+function tell(what: string, { done, failed }: Updated): void {
+  if (done.length) log(`${what}: ${done.join(", ")}.`, "ok");
+  for (const f of failed) log(`Could not update ${f}`, "err");
 }
 
 async function lookForUpdates(): Promise<void> {
   ({ updates, listings, withdrawn } = await call<Checked>("updates"));
   const n = updates.length;
+  setOnline(true);
   render();
   log(n ? `${n} update${n === 1 ? "" : "s"} found.` : "Everything is up to date.", "ok");
   for (const w of withdrawn) log(`${w.name} ${w.version} was withdrawn${w.reason ? `: ${w.reason}` : "."} See Native mods.`, "err");
@@ -344,10 +359,12 @@ async function lookForUpdates(): Promise<void> {
 
 async function install(id: string, channel: string): Promise<void> {
   log(`Installing ${id}…`);
-  const done = await call<string[]>("install", { id, channel });
-  log(done.length ? `Installed ${done.join(", ")}.` : `${id} is up to date.`, "ok");
-  updates = updates.filter((u) => u.project !== id);
-  await refresh();
+  try {
+    const done = await call<string[]>("install", { id, channel });
+    log(done.length ? `Installed ${done.join(", ")}.` : `${id} is up to date.`, "ok");
+  } finally {
+    await refresh(); // an addon it needs may be in, even if it is not
+  }
 }
 
 // Takes a waiting update. A native mod that places more files than before asks first.
@@ -360,8 +377,6 @@ async function update(u: Update): Promise<void> {
 async function installMod(id: string, version: string | null, channel: string, agreed: string[] | null): Promise<void> {
   log(`Installing ${id}…`);
   const done = await call<string>("install_mod", { id, channel, version, agreed });
-  updates = updates.filter((u) => u.project !== id);
-  withdrawn = withdrawn.filter((w) => w.project !== id);
   await refresh();
   log(`Installed ${done}.${modOf(id)?.held ? " It stays at this version until you ask for updates again." : ""}`, "ok");
 }
@@ -374,8 +389,6 @@ async function switchMod(m: Mod): Promise<void> {
 
 async function removeMod(m: Mod): Promise<void> {
   const left = await call<string[]>("remove_mod", { id: m.project });
-  updates = updates.filter((u) => u.project !== m.project);
-  withdrawn = withdrawn.filter((w) => w.project !== m.project);
   log(`Removed ${m.name}.${left.length ? ` Left in place, as they were changed: ${left.join(", ")}.` : ""}`, "ok");
   await refresh();
 }
@@ -480,7 +493,6 @@ function renderMods(): void {
 async function installVersion(p: Project, version: string): Promise<void> {
   log(`Installing ${p.name} ${version}…`);
   const done = await call<string[]>("install_version", { id: p.id, version });
-  updates = updates.filter((u) => u.project !== p.id);
   await refresh();
   const held = state.installed.find((i) => i.project === p.id)?.held;
   log(`Installed ${done.join(", ")}.${held ? " It stays at this version until you ask for updates again." : ""}`, "ok");
@@ -494,7 +506,6 @@ async function letGo(i: Installed | Mod): Promise<void> {
 
 async function rollback(i: Installed | Mod): Promise<void> {
   const v = await call<string>("rollback", { id: i.project });
-  updates = updates.filter((u) => u.project !== i.project);
   log(`${i.name} is back at ${v}, and stays there until you ask for updates again.`, "ok");
   await refresh();
 }
@@ -509,7 +520,10 @@ async function search(): Promise<void> {
   const q = ($("search-q") as HTMLInputElement).value.trim();
   const sort = ($("search-sort") as HTMLSelectElement).value;
   const fits_client = ($("search-fits") as HTMLInputElement).checked;
-  found = await call<ProjectList>("search", { search: { q, category, sort, fits_client, page } });
+  const turn = ++searches;
+  const list = await call<ProjectList>("search", { search: { q, category, sort, fits_client, page } });
+  if (turn !== searches) return; // another was asked for meanwhile
+  found = list;
   renderBrowse();
   setOnline(true);
 }
@@ -649,12 +663,16 @@ function renderDiscover(): void {
   for (const p of new Map([...popular, ...recent].map((p) => [p.id, p])).values()) for (const c of p.categories) count.set(c, (count.get(c) ?? 0) + 1);
   const categories = [...count].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 12);
   const body = $("discover-body");
+  const rows = (): HTMLElement[] => [...body.querySelectorAll<HTMLElement>(".cards")];
+  const at = rows().map((r) => r.scrollLeft);
   body.replaceChildren();
   if (fresh.length) body.append(banner(fresh));
   if (latest.length) body.append(shelf("Latest addons", "updated", latest));
   if (most.length) body.append(shelf("Popular addons", "downloads", most));
   if (categories.length) body.append(el("div", "shelf", el("h3", "", "Categories")), el("div", "chips", ...categories.map(([c]) => categoryChip(c))));
   if (!most.length) body.append(el("p", "note", "Nothing for your game version right now."));
+  // The rows stay where the player scrolled them.
+  rows().forEach((r, n) => r.scrollTo({ left: at[n] ?? 0, behavior: "instant" }));
 }
 
 function renderBrowse(): void {
@@ -847,6 +865,7 @@ async function useFolder(path: string): Promise<void> {
   await scan();
   if (first) welcome();
   await openAsked();
+  await checkUpdates();
 }
 
 // A player with nothing installed starts at Discover, not at an empty list.
@@ -887,7 +906,7 @@ function show(view: string): void {
     details = null;
   }
   for (const b of document.querySelectorAll<HTMLButtonElement>("#top .tabs button")) b.classList.toggle("on", b.dataset.view === from);
-  for (const b of document.querySelectorAll<HTMLButtonElement>(".rail .ri")) b.classList.toggle("on", b.dataset.rail === (addonViews.includes(from) ? "addons" : from));
+  for (const b of document.querySelectorAll<HTMLButtonElement>(".rail .ri")) b.classList.toggle("on", b.dataset.rail === (addonViews.includes(from) ? "addons" : from === "licences" ? "settings" : from));
   for (const v of document.querySelectorAll<HTMLElement>(".view")) v.hidden = v.id !== `view-${view}`;
   $("top").hidden = !addonViews.includes(from);
   ($("back") as HTMLButtonElement).disabled = view !== "page";
@@ -902,6 +921,12 @@ function wire(): void {
   for (const b of document.querySelectorAll<HTMLButtonElement>("#top .tabs button")) b.addEventListener("click", () => show(b.dataset.view ?? "installed"));
   for (const b of document.querySelectorAll<HTMLButtonElement>(".rail .ri")) b.addEventListener("click", () => show(b.dataset.rail === "addons" ? "installed" : (b.dataset.rail ?? "installed")));
   $("last").addEventListener("click", () => show("activity"));
+  $("licences").addEventListener("click", () =>
+    void busy(null, async () => {
+      $("licence-text").textContent = await call<string>("licences");
+      show("licences");
+    }),
+  );
   $("maker").addEventListener("click", () => void busy(null, () => openLink("https://bezgelor.com")));
   $("mine-q").addEventListener("input", renderInstalled);
   document.addEventListener("click", () => closeMenu());
@@ -913,11 +938,10 @@ function wire(): void {
   $("check").addEventListener("click", (e) => void busy(e.currentTarget as HTMLButtonElement, checkUpdates));
   $("update-all").addEventListener("click", (e) =>
     void busy(e.currentTarget as HTMLButtonElement, async () => {
-      const done = await call<string[]>("update_all", { auto: false });
-      log(done.length ? done.join("; ") : "Nothing to update.", "ok");
-      updates = [];
+      const out = await call<Updated>("update_all", { auto: false });
       await refresh();
-      await checkUpdates();
+      await lookForUpdates();
+      tell("Updated", out);
     }),
   );
   // The search on top looks through everything, in Browse.
@@ -977,12 +1001,10 @@ window.addEventListener("DOMContentLoaded", () => {
       return;
     }
     void busy(null, openAsked);
-    await scan();
+    // Each on its own: a start without the network must not stop the later checks.
+    await busy(null, scan);
     if (from === "installed") welcome();
-    setOnline(true);
-    await checkUpdates();
-  }).then(() => {
-    if ($("log").querySelector(".err")) setOnline(false);
+    await busy(null, checkUpdates);
   });
   void checkApp();
   setInterval(() => {

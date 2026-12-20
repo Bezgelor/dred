@@ -10,6 +10,7 @@ updates, rolls back and removes addons from a DRED server, and native mods in th
 | `src/` | The UI's TypeScript, compiled into `ui/js/`. |
 | `ui/` | The page and its styles. |
 | `e2e/` | Presses the real app's buttons, on Linux and Windows. |
+| `notices.mjs` | Writes `src-tauri/licences.txt`, shown under Settings. Run it after a change to `Cargo.lock`. |
 | `release.mjs` | Signs the built installers and writes the update feed (docs/SIGNING.md). |
 
 ## Building

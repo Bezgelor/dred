@@ -179,21 +179,28 @@ async fn set_prefs(app: State<'_, App>, prefs: Prefs) -> Answer<()> {
     app.manager.lock().await.set_prefs(prefs).map_err(text)
 }
 
+/// What became of the waiting updates: "Name version", and "Name: why not".
+#[derive(Default, Serialize)]
+struct Updated {
+    done: Vec<String>,
+    failed: Vec<String>,
+}
+
 /// Installs the waiting updates; with `auto`, only those the player wants unasked.
 #[tauri::command]
-async fn update_all(app: State<'_, App>, auto: bool) -> Answer<Vec<String>> {
+async fn update_all(app: State<'_, App>, auto: bool) -> Answer<Updated> {
     let mut m = app.manager.lock().await;
-    let mut done = Vec::new();
+    let mut out = Updated::default();
     for u in m.updates().await.map_err(text)? {
         if auto && !m.unasked(&u) {
             continue;
         }
         match m.update(&u).await {
-            Ok(names) => done.extend(names),
-            Err(e) => done.push(format!("{}: {e}", u.name)),
+            Ok(names) => out.done.extend(names),
+            Err(e) => out.failed.push(format!("{}: {e}", u.name)),
         }
     }
-    Ok(done)
+    Ok(out)
 }
 
 #[tauri::command]
@@ -218,6 +225,12 @@ fn open_link(handle: AppHandle, url: String) -> Answer<()> {
 async fn open_folder(handle: AppHandle, app: State<'_, App>, id: String) -> Answer<()> {
     let dir = app.manager.lock().await.folder_of(&id).map_err(text)?;
     handle.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(text)
+}
+
+/// The licences of the code the app is built from (notices.mjs writes them).
+#[tauri::command]
+fn licences() -> &'static str {
+    include_str!("../licences.txt")
 }
 
 /// The addon the last link asked for, once.
@@ -303,6 +316,7 @@ pub fn run() {
             open_link,
             open_folder,
             take_asked,
+            licences,
             set_addons_dir,
             scan,
             search,
