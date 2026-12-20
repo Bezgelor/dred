@@ -1,5 +1,5 @@
-# Builds and tries the desktop app on Windows. Nothing runs on a push: start a pipeline by
-# hand in CircleCI with the parameter `windows` set to true. Windows time is dear.
+# Builds and tries the desktop app on Windows and Linux. Nothing runs on a push: start a pipeline
+# by hand in CircleCI with the parameter `windows` or `linux` set to true. Windows time is dear.
 #
 # No secrets, no contexts, no orbs. The app's updates are signed elsewhere, with a key that
 # is never given to a build machine (docs/SIGNING.md). Do not add a key to this project.
@@ -7,6 +7,9 @@ version: 2.1
 
 parameters:
   windows:
+    type: boolean
+    default: false
+  linux:
     type: boolean
     default: false
 
@@ -86,7 +89,62 @@ jobs:
           command: New-Item -ItemType Directory -Force shots | Out-Null; if (Test-Path app\window.png) { Copy-Item app\window.png shots }
       - store_artifacts: {path: shots, destination: shots}
 
+  # An AppImage carries the libraries of the system it is built on and runs on that system's glibc or
+  # a newer one, so it is built on an old Ubuntu: 2.35 covers the Steam Deck and Debian 12.
+  linux-app:
+    docker: [{image: "ubuntu:22.04"}]
+    resource_class: large
+    working_directory: ~/dred
+    environment: {DEBIAN_FRONTEND: noninteractive, APPIMAGE_EXTRACT_AND_RUN: "1"}
+    steps:
+      - run:
+          name: System packages
+          command: |
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends build-essential binutils ca-certificates curl dbus dbus-x11 \
+              desktop-file-utils file fonts-dejavu-core git imagemagick libgtk-3-dev librsvg2-dev libsoup-3.0-dev libssl-dev \
+              libwebkit2gtk-4.1-dev openssh-client patchelf pkg-config wget xdg-utils xvfb xz-utils >/dev/null
+      - checkout
+      - run:
+          name: Tools
+          command: |
+            get() { curl -sSfL -o "$2" "$1"; echo "$3  $2" | sha256sum -c -; }
+            get https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz /tmp/node.tar.xz fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+            tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1
+            curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.95.0
+            echo 'export PATH="$HOME/.cargo/bin:$PATH"' >> "$BASH_ENV"
+            # Tauri fetches these itself when they are missing, and does not check them.
+            t=https://github.com/tauri-apps/binary-releases/releases/download; c=~/.cache/tauri; l=linuxdeploy-07333c6-x86_64
+            mkdir -p $c/$l
+            get $t/apprun-old/AppRun-x86_64 $c/AppRun-x86_64 f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f
+            get $t/linuxdeploy-07333c6/linuxdeploy-x86_64.AppImage $c/$l/$l.AppImage 36a2d7e274d12e1050d0e9ecfe11d339ed54720b2bec464c286d53f8b07f5c62
+            get https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64 $c/runtime-x86_64 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+            chmod 755 $c/AppRun-x86_64 $c/$l/$l.AppImage
+            echo "export LDAI_RUNTIME_FILE=$HOME/.cache/tauri/runtime-x86_64" >> "$BASH_ENV"
+      - run: {name: UI, command: npm ci --no-audit --no-fund && npm run build, working_directory: app}
+      - run: {name: Tests, command: cargo test --locked --workspace, working_directory: app, no_output_timeout: 30m}
+      - run: {name: AppImage, command: npx tauri build --bundles appimage, working_directory: app, no_output_timeout: 30m}
+      - run:
+          name: Needs no newer glibc than 2.35
+          working_directory: app/target/release/bundle/appimage
+          command: |
+            mkdir /tmp/x && cp DRED_*_amd64.AppImage /tmp/x/a && cd /tmp/x && chmod +x a && ./a --appimage-extract >/dev/null
+            find squashfs-root -type f -exec sh -c 'file -b "$1" | grep -q ^ELF && objdump -T "$1"' _ {} \; 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -uV > needs
+            tail -1 needs; [ "$(printf 'GLIBC_2.35\n%s\n' "$(tail -1 needs)" | sort -V | tail -1)" = GLIBC_2.35 ]
+      - run:
+          name: Start it
+          command: |
+            mkdir -p shots && chmod +x app/target/release/bundle/appimage/*.AppImage
+            xvfb-run -a -s "-screen 0 1180x760x24" dbus-run-session -- sh -c '
+              app/target/release/bundle/appimage/DRED_*_amd64.AppImage & p=$!; sleep 25
+              import -window root shots/window.png; kill $p'
+      - store_artifacts: {path: app/target/release/bundle/appimage, destination: installer}
+      - store_artifacts: {path: shots, destination: shots}
+
 workflows:
+  linux:
+    when: << pipeline.parameters.linux >>
+    jobs: [linux-app]
   windows:
     when: << pipeline.parameters.windows >>
     jobs: [windows-app]

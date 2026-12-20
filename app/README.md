@@ -31,16 +31,17 @@ npm run tauri build -- --bundles appimage    # also fetches AppRun, linuxdeploy 
 
 On Windows, `npx tauri build --bundles nsis` is set up to make a per-user installer; it has not been tried yet. The
 CircleCI job in `.circleci/config.yml` builds it, installs it and starts the app. It runs only when a pipeline is
-started by hand with the parameter `windows` set to true.
+started by hand with the parameter `windows` set to true. `linux` does the same for the AppImage, on Ubuntu 22.04: an
+AppImage needs at least the glibc of the system it was built on, so one built on a newer system leaves players out.
 
 The app can only update itself on Linux when it runs from the AppImage.
 
 The app trusts only the release keys built into it (`core/src/record.rs`). A debug build also takes one key from
 `DRED_APP_DEV_KEY` (`key_id:base64`, as `GET /api/v1/key` shows it), for working against a local DRED.
 
-The app updates itself with files signed by the key in `src-tauri/src/update.rs`, which is empty for now, so it does
-not look for updates. A debug build takes a key and a feed from `DRED_APP_DEV_UPDATE_KEY` and
-`DRED_APP_DEV_UPDATE_FEED` instead. `cargo test -p dred-app` checks what it refuses; it needs the GUI libraries.
+The app updates itself with files signed by the key in `src-tauri/src/update.rs`. A debug build takes a key and a feed
+from `DRED_APP_DEV_UPDATE_KEY` and `DRED_APP_DEV_UPDATE_FEED` instead. `cargo test -p dred-app` checks what it
+refuses; it needs the GUI libraries.
 
 ## Not yet in it
 
