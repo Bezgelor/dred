@@ -145,7 +145,13 @@ type discovery struct {
 	JWKSURI               string `json:"jwks_uri"`
 }
 
-var signingAlgs = []jose.SignatureAlgorithm{jose.RS256, jose.PS256, jose.ES256, jose.EdDSA}
+// RS256 only: every OpenID provider must offer it, and it is what a provider
+// uses for a client that registered nothing else.
+var signingAlgs = []jose.SignatureAlgorithm{jose.RS256}
+
+// ErrEmailUnconfirmed refuses a sign-in whose ID token does not say
+// "email_verified": true.
+var ErrEmailUnconfirmed = errors.New("the provider has not confirmed this account's email address")
 
 // NewOIDC makes a provider; discovery happens on first use. client may be nil.
 func NewOIDC(cfg config.Provider, client *http.Client) *OIDC {
@@ -270,7 +276,7 @@ type idClaims struct {
 	Name              string `json:"name"`
 	PreferredUsername string `json:"preferred_username"`
 	Email             string `json:"email"`
-	EmailVerified     bool   `json:"email_verified"`
+	EmailVerified     any    `json:"email_verified"` // only a real true counts, not "true" or 1
 	AZP               string `json:"azp"`
 }
 
@@ -325,11 +331,14 @@ func (p *OIDC) verify(ctx context.Context, d *discovery, raw, nonce string) (Cla
 	if std.Subject == "" || len(std.Subject) > 255 {
 		return Claims{}, fmt.Errorf("oidc %s: id_token subject is empty or too long", p.cfg.Name)
 	}
+	if c.EmailVerified != true {
+		return Claims{}, fmt.Errorf("oidc %s: %w", p.cfg.Name, ErrEmailUnconfirmed)
+	}
 	name := c.Name
 	if name == "" {
 		name = c.PreferredUsername
 	}
-	return Claims{Subject: std.Subject, Name: name, Email: c.Email, EmailVerified: c.EmailVerified}, nil
+	return Claims{Subject: std.Subject, Name: name, Email: c.Email, EmailVerified: true}, nil
 }
 
 // key finds the signing key by id, fetching the key set again once if the id

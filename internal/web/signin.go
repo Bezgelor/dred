@@ -85,6 +85,11 @@ func (s *Server) authCallback(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.log.Warn("sign-in refused", "provider", p.Name(), "error", e[:min(len(e), 100)])
+		switch e {
+		case "interaction_required", "login_required", "consent_required", "account_selection_required":
+			s.errorPage(w, r, http.StatusUnauthorized, "One more step at "+p.Label(), p.Label()+" needs something from you before it can sign you in here, such as confirming your email address. Sign in there, then start again.")
+			return
+		}
 		s.errorPage(w, r, http.StatusUnauthorized, "Sign-in failed", p.Label()+" could not sign you in. Start again, and if it keeps happening, tell us.")
 		return
 	}
@@ -101,6 +106,10 @@ func (s *Server) authCallback(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.log.Warn("sign-in refused", "provider", p.Name(), "err", err)
 		s.audit(r, 0, "signin.refused", p.Name(), err.Error())
+		if errors.Is(err, auth.ErrEmailUnconfirmed) {
+			s.errorPage(w, r, http.StatusForbidden, "Confirm your email address first", p.Label()+" has not confirmed the email address of your account there, so DRED cannot sign you in with it. Confirm it at "+p.Label()+", then start again. Nothing was created or linked here.")
+			return
+		}
 		s.errorPage(w, r, http.StatusUnauthorized, "Sign-in failed", p.Label()+" did not confirm who you are. Start again.")
 		return
 	}

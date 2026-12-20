@@ -9,6 +9,7 @@
   "bezgelor": {"enabled": true},
   "admins": ["bezgelor:YOUR_ACCOUNT_SUBJECT"],
   "providers": [
-    {"name": "bezgelor", "label": "Bezgelor", "type": "oidc", "issuer": "https://bezgelor.com", "client_id": "dred"}
+    {"name": "bezgelor", "label": "Bezgelor", "type": "oidc", "issuer": "https://bezgelor.com", "client_id": "dred",
+     "scopes": ["openid", "email"]}
   ]
 }

@@ -10,7 +10,7 @@ an OIDC/JWT library and a migration tool needs Kaihanga's approval first. The Po
 |---|---|---|---|
 | `modernc.org/sqlite` | v1.60.1 | The SQLite driver (`database/sql`), the default database. Pure Go, so the binary builds with `CGO_ENABLED=0` and cross-compiles. | `mattn/go-sqlite3`, which needs cgo and a C compiler |
 | `github.com/jackc/pgx/v5` | v5.10.0 | The PostgreSQL driver, through its `database/sql` adapter (`pgx/v5/stdlib`). Pure Go. Used when `postgres` is configured. | `lib/pq`, which is in maintenance mode and points users to pgx |
-| `github.com/go-jose/go-jose/v4` | v4.1.4 | Checks OIDC ID tokens: JWS signature verification (RS256, PS256, ES256, EdDSA), JWKS parsing, standard claim checks. Also signs tokens in the test stub provider. | Hand-written JWT checks, which are easy to get subtly wrong |
+| `github.com/go-jose/go-jose/v4` | v4.1.4 | Checks OIDC ID tokens: JWS signature verification (RS256), JWKS parsing, standard claim checks. Also signs tokens in the test stub provider. | Hand-written JWT checks, which are easy to get subtly wrong |
 
 ## Indirect
 

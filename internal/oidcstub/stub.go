@@ -4,9 +4,8 @@
 package oidcstub
 
 import (
-	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
@@ -35,7 +34,7 @@ type Claims struct {
 	Nonce         string `json:"nonce,omitempty"`
 	Name          string `json:"name,omitempty"`
 	Email         string `json:"email,omitempty"`
-	EmailVerified bool   `json:"email_verified"`
+	EmailVerified any    `json:"email_verified,omitempty"` // nil leaves it out; false stays
 	AZP           string `json:"azp,omitempty"`
 }
 
@@ -59,23 +58,46 @@ type Provider struct {
 	// Mutate, if set, changes the claims before signing (tests of bad tokens).
 	Mutate func(*Claims)
 	// SignWith, if set, signs with this key instead of the published one.
-	SignWith *ecdsa.PrivateKey
+	SignWith *rsa.PrivateKey
 	// Now overrides the clock.
 	Now func() time.Time
 
 	once  sync.Once
-	key   *ecdsa.PrivateKey
 	mu    sync.Mutex
+	key   *rsa.PrivateKey
+	kid   string
 	codes map[string]grant
+}
+
+func newKey() *rsa.PrivateKey {
+	k, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		panic(err)
+	}
+	return k
+}
+
+// firstKey is shared by every stub of a process: RSA keys are slow to make.
+var firstKey = sync.OnceValue(newKey)
+
+// Rotate replaces the signing key with a new one under another id.
+func (p *Provider) Rotate() {
+	p.init()
+	k := newKey()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.key, p.kid = k, random()
+}
+
+func (p *Provider) signing() (*rsa.PrivateKey, string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.key, p.kid
 }
 
 func (p *Provider) init() {
 	p.once.Do(func() {
-		k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-		if err != nil {
-			panic(err)
-		}
-		p.key = k
+		p.key, p.kid = firstKey(), "stub-1"
 		p.codes = map[string]grant{}
 		if p.Now == nil {
 			p.Now = time.Now
@@ -95,13 +117,14 @@ func (p *Provider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"jwks_uri":                              p.Issuer + "/jwks",
 			"response_types_supported":              []string{"code"},
 			"subject_types_supported":               []string{"public"},
-			"id_token_signing_alg_values_supported": []string{"ES256"},
+			"id_token_signing_alg_values_supported": []string{"RS256"},
 			"code_challenge_methods_supported":      []string{"S256"},
-			"token_endpoint_auth_methods_supported": []string{"client_secret_basic", "client_secret_post"},
+			"token_endpoint_auth_methods_supported": []string{"client_secret_basic"},
 			"scopes_supported":                      []string{"openid", "profile", "email"},
 		})
 	case "/jwks":
-		writeJSON(w, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &p.key.PublicKey, KeyID: "stub-1", Algorithm: "ES256", Use: "sig"}}})
+		key, kid := p.signing()
+		writeJSON(w, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, KeyID: kid, Algorithm: "RS256", Use: "sig"}}})
 	case "/authorize":
 		p.authorize(w, r)
 	case "/token":
@@ -128,6 +151,10 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
 	}
 	if q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") == "" {
 		http.Error(w, "PKCE S256 required", http.StatusBadRequest)
+		return
+	}
+	if q.Get("state") == "" || q.Get("nonce") == "" {
+		http.Error(w, "state and nonce required", http.StatusBadRequest)
 		return
 	}
 	subject := p.AutoLogin
@@ -176,11 +203,11 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 		tokenError(w, "invalid_request")
 		return
 	}
+	// HTTP Basic only, each half form-encoded (RFC 6749, 2.3.1).
 	id, secret, ok := r.BasicAuth()
-	if !ok {
-		id, secret = r.PostForm.Get("client_id"), r.PostForm.Get("client_secret")
-	}
-	if id != p.ClientID || subtle.ConstantTimeCompare([]byte(secret), []byte(p.ClientSecret)) != 1 {
+	id, err1 := url.QueryUnescape(id)
+	secret, err2 := url.QueryUnescape(secret)
+	if !ok || err1 != nil || err2 != nil || r.PostForm.Has("client_secret") || id != p.ClientID || subtle.ConstantTimeCompare([]byte(secret), []byte(p.ClientSecret)) != 1 {
 		w.WriteHeader(http.StatusUnauthorized)
 		tokenError(w, "invalid_client")
 		return
@@ -207,11 +234,11 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 	if p.Mutate != nil {
 		p.Mutate(&c)
 	}
-	key := p.key
+	key, kid := p.signing()
 	if p.SignWith != nil {
 		key = p.SignWith
 	}
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: jose.JSONWebKey{Key: key, KeyID: "stub-1"}},
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: jose.JSONWebKey{Key: key, KeyID: kid}},
 		(&jose.SignerOptions{}).WithType("JWT"))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

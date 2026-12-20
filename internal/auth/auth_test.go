@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 	"dred/internal/config"
 	"dred/internal/oidcstub"
 
+	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 )
 
@@ -96,11 +98,11 @@ func login(t *testing.T, authURL string) (code, state string) {
 
 func TestOIDCExchange(t *testing.T) {
 	const redirect = "http://dred.test/auth/stub/callback"
-	other, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	other, _ := rsa.GenerateKey(rand.Reader, 2048)
 	tests := []struct {
 		name     string
 		mutate   func(*oidcstub.Claims)
-		signWith *ecdsa.PrivateKey
+		signWith *rsa.PrivateKey
 		verifier func(real string) string
 		nonce    func(real string) string
 		secret   string
@@ -115,6 +117,11 @@ func TestOIDCExchange(t *testing.T) {
 		{name: "bad signature", signWith: other, wantErr: "signature"},
 		{name: "several audiences, wrong azp", mutate: func(c *oidcstub.Claims) { c.Audience = jwt.Audience{"dred", "x"}; c.AZP = "x" }, wantErr: "azp"},
 		{name: "several audiences, right azp", mutate: func(c *oidcstub.Claims) { c.Audience = jwt.Audience{"dred", "x"}; c.AZP = "dred" }},
+		{name: "email not confirmed", mutate: func(c *oidcstub.Claims) { c.EmailVerified = false }, wantErr: "not confirmed"},
+		{name: "email_verified missing", mutate: func(c *oidcstub.Claims) { c.EmailVerified = nil }, wantErr: "not confirmed"},
+		{name: "email_verified as text", mutate: func(c *oidcstub.Claims) { c.EmailVerified = "true" }, wantErr: "not confirmed"},
+		{name: "no nonce", mutate: func(c *oidcstub.Claims) { c.Nonce = "" }, wantErr: "nonce"},
+		{name: "no expiry", mutate: func(c *oidcstub.Claims) { c.Expiry = nil }, wantErr: "no expiry"},
 		{name: "empty subject", mutate: func(c *oidcstub.Claims) { c.Subject = "" }, wantErr: "subject"},
 		{name: "wrong PKCE verifier", verifier: func(string) string { return NewVerifier() }, wantErr: "invalid_grant"},
 		{name: "wrong client secret", secret: "nope", wantErr: "invalid_client"},
@@ -156,6 +163,79 @@ func TestOIDCExchange(t *testing.T) {
 				t.Fatalf("claims %+v", claims)
 			}
 		})
+	}
+}
+
+const testRedirect = "http://dred.test/auth/stub/callback"
+
+// signInOnce runs one whole sign-in against the stub.
+func signInOnce(t *testing.T, env *stubEnv) (Claims, error) {
+	t.Helper()
+	ctx, verifier, nonce := context.Background(), NewVerifier(), RandomToken(16)
+	au, err := env.provider.AuthURL(ctx, RandomToken(16), nonce, Challenge(verifier), testRedirect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _ := login(t, au)
+	return env.provider.Exchange(ctx, code, verifier, nonce, testRedirect)
+}
+
+func TestOIDCAuthURL(t *testing.T) {
+	env := newStub(t)
+	env.provider.cfg.Scopes = []string{"openid", "email"}
+	au, err := env.provider.AuthURL(context.Background(), "st", "no", "ch", testRedirect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(au)
+	want := url.Values{"response_type": {"code"}, "client_id": {"dred"}, "redirect_uri": {testRedirect}, "scope": {"openid email"},
+		"state": {"st"}, "nonce": {"no"}, "code_challenge": {"ch"}, "code_challenge_method": {"S256"}}
+	if got := u.Query(); got.Encode() != want.Encode() {
+		t.Fatalf("authorisation request\n got %v\nwant %v", got, want)
+	}
+}
+
+func TestOIDCKeyRotation(t *testing.T) {
+	env := newStub(t)
+	for i := range 3 {
+		if _, err := signInOnce(t, env); err != nil {
+			t.Fatalf("sign-in %d: %v", i, err)
+		}
+		env.stub.Rotate()
+	}
+}
+
+// The client id and secret go in HTTP Basic, each form-encoded first.
+func TestOIDCClientPasswordEncoding(t *testing.T) {
+	env := newStub(t)
+	const id, secret = "dred:1 é", "a+b %2F/c&d=:"
+	env.stub.ClientID, env.stub.ClientSecret = id, secret
+	env.provider.cfg.ClientID, env.provider.cfg.ClientSecret = id, secret
+	if _, err := signInOnce(t, env); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A token signed with anything but RS256 is refused before its key is looked up.
+func TestOIDCOnlyRS256(t *testing.T) {
+	env := newStub(t)
+	d, err := env.provider.discover(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ec, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	for alg, key := range map[jose.SignatureAlgorithm]any{jose.ES256: ec, jose.HS256: []byte(strings.Repeat("k", 32))} {
+		signer, err := jose.NewSigner(jose.SigningKey{Algorithm: alg, Key: key}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := jwt.Signed(signer).Claims(jwt.Claims{Issuer: env.stub.Issuer, Subject: "42"}).Serialize()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := env.provider.verify(context.Background(), d, raw, "n"); err == nil || !strings.Contains(err.Error(), "algorithm") {
+			t.Errorf("%s: err = %v", alg, err)
+		}
 	}
 }
 

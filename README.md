@@ -100,7 +100,13 @@ A provider looks like this:
 
 Register `<base_url>/auth/<name>/callback` as the redirect URI with each provider. For OIDC, DRED reads the
 provider's discovery document and requires its `issuer` to match the configured one. It uses the authorisation
-code flow with PKCE (S256) and checks the ID token's signature, issuer, audience (and `azp`), expiry and nonce.
+code flow with PKCE (S256) and checks the ID token's signature (RS256), issuer, audience (and `azp`), expiry and nonce.
+The client id and secret go to the token endpoint in HTTP Basic. The token must say `"email_verified": true`, or nobody
+is signed in and no account is made or linked, so the provider has to support the `email` scope. `scopes` sets what DRED
+asks for; without it, `openid profile email`.
+
+A provider's `name` stands for its issuer in every account. Never point a name at another issuer: give the new one a
+name of its own.
 
 ### PostgreSQL
 

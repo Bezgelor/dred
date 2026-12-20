@@ -98,7 +98,7 @@ func newApp(t *testing.T, tweak func(*config.Config)) *app {
 	}
 	stub, stubSrv := newStubServer(t, users...)
 	other, otherSrv := newStubServer(t, oidcstub.User{Subject: "o-1", Name: "Kaihanga elsewhere", Email: "same@example.org", EmailVerified: true},
-		oidcstub.User{Subject: "o-2", Name: "Someone", Email: "s@example.org"})
+		oidcstub.User{Subject: "o-2", Name: "Someone", Email: "s@example.org", EmailVerified: true})
 
 	var h http.Handler
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
@@ -429,6 +429,83 @@ func TestSignInCancelled(t *testing.T) {
 	// Trying again works.
 	if b.signIn("stub", a.stub, "player-7"); b.viewer() == nil {
 		t.Error("cannot sign in after cancelling")
+	}
+}
+
+// Only an ID token that says "email_verified": true signs anyone in: otherwise
+// there is no account, no link and no session, also for an account that exists.
+func TestUnconfirmedEmailRefused(t *testing.T) {
+	a := newApp(t, nil)
+	ctx := context.Background()
+	old := a.browser()
+	old.signIn("other", a.other, "o-1")
+	if old.viewer() == nil {
+		t.Fatal("setup: not signed in")
+	}
+	for name, v := range map[string]any{"false": false, "missing": nil, "text": "true", "number": 1} {
+		t.Run(name, func(t *testing.T) {
+			mutate := func(c *oidcstub.Claims) { c.EmailVerified = v }
+			a.stub.Mutate, a.other.Mutate = mutate, mutate
+			defer func() { a.stub.Mutate, a.other.Mutate = nil, nil }()
+
+			b := a.browser()
+			resp, body := b.signIn("stub", a.stub, "player-7")
+			if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "Confirm your email address first") || b.viewer() != nil {
+				t.Fatalf("new account: %d", resp.StatusCode)
+			}
+			if _, err := a.store.UserByIdentity(ctx, "stub", "player-7"); !errors.Is(err, catalog.ErrNotFound) {
+				t.Fatalf("an account was made: %v", err)
+			}
+			again := a.browser()
+			if resp, _ := again.signIn("other", a.other, "o-1"); resp.StatusCode != http.StatusForbidden || again.viewer() != nil {
+				t.Fatalf("existing account: %d", resp.StatusCode)
+			}
+			a.stub.AutoLogin = "player-7"
+			if resp, _ := old.follow("/auth/stub/login?link=1"); resp.StatusCode != http.StatusForbidden {
+				t.Fatalf("link: %d", resp.StatusCode)
+			}
+			if ids, err := a.store.Identities(ctx, old.viewer().User.ID); err != nil || len(ids) != 1 {
+				t.Fatalf("identities after a refused link: %+v %v", ids, err)
+			}
+		})
+	}
+}
+
+// An account is its provider and subject. The same subject at another provider
+// is someone else, and a changed address is still the same person.
+func TestAccountIsProviderAndSubject(t *testing.T) {
+	a := newApp(t, nil)
+	id := func(provider string, stub *oidcstub.Provider) int64 {
+		t.Helper()
+		b := a.browser()
+		b.signIn(provider, stub, stub.Users[0].Subject)
+		v := b.viewer()
+		if v == nil {
+			t.Fatalf("%s: not signed in", provider)
+		}
+		return v.User.ID
+	}
+	a.stub.Users = []oidcstub.User{{Subject: "same", Name: "One", Email: "one@example.org", EmailVerified: true}}
+	a.other.Users = []oidcstub.User{{Subject: "same", Name: "Two", Email: "one@example.org", EmailVerified: true}}
+	one, two := id("stub", a.stub), id("other", a.other)
+	if one == two {
+		t.Fatal("two providers' equal subjects reached one account")
+	}
+	a.stub.Users[0].Email = "moved@example.org"
+	if got := id("stub", a.stub); got != one {
+		t.Fatalf("after a change of address: account %d, want %d", got, one)
+	}
+}
+
+// What the provider wants from the person is said plainly.
+func TestProviderNeedsInteraction(t *testing.T) {
+	a := newApp(t, nil)
+	b := a.browser()
+	for _, e := range []string{"interaction_required", "login_required", "consent_required"} {
+		resp, body := b.get("/auth/stub/callback?error=" + e)
+		if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(body, "One more step at Stub") || strings.Contains(body, e) {
+			t.Errorf("%s: %d", e, resp.StatusCode)
+		}
 	}
 }
 

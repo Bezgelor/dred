@@ -271,8 +271,9 @@ needs the author's permission; DRED mirrors only what the licence allows (decisi
 * **Its own accounts, with OIDC providers (decisions 1 and 11).** DRED keeps its own users, roles, audit log and
   2-step verification (TOTP), so it works with no Bezgelor installed. Sign-in is OpenID Connect against any
   configured provider: a Bezgelor server (the portal gains an OIDC provider endpoint: discovery document, JWKS,
-  authorisation and token endpoints, PKCE; it hands over an opaque account id, a display name and a verified
-  email, nothing else), GitHub, or a local password. Accounts are keyed on provider plus subject, so signing in
+  authorisation and token endpoints, PKCE; it hands over an opaque account id and a verified
+  email, nothing else), GitHub, or a local password. An OIDC sign-in counts only when the provider says the email is
+  verified. Accounts are keyed on provider plus subject, so signing in
   with two providers is an explicit link, never an automatic merge on email. A provider that hands over no name (a
   Bezgelor account has only an email, which is never shown) leads to a page that asks for a public name, once,
   before anything else. Publishing still requires 2-step
