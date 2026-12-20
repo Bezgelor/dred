@@ -6,9 +6,9 @@ mod update;
 
 use dred_core::api::{Client, Project, ProjectList, Release, Search};
 use dred_core::folders::{self, Candidate};
-use dred_core::manager::{Checked, Folder, Manager, Outdated};
+use dred_core::manager::{Checked, Folder, Manager, ModTrouble, Outdated};
 use dred_core::record::Keys;
-use dred_core::state::{self, Installed};
+use dred_core::state::{self, Installed, InstalledMod, Prefs};
 use dred_core::toc::CLIENT_API;
 use serde::Serialize;
 use std::path::PathBuf;
@@ -39,6 +39,13 @@ struct Overview {
     addons_dir: Option<PathBuf>,
     installed: Vec<Installed>,
     outdated: Vec<Outdated>,
+    /// Where native mods go, the ones there, and those whose files are not as they were placed.
+    client_dir: Option<PathBuf>,
+    mods: Vec<InstalledMod>,
+    mod_trouble: Vec<ModTrouble>,
+    /// The game runs under Wine here, which loads a mod only when told to.
+    wine: bool,
+    prefs: Prefs,
     client_api: i64,
     version: &'static str,
     /// This build looks for new versions of itself.
@@ -53,6 +60,11 @@ async fn overview(app: State<'_, App>) -> Answer<Overview> {
         addons_dir: m.state.addons_dir.clone(),
         installed: m.state.installed.clone(),
         outdated: m.outdated(),
+        client_dir: m.state.client_dir.clone(),
+        mods: m.state.mods.clone(),
+        mod_trouble: m.mod_trouble(),
+        wine: !cfg!(windows),
+        prefs: m.state.prefs.clone(),
         client_api: CLIENT_API,
         version: env!("CARGO_PKG_VERSION"),
         self_update: update::Source::built_in().is_some(),
@@ -67,6 +79,16 @@ fn find_folders() -> Vec<Candidate> {
 #[tauri::command]
 async fn set_addons_dir(app: State<'_, App>, path: String) -> Answer<()> {
     app.manager.lock().await.set_addons_dir(PathBuf::from(path)).map_err(text)
+}
+
+#[tauri::command]
+fn find_clients() -> Vec<Candidate> {
+    folders::clients()
+}
+
+#[tauri::command]
+async fn set_client_dir(app: State<'_, App>, path: String) -> Answer<()> {
+    app.manager.lock().await.set_client_dir(&PathBuf::from(path)).map_err(text)
 }
 
 #[tauri::command]
@@ -112,6 +134,31 @@ async fn install_version(app: State<'_, App>, id: String, version: String) -> An
     app.manager.lock().await.install_version(&id, &version).await.map_err(text)
 }
 
+/// Installs a native mod. `agreed` is the file list the player was shown and
+/// accepted; the core refuses anything beyond it.
+#[tauri::command]
+async fn install_mod(
+    app: State<'_, App>,
+    id: String,
+    channel: String,
+    version: Option<String>,
+    agreed: Option<Vec<String>>,
+) -> Answer<String> {
+    let mut m = app.manager.lock().await;
+    m.install_mod(&id, &channel, version.as_deref(), agreed.as_deref()).await.map_err(text)
+}
+
+#[tauri::command]
+async fn set_disabled(app: State<'_, App>, id: String, disabled: bool) -> Answer<()> {
+    app.manager.lock().await.set_disabled(&id, disabled).map_err(text)
+}
+
+/// Removes a native mod, and names the files left because they were changed.
+#[tauri::command]
+async fn remove_mod(app: State<'_, App>, id: String) -> Answer<Vec<String>> {
+    app.manager.lock().await.remove_mod(&id).map_err(text)
+}
+
 #[tauri::command]
 async fn set_held(app: State<'_, App>, id: String, held: bool) -> Answer<()> {
     app.manager.lock().await.set_held(&id, held).map_err(text)
@@ -128,11 +175,20 @@ async fn updates(app: State<'_, App>) -> Answer<Checked> {
 }
 
 #[tauri::command]
-async fn update_all(app: State<'_, App>) -> Answer<Vec<String>> {
+async fn set_prefs(app: State<'_, App>, prefs: Prefs) -> Answer<()> {
+    app.manager.lock().await.set_prefs(prefs).map_err(text)
+}
+
+/// Installs the waiting updates; with `auto`, only those the player wants unasked.
+#[tauri::command]
+async fn update_all(app: State<'_, App>, auto: bool) -> Answer<Vec<String>> {
     let mut m = app.manager.lock().await;
     let mut done = Vec::new();
     for u in m.updates().await.map_err(text)? {
-        match m.install(&u.project, &u.channel).await {
+        if auto && !m.unasked(&u) {
+            continue;
+        }
+        match m.update(&u).await {
             Ok(names) => done.extend(names),
             Err(e) => done.push(format!("{}: {e}", u.name)),
         }
@@ -253,9 +309,15 @@ pub fn run() {
             details,
             install,
             install_version,
+            find_clients,
+            set_client_dir,
+            install_mod,
+            set_disabled,
+            remove_mod,
             set_held,
             set_channel,
             updates,
+            set_prefs,
             update_all,
             rollback,
             remove,

@@ -60,7 +60,7 @@ fn walk(dir: &Path, rel: &str, out: &mut Vec<FileSum>) -> io::Result<()> {
     Ok(())
 }
 
-fn hash_file(p: &Path) -> io::Result<(String, u64)> {
+pub(crate) fn hash_file(p: &Path) -> io::Result<(String, u64)> {
     let mut f = fs::File::open(p)?;
     let mut h = Sha256::new();
     let size = io::copy(&mut f, &mut h)?;

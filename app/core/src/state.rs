@@ -1,6 +1,7 @@
 //! What the app remembers, in its own data folder: the server, the addons
 //! folder, and what it manages there.
 
+use crate::api::ReleaseFile;
 use crate::error::Result;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -15,11 +16,53 @@ pub struct State {
     pub server: String,
     pub addons_dir: Option<PathBuf>,
     pub installed: Vec<Installed>,
+    /// The folder that holds WildStar64.exe, where native mods go.
+    pub client_dir: Option<PathBuf>,
+    pub mods: Vec<InstalledMod>,
+    pub prefs: Prefs,
+}
+
+/// What the player chose on the Settings page.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Prefs {
+    /// Hours between looks for updates while the app is open; 0 looks only at its start.
+    pub check_hours: u32,
+    /// Installs the updates a look finds without being asked.
+    pub auto_update: bool,
+    /// Native mods too, but never one whose update places more files.
+    pub auto_native: bool,
+    /// The channel a new install takes its versions from.
+    pub channel: String,
+    /// Earlier versions kept of each addon.
+    pub keep_backups: usize,
+    /// Removing an addon removes its saved settings too.
+    pub delete_saves: bool,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Prefs {
+            check_hours: 1,
+            auto_update: false,
+            auto_native: false,
+            channel: "release".into(),
+            keep_backups: 3,
+            delete_saves: false,
+        }
+    }
 }
 
 impl Default for State {
     fn default() -> Self {
-        State { server: DEFAULT_SERVER.to_string(), addons_dir: None, installed: Vec::new() }
+        State {
+            server: DEFAULT_SERVER.to_string(),
+            addons_dir: None,
+            installed: Vec::new(),
+            client_dir: None,
+            mods: Vec::new(),
+            prefs: Prefs::default(),
+        }
     }
 }
 
@@ -55,6 +98,34 @@ pub struct Backup {
     pub at: u64,
 }
 
+/// One native mod the app manages (spec 1.4).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct InstalledMod {
+    pub project: String,
+    pub name: String,
+    pub version: String,
+    pub channel: String,
+    /// The files it placed in the client folder, as their release declares them.
+    pub files: Vec<ReleaseFile>,
+    /// The folders made for them, outermost first.
+    pub dirs: Vec<String>,
+    /// Its program files are renamed, so that the game does not load them.
+    pub disabled: bool,
+    pub held: bool,
+    pub at: u64,
+    pub backups: Vec<ModBackup>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ModBackup {
+    pub version: String,
+    pub files: Vec<ReleaseFile>,
+    pub path: PathBuf,
+    pub at: u64,
+}
+
 impl State {
     /// Reads the state file; a missing file is a first start.
     pub fn load(path: &Path) -> Result<State> {
@@ -86,6 +157,10 @@ impl State {
 
     pub fn get_mut(&mut self, project: &str) -> Option<&mut Installed> {
         self.installed.iter_mut().find(|i| i.project == project)
+    }
+
+    pub fn native(&self, project: &str) -> Option<&InstalledMod> {
+        self.mods.iter().find(|m| m.project == project)
     }
 
     /// The project that owns an addon folder, if any (case ignored, as on Windows).

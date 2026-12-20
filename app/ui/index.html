@@ -18,7 +18,7 @@
   <main class="main">
     <div class="top" id="top">
       <form class="search" id="search-form"><input id="search-q" type="search" placeholder="Search WildStar addons…" aria-label="Search WildStar addons" autocomplete="off"><button class="btn ghost" type="submit">Search</button></form>
-      <nav class="tabs" aria-label="Addons"><button type="button" class="on" data-view="installed">My Addons<span class="b" id="update-count" hidden></span></button><button type="button" data-view="discover">Discover</button><button type="button" data-view="browse">Browse</button></nav>
+      <nav class="tabs" aria-label="Addons"><button type="button" class="on" data-view="installed">My Addons<span class="b" id="update-count" hidden></span></button><button type="button" data-view="discover">Discover</button><button type="button" data-view="browse">Browse</button><button type="button" data-view="mods">Native mods<span class="b" id="mods-count" hidden></span></button></nav>
     </div>
     <div class="scroll" id="scroll">
       <div class="banner offer" id="app-update" hidden></div>
@@ -32,20 +32,30 @@
         <div id="browse-rows"></div>
         <div class="pager"><button class="btn ghost" id="prev" hidden>‹ Back</button><span id="page-info"></span><button class="btn ghost" id="next" hidden>More ›</button></div>
       </section>
+      <section class="view" id="view-mods" hidden><div id="mods-body"></div></section>
       <section class="view" id="view-page" hidden><div id="page-body"></div></section>
       <section class="view" id="view-activity" hidden>
         <h2>Activity</h2>
         <div class="card log" id="log" aria-live="polite"><span class="dim">Nothing yet.</span></div>
       </section>
       <section class="view" id="view-settings" hidden>
-        <h2>Game folder</h2>
+        <h2>Addons folder</h2>
         <p class="note">In use: <b id="addons-dir">not chosen</b></p>
-        <p class="note">DRED installs addons only into WildStar's Addons folder. These look like WildStar on this computer:</p>
+        <p class="note">DRED puts addons only into WildStar's Addons folder. These look like WildStar on this computer:</p>
         <div class="rows" id="folder-rows"></div>
         <div class="bar"><button class="btn ghost" type="button" id="pick">Choose a folder…</button></div>
         <form class="search" id="folder-form"><input id="folder-path" placeholder="Or type the full path of an Addons folder" aria-label="Full path of an Addons folder" autocomplete="off"><button class="btn ghost" type="submit">Use this folder</button></form>
+        <h2>Client folder</h2>
+        <p class="note">In use: <b id="client-dir">not chosen</b></p>
+        <p class="note">Only native mods need it: the folder that holds WildStar64.exe.</p>
+        <div class="rows" id="client-rows"></div>
+        <div class="bar"><button class="btn ghost" type="button" id="pick-client">Choose a folder…</button></div>
+        <h2>Updates</h2>
+        <div class="prefs" id="prefs-updates"></div>
+        <h2>Addons</h2>
+        <div class="prefs" id="prefs-addons"></div>
         <h2>Trust</h2>
-        <p class="note">Every addon is checked against DRED's signature and its published hash before a file is written. The old version is kept for rollback.</p>
+        <p class="note">Everything is checked against DRED's signature and its published hash before a file is written. The old version is kept for rollback.</p>
         <p class="note" id="self-update" hidden>This build of DRED does not update itself.</p>
       </section>
     </div>

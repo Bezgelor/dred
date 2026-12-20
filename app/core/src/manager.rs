@@ -7,7 +7,7 @@ use crate::error::{Error, Result};
 use crate::fingerprint::{fingerprint_dir, sha256_hex};
 use crate::record::Keys;
 use crate::settings;
-use crate::state::{self, Backup, Installed, State};
+use crate::state::{self, Backup, Installed, Prefs, State};
 use crate::toc::{self, CLIENT_API};
 use crate::version::{accepts, Version, CHANNELS};
 use serde::Serialize;
@@ -16,8 +16,11 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-/// Backups kept per addon.
-pub const KEEP_BACKUPS: usize = 3;
+mod native;
+pub use native::{ModTrouble, CLIENT_BUILD};
+
+/// The most backups the player can have kept per addon. At least one is.
+pub const MAX_BACKUPS: usize = 10;
 
 /// The saved settings inside a backup: a dot name, which no addon folder has.
 const SETTINGS: &str = ".settings";
@@ -49,6 +52,19 @@ pub struct Update {
     pub channel: String,
     /// What the update brings, the newest first. Empty if the list could not be read.
     pub changes: Vec<Change>,
+    /// It is a native mod; with `asks`, one whose new version places files the
+    /// player has not agreed to.
+    pub native: bool,
+    pub asks: bool,
+}
+
+/// An installed native mod whose version DRED has withdrawn (spec 1.4).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Withdrawn {
+    pub project: String,
+    pub name: String,
+    pub version: String,
+    pub reason: String,
 }
 
 /// What a look at the server finds for the addons the app manages.
@@ -56,6 +72,7 @@ pub struct Update {
 pub struct Checked {
     pub updates: Vec<Update>,
     pub listings: Vec<Listing>,
+    pub withdrawn: Vec<Withdrawn>,
 }
 
 /// What the server lists for one of them, held ones too. An addon it no longer has is not here.
@@ -104,6 +121,21 @@ impl Manager {
     /// The keys releases are checked against.
     pub fn keys(&self) -> Keys {
         self.keys.clone()
+    }
+
+    /// Takes the player's choices from the Settings page.
+    pub fn set_prefs(&mut self, p: Prefs) -> Result<()> {
+        if !CHANNELS.contains(&p.channel.as_str()) {
+            return Err(Error::Refused(format!("{:?} is not a channel", p.channel)));
+        }
+        self.state.prefs = Prefs { keep_backups: p.keep_backups.clamp(1, MAX_BACKUPS), ..p };
+        self.save()
+    }
+
+    /// Whether the player wants this update installed without being asked.
+    pub fn unasked(&self, u: &Update) -> bool {
+        let p = &self.state.prefs;
+        p.auto_update && (!u.native || (p.auto_native && !u.asks))
     }
 
     pub fn save(&self) -> Result<()> {
@@ -223,6 +255,9 @@ impl Manager {
 
     /// Holds an addon at the version it has, or lets it be updated again.
     pub fn set_held(&mut self, project: &str, held: bool) -> Result<()> {
+        if self.state.native(project).is_some() {
+            return self.change_mod(project, |m| m.held = held);
+        }
         let i = self.state.get_mut(project).ok_or_else(|| Error::Refused(format!("{project} is not installed")))?;
         i.held = held;
         self.save()
@@ -233,6 +268,9 @@ impl Manager {
     pub fn set_channel(&mut self, project: &str, channel: &str) -> Result<()> {
         if !CHANNELS.contains(&channel) {
             return Err(Error::Refused(format!("{channel:?} is not a channel")));
+        }
+        if self.state.native(project).is_some() {
+            return self.change_mod(project, |m| m.channel = channel.to_string());
         }
         let i = self.state.get_mut(project).ok_or_else(|| Error::Refused(format!("{project} is not installed")))?;
         i.channel = channel.to_string();
@@ -284,7 +322,7 @@ impl Manager {
         }
         if p.kind != "addon" {
             return Err(Error::Refused(format!(
-                "{} is a native mod; installing those comes in a later version of the app",
+                "{} is a native mod; install it from its own page, where you can see what it places",
                 p.name
             )));
         }
@@ -302,7 +340,13 @@ impl Manager {
         }
         for d in &r.dependencies {
             match d.kind.as_str() {
-                "incompatible" if self.state.get(&d.id).is_some() || out.iter().any(|(q, _, _)| q.id == d.id) => {
+                // A native mod is never brought in unasked; one that is here will do.
+                "required" if self.state.native(&d.id).is_some() => {}
+                "incompatible"
+                    if self.state.native(&d.id).is_some()
+                        || self.state.get(&d.id).is_some()
+                        || out.iter().any(|(q, _, _)| q.id == d.id) =>
+                {
                     return Err(Error::Refused(format!("{} does not work with {}, which is installed", p.name, d.id)));
                 }
                 "required" => {
@@ -323,6 +367,9 @@ impl Manager {
 
     /// Where a managed addon's files are: its first folder.
     pub fn folder_of(&self, id: &str) -> Result<PathBuf> {
+        if let Some(dir) = self.native_folder(id) {
+            return dir;
+        }
         let i = self.state.get(id).ok_or_else(|| Error::Refused(format!("{id} is not installed")))?;
         let dir = self.addons()?.join(i.folders.first().ok_or_else(|| Error::Refused(format!("{id} has no folder")))?);
         if !dir.is_dir() {
@@ -336,56 +383,96 @@ impl Manager {
         Ok(self.check().await?.updates)
     }
 
+    /// Installs one of the updates a check found.
+    pub async fn update(&mut self, u: &Update) -> Result<Vec<String>> {
+        if u.native {
+            return Ok(vec![self.install_mod(&u.project, &u.channel, None, None).await?]);
+        }
+        self.install(&u.project, &u.channel).await
+    }
+
     /// The updates waiting, and what the server lists for every addon the app manages.
     pub async fn check(&self) -> Result<Checked> {
         let mut out = Checked::default();
-        for i in &self.state.installed {
-            let p = match self.api.project(&i.project).await {
+        let addons = self.state.installed.iter().map(|i| (&i.project, &i.name, &i.version, &i.channel, i.held, false));
+        let mods = self.state.mods.iter().map(|m| (&m.project, &m.name, &m.version, &m.channel, m.held, true));
+        for (project, name, version, channel, held, native) in addons.chain(mods) {
+            let gone = |reason: &str| Withdrawn {
+                project: project.clone(),
+                name: name.clone(),
+                version: version.clone(),
+                reason: reason.to_string(),
+            };
+            let p = match self.api.project(project).await {
                 Ok(p) => p,
-                Err(Error::Server(404, _)) => continue, // taken down or made private
+                // Taken down or made private.
+                Err(Error::Server(404, _)) => {
+                    if native {
+                        out.withdrawn.push(gone("DRED no longer lists this mod"));
+                    }
+                    continue;
+                }
                 Err(e) => return Err(e),
             };
-            let latest = best(&p, &i.channel);
+            let latest = best(&p, channel);
             out.listings.push(Listing {
-                project: i.project.clone(),
+                project: project.clone(),
                 author: p.author.clone(),
                 icon: p.icon.clone(),
                 latest: latest.clone(),
             });
-            let (Some(to), Some(from)) = (latest, Version::parse(&i.version)) else { continue };
-            if i.held {
+            let mut releases = Vec::new();
+            if native {
+                // Withdrawn program code is news the player must get: a list that cannot be read is an error.
+                releases = self.api.releases(project).await?;
+                if let Some(r) = releases.iter().find(|r| r.version == *version && r.state != "published") {
+                    out.withdrawn.push(gone(&r.withdrawn_reason));
+                }
+            }
+            let (Some(to), Some(from)) = (latest, Version::parse(version)) else { continue };
+            if held {
                 continue;
             }
             if let Some(top) = Version::parse(&to).filter(|t| *t > from) {
-                // The notes are extra: an update is offered without them too.
-                let releases = self.api.releases(&i.project).await.unwrap_or_default();
+                if !native {
+                    // The notes are extra: an update is offered without them too.
+                    releases = self.api.releases(project).await.unwrap_or_default();
+                }
+                let asks = native
+                    && !releases.iter().find(|r| r.version == to).is_some_and(|r| self.accepted(project, r, None));
                 out.updates.push(Update {
-                    changes: changes(&releases, &i.channel, from, top),
-                    project: i.project.clone(),
-                    name: i.name.clone(),
-                    from: i.version.clone(),
+                    changes: changes(&releases, channel, from, top),
+                    project: project.clone(),
+                    name: name.clone(),
+                    from: version.clone(),
                     to,
-                    channel: i.channel.clone(),
+                    channel: channel.clone(),
+                    native,
+                    asks,
                 });
             }
         }
         Ok(out)
     }
 
-    /// Checks a downloaded release and puts it in place: the file's hash and the
-    /// signed record first, then a safe extraction into staging, then the old
-    /// folders to a backup and the new ones in.
-    pub fn install_verified(&mut self, p: &Project, r: &Release, channel: &str, data: &[u8]) -> Result<()> {
+    /// Checks a downloaded release: a published one of this project, the file's
+    /// hash, and the signed record.
+    fn verified(&self, p: &Project, r: &Release, data: &[u8]) -> Result<()> {
         if r.project != p.id || r.state != "published" {
             return Err(Error::Unsafe(format!("{} {} is not a published release of {}", r.project, r.version, p.id)));
         }
         let file = r.file.as_ref().ok_or_else(|| Error::Refused(format!("{} {} has no file", p.name, r.version)))?;
-        let sum = sha256_hex(data);
-        if sum != file.sha256 {
+        if sha256_hex(data) != file.sha256 {
             return Err(Error::Unsafe(format!("{} {} does not match its published hash", p.name, r.version)));
         }
-        self.keys.check(r)?;
+        self.keys.check(r)
+    }
 
+    /// Checks a downloaded release and puts it in place: the file's hash and the
+    /// signed record first, then a safe extraction into staging, then the old
+    /// folders to a backup and the new ones in.
+    pub fn install_verified(&mut self, p: &Project, r: &Release, channel: &str, data: &[u8]) -> Result<()> {
+        self.verified(p, r, data)?;
         let addons = self.addons()?;
         let staging = Scratch::new(&addons, "staging")?;
         let x = archive::extract(data, &staging.0)?;
@@ -468,7 +555,7 @@ impl Manager {
 
         let mut backups = prev.map(|i| i.backups).unwrap_or_default();
         backups.extend(backup);
-        while backups.len() > KEEP_BACKUPS {
+        while backups.len() > self.state.prefs.keep_backups {
             let old = backups.remove(0);
             let _ = fs::remove_dir_all(&old.path);
         }
@@ -491,6 +578,9 @@ impl Manager {
     /// had then. Settings made since for other characters stay as they are. The
     /// addon is then held, or the next "update all" would undo the rollback.
     pub fn rollback(&mut self, project: &str) -> Result<String> {
+        if self.state.native(project).is_some() {
+            return self.rollback_mod(project);
+        }
         let addons = self.addons()?;
         let inst =
             self.state.get(project).cloned().ok_or_else(|| Error::Refused(format!("{project} is not installed")))?;
@@ -553,7 +643,8 @@ impl Manager {
         Ok(b.version)
     }
 
-    /// Deletes an addon's folders and its backups.
+    /// Deletes an addon's folders and its backups, and its saved settings if the
+    /// player wants that.
     pub fn remove(&mut self, project: &str) -> Result<()> {
         let addons = self.addons()?;
         let inst =
@@ -569,7 +660,11 @@ impl Manager {
         }
         let _ = fs::remove_dir_all(self.backups.join(checked(project)?));
         self.state.installed.retain(|i| i.project != project);
-        self.save()
+        self.save()?;
+        if let Some(saves) = settings::save_dir(&addons).filter(|_| self.state.prefs.delete_saves) {
+            settings::delete(&saves, &inst.folders)?;
+        }
+        Ok(())
     }
 }
 
@@ -711,21 +806,26 @@ mod tests {
     use base64::Engine;
     use ed25519_dalek::{Signer, SigningKey};
 
-    struct Fixture {
-        _dir: tempfile::TempDir,
-        addons: PathBuf,
-        key: SigningKey,
-        m: Manager,
+    pub(super) struct Fixture {
+        pub(super) _dir: tempfile::TempDir,
+        pub(super) addons: PathBuf,
+        pub(super) key: SigningKey,
+        pub(super) m: Manager,
     }
 
-    fn fixture() -> Fixture {
+    pub(super) fn fixture() -> Fixture {
         let dir = tempfile::tempdir().unwrap();
         let addons = dir.path().join("Addons");
         fs::create_dir(&addons).unwrap();
         let key = SigningKey::from_bytes(&[7u8; 32]);
         let mut keys = Keys::default();
         keys.add("k1", &B64.encode(key.verifying_key().to_bytes())).unwrap();
-        let state = State { server: "http://127.0.0.1:9".into(), addons_dir: Some(addons.clone()), installed: vec![] };
+        let state = State {
+            server: "http://127.0.0.1:9".into(),
+            addons_dir: Some(addons.clone()),
+            installed: vec![],
+            ..Default::default()
+        };
         let m = Manager::new(state, dir.path().join("data/state.json"), dir.path().join("data/backups"), keys).unwrap();
         Fixture { _dir: dir, addons, key, m }
     }
@@ -734,7 +834,7 @@ mod tests {
         Project { id: "kit".into(), name: "Kit".into(), kind: "addon".into(), ..Default::default() }
     }
 
-    fn release(key: &SigningKey, version: &str, data: &[u8]) -> Release {
+    pub(super) fn release(key: &SigningKey, version: &str, data: &[u8]) -> Release {
         let sha = sha256_hex(data);
         let at = "2026-12-18T10:00:00Z";
         let rec = Record { project: "kit", version, channel: "release", sha256: &sha, published_at: at };
@@ -849,6 +949,44 @@ mod tests {
         {
             assert_eq!(fs::read_to_string(saves.join(name)).unwrap(), body, "{name}");
         }
+    }
+
+    #[test]
+    fn follows_the_preferences() {
+        let mut f = fixture();
+        let saves = f.addons.parent().unwrap().join("AddonSaveData/acct");
+        fs::create_dir_all(&saves).unwrap();
+        fs::write(saves.join("Kit_0_Acct.xml"), "mine").unwrap();
+        fs::write(saves.join("Other_0_Acct.xml"), "other").unwrap();
+        assert!(f.m.set_prefs(Prefs { channel: "nightly".into(), ..Default::default() }).is_err());
+        f.m.set_prefs(Prefs { keep_backups: 0, ..Default::default() }).unwrap();
+        for v in ["1.0.0", "1.1.0", "1.2.0"] {
+            let z = make_zip(&[("Kit/toc.xml", v.as_bytes())]);
+            let r = release(&f.key, v, &z);
+            f.m.install_verified(&project(), &r, "release", &z).unwrap();
+        }
+        assert_eq!(f.m.state.get("kit").unwrap().backups.len(), 1, "at least one is kept");
+        f.m.set_prefs(Prefs { delete_saves: true, ..Default::default() }).unwrap();
+        assert!(State::load(&f.m.state_path).unwrap().prefs.delete_saves, "saved");
+        f.m.remove("kit").unwrap();
+        assert!(!saves.join("Kit_0_Acct.xml").exists());
+        assert!(saves.join("Other_0_Acct.xml").exists());
+
+        let u = |native, asks| Update {
+            project: "kit".into(),
+            name: String::new(),
+            from: String::new(),
+            to: String::new(),
+            channel: "release".into(),
+            changes: vec![],
+            native,
+            asks,
+        };
+        assert!(!f.m.unasked(&u(false, false)), "off until the player turns it on");
+        f.m.set_prefs(Prefs { auto_update: true, ..Default::default() }).unwrap();
+        assert!(f.m.unasked(&u(false, false)) && !f.m.unasked(&u(true, false)));
+        f.m.set_prefs(Prefs { auto_update: true, auto_native: true, ..Default::default() }).unwrap();
+        assert!(f.m.unasked(&u(true, false)) && !f.m.unasked(&u(true, true)));
     }
 
     #[test]

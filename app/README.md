@@ -1,7 +1,7 @@
 # The DRED app
 
 The desktop app of spec section 6: it finds WildStar's addons folder, adopts the addons already in it, and installs,
-updates, rolls back and removes addons from a DRED server. Tauri 2, with the core in Rust and a plain TypeScript UI.
+updates, rolls back and removes addons from a DRED server, and native mods in the client folder. Tauri 2, with the core in Rust and a plain TypeScript UI.
 
 | Folder | What it holds |
 |---|---|
@@ -45,5 +45,4 @@ refuses; it needs the GUI libraries.
 
 ## Not yet in it
 
-Native mods (with the player's consent screen), an installer for macOS, the launcher and client set-up of
-spec 6.4, and code signing.
+An installer for macOS, the launcher and client set-up of spec 6.4, and code signing.

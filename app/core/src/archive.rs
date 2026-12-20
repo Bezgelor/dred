@@ -2,6 +2,7 @@
 //! itself, whatever the server checked). Files are written only into a fresh
 //! staging folder; the manager moves them into place afterwards.
 
+use crate::api::ReleaseFile;
 use crate::error::{Error, Result};
 use crate::fingerprint::{folder_sum, FileSum};
 use sha2::{Digest, Sha256};
@@ -34,7 +35,7 @@ pub fn safe_name(name: &str) -> bool {
 }
 
 /// Names Windows will not create, whatever the extension.
-fn reserved(el: &str) -> bool {
+pub(crate) fn reserved(el: &str) -> bool {
     let stem = el.split('.').next().unwrap_or("").to_ascii_uppercase();
     matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
         || (stem.len() == 4
@@ -48,6 +49,44 @@ fn reserved(el: &str) -> bool {
 /// must sit inside a top-level folder; links, unsafe names, names that differ
 /// only in case and archives over the limits are refused.
 pub fn extract(data: &[u8], staging: &Path) -> Result<Extracted> {
+    let files = unpack(data, staging, |name, parts| {
+        if parts.len() < 2 {
+            return Err(Error::Unsafe(format!("{name} is not inside an addon folder")));
+        }
+        if parts[0].starts_with('.') {
+            return Err(Error::Unsafe(format!("{name}: an addon folder cannot start with a dot")));
+        }
+        Ok(())
+    })?;
+    let folders: BTreeSet<String> = files.iter().filter_map(|f| f.path.split('/').next()).map(str::to_string).collect();
+    let lower: HashSet<String> = folders.iter().map(|f| f.to_lowercase()).collect();
+    if lower.len() < folders.len() {
+        return Err(Error::Unsafe("the zip holds addon folders that differ only in case".into()));
+    }
+    let folder_sha256 = folder_sum(&files);
+    Ok(Extracted { folders: folders.into_iter().collect(), files, folder_sha256 })
+}
+
+/// Extracts a native mod's zip into `staging`, which must be an empty folder.
+/// It must hold exactly the files its release declares, with their hashes.
+pub fn extract_declared(data: &[u8], staging: &Path, declared: &[ReleaseFile]) -> Result<()> {
+    let files = unpack(data, staging, |name, _| {
+        if declared.iter().any(|d| d.name == name) {
+            return Ok(());
+        }
+        Err(Error::Unsafe(format!("{name} is not among the files the release declares")))
+    })?;
+    for d in declared {
+        if !files.iter().any(|f| f.path == d.name && f.sha256 == d.sha256) {
+            return Err(Error::Unsafe(format!("{} is missing or not the file the release declares", d.name)));
+        }
+    }
+    Ok(())
+}
+
+/// Writes a zip's files into `staging`, each once `allow` has let its name
+/// through. Links, unsafe names and archives over the limits are refused.
+fn unpack(data: &[u8], staging: &Path, allow: impl Fn(&str, &[&str]) -> Result<()>) -> Result<Vec<FileSum>> {
     if fs::read_dir(staging)?.next().is_some() {
         return Err(Error::Refused("the staging folder is not empty".into()));
     }
@@ -58,7 +97,6 @@ pub fn extract(data: &[u8], staging: &Path) -> Result<Extracted> {
     if zip.len() > MAX_ENTRIES {
         return Err(Error::Unsafe(format!("the zip holds more than {MAX_ENTRIES} entries")));
     }
-    let mut folders = BTreeSet::new();
     let mut seen = HashSet::new();
     let mut files = Vec::new();
     let mut left = MAX_EXPANDED;
@@ -81,13 +119,7 @@ pub fn extract(data: &[u8], staging: &Path) -> Result<Extracted> {
         if f.is_dir() {
             continue;
         }
-        if parts.len() < 2 {
-            return Err(Error::Unsafe(format!("{name} is not inside an addon folder")));
-        }
-        if parts[0].starts_with('.') {
-            return Err(Error::Unsafe(format!("{name}: an addon folder cannot start with a dot")));
-        }
-        folders.insert(parts[0].to_string());
+        allow(&name, &parts)?;
         let dest = parts.iter().fold(staging.to_path_buf(), |p, el| p.join(el));
         if let Some(dir) = dest.parent() {
             fs::create_dir_all(dir)?;
@@ -115,12 +147,7 @@ pub fn extract(data: &[u8], staging: &Path) -> Result<Extracted> {
     if files.is_empty() {
         return Err(Error::Unsafe("the zip holds no files".into()));
     }
-    let lower: HashSet<String> = folders.iter().map(|f| f.to_lowercase()).collect();
-    if lower.len() < folders.len() {
-        return Err(Error::Unsafe("the zip holds addon folders that differ only in case".into()));
-    }
-    let folder_sha256 = folder_sum(&files);
-    Ok(Extracted { folders: folders.into_iter().collect(), files, folder_sha256 })
+    Ok(files)
 }
 
 #[cfg(test)]

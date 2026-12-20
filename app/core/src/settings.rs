@@ -56,6 +56,27 @@ pub fn copy(from: &Path, to: &Path, addons: &[String]) -> Result<usize> {
     Ok(n)
 }
 
+/// Deletes the settings files of `addons` below `dir`, and returns how many.
+pub fn delete(dir: &Path, addons: &[String]) -> Result<usize> {
+    let entries = match fs::read_dir(dir) {
+        Ok(d) => d,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(e) => return Err(e.into()),
+    };
+    let mut n = 0;
+    for e in entries {
+        let e = e?;
+        let kind = e.file_type()?;
+        if kind.is_dir() {
+            n += delete(&e.path(), addons)?;
+        } else if kind.is_file() && e.file_name().to_str().is_some_and(|f| addons.iter().any(|a| belongs(f, a))) {
+            fs::remove_file(e.path())?;
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

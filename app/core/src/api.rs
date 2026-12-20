@@ -75,7 +75,19 @@ pub struct Release {
     pub published_at: String,
     pub signed: Option<Signature>,
     pub folder_sha256: String,
+    /// For a native mod: the client build it targets, and every file it installs
+    /// in the client folder.
     pub client_build: i64,
+    pub files: Vec<ReleaseFile>,
+}
+
+/// One file of a native mod, by its name in the client folder.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReleaseFile {
+    pub name: String,
+    pub sha256: String,
+    pub size: u64,
 }
 
 /// How DRED built it from source, when it did.
@@ -84,6 +96,8 @@ pub struct Release {
 pub struct Build {
     pub tag: String,
     pub commit: String,
+    pub commit_url: String,
+    pub log_url: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -128,6 +142,8 @@ pub struct Search {
     pub category: String,
     /// "updated" (the server's default), "downloads" or "name".
     pub sort: String,
+    /// "addon" or "native"; empty for both.
+    pub kind: String,
     /// Only projects with a version made for the client's API version.
     pub fits_client: bool,
     pub page: i64,
@@ -182,7 +198,7 @@ impl Client {
     /// A page of the catalogue.
     pub async fn projects(&self, s: &Search) -> Result<ProjectList> {
         let mut query = vec![("page", s.page.max(1).to_string())];
-        for (name, value) in [("q", &s.q), ("category", &s.category), ("sort", &s.sort)] {
+        for (name, value) in [("q", &s.q), ("category", &s.category), ("sort", &s.sort), ("kind", &s.kind)] {
             if !value.is_empty() {
                 query.push((name, value.clone()));
             }

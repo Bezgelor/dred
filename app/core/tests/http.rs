@@ -137,7 +137,8 @@ async fn adopt_install_update_and_refuse() {
 
     let mut keys = Keys::default();
     keys.add("k1", &B64.encode(d.key.verifying_key().to_bytes())).unwrap();
-    let state = State { server: base.clone(), addons_dir: Some(addons.clone()), installed: vec![] };
+    let state =
+        State { server: base.clone(), addons_dir: Some(addons.clone()), installed: vec![], ..Default::default() };
     let mut mgr =
         Manager::new(state, dir.path().join("data/state.json"), dir.path().join("data/backups"), keys).unwrap();
 
@@ -295,4 +296,86 @@ async fn adopt_install_update_and_refuse() {
     mgr.scan().await.unwrap();
     assert!(mgr.state.get("lib").is_none());
     assert!(mgr.state.get("kit").is_some());
+}
+
+#[tokio::test]
+async fn native_mods() {
+    let routes: Routes = Arc::default();
+    let base = serve(routes.clone());
+    let d = Dred { base: base.clone(), routes, key: SigningKey::from_bytes(&[3u8; 32]) };
+    let dir = tempfile::tempdir().unwrap();
+    let client = dir.path().join("Client64");
+    fs::create_dir(&client).unwrap();
+    fs::write(client.join("WildStar64.exe"), "game").unwrap();
+    let mut keys = Keys::default();
+    keys.add("k1", &B64.encode(d.key.verifying_key().to_bytes())).unwrap();
+    let state = State { server: base.clone(), ..Default::default() };
+    let mut mgr =
+        Manager::new(state, dir.path().join("data/state.json"), dir.path().join("data/backups"), keys).unwrap();
+
+    // Publishes a version of these files; the list holds it as `state`.
+    let list = std::cell::RefCell::new(Vec::<serde_json::Value>::new());
+    let publish = |version: &str, files: &[(&str, &str)]| {
+        let zip = zip_of(files);
+        d.release("light", version, &zip, &zip, serde_json::json!([]));
+        let path = format!("/api/v1/projects/light/releases/{version}");
+        let mut r: serde_json::Value = serde_json::from_slice(&d.routes.lock().unwrap()[&path]).unwrap();
+        r["client_build"] = 16042.into();
+        r["files"] = files
+            .iter()
+            .map(|(n, b)| serde_json::json!({ "name": n, "sha256": sha256_hex(b.as_bytes()), "size": b.len() }))
+            .collect();
+        d.put(&path, serde_json::to_vec(&r).unwrap());
+        list.borrow_mut().push(r);
+        let all = serde_json::json!({ "releases": *list.borrow() });
+        d.put("/api/v1/projects/light/releases", serde_json::to_vec(&all).unwrap());
+        d.project("light", "native", &[("release", version)]);
+    };
+    let agreed = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+    publish("1.0.0", &[("version.dll", "one")]);
+
+    let yes = agreed(&["version.dll"]);
+    let err = mgr.install_mod("light", "release", None, Some(&yes)).await.unwrap_err().to_string();
+    assert!(err.contains("client folder"), "{err}");
+    mgr.set_client_dir(&client).unwrap();
+    let err = mgr.install_mod("light", "release", None, None).await.unwrap_err().to_string();
+    assert!(err.contains("not agreed"), "{err}");
+    assert_eq!(mgr.install_mod("light", "release", None, Some(&yes)).await.unwrap(), "LIGHT 1.0.0");
+    assert_eq!(read(&client, "version.dll"), "one");
+    assert!(mgr.state.installed.is_empty(), "kept apart from addons");
+    let c = mgr.check().await.unwrap();
+    assert!(c.updates.is_empty() && c.withdrawn.is_empty());
+    assert_eq!(c.listings.len(), 1);
+
+    // The same files: updated like an addon.
+    publish("1.1.0", &[("version.dll", "two")]);
+    let u = mgr.updates().await.unwrap().remove(0);
+    assert!(u.native && !u.asks);
+    assert_eq!(mgr.update(&u).await.unwrap(), vec!["LIGHT 1.1.0"]);
+    assert_eq!(read(&client, "version.dll"), "two");
+
+    // One file more: the player is asked again.
+    publish("1.2.0", &[("version.dll", "three"), ("extra.dll", "e")]);
+    let u = mgr.updates().await.unwrap().remove(0);
+    assert!(u.asks);
+    assert!(mgr.update(&u).await.is_err());
+    assert_eq!(read(&client, "version.dll"), "two");
+
+    // An older one, picked by hand, stays.
+    assert_eq!(mgr.install_mod("light", "release", Some("1.0.0"), Some(&yes)).await.unwrap(), "LIGHT 1.0.0");
+    assert!(mgr.state.native("light").unwrap().held);
+    assert!(mgr.updates().await.unwrap().is_empty());
+
+    // Withdrawn: told, though it is held. So too when the whole mod is gone.
+    list.borrow_mut()[0]["state"] = "withdrawn".into();
+    list.borrow_mut()[0]["withdrawn_reason"] = "unsafe".into();
+    let all = serde_json::json!({ "releases": *list.borrow() });
+    d.put("/api/v1/projects/light/releases", serde_json::to_vec(&all).unwrap());
+    let w = mgr.check().await.unwrap().withdrawn;
+    assert_eq!((w.len(), w[0].version.as_str(), w[0].reason.as_str()), (1, "1.0.0", "unsafe"));
+    d.routes.lock().unwrap().remove("/api/v1/projects/light");
+    assert_eq!(mgr.check().await.unwrap().withdrawn.len(), 1);
+    assert_eq!(mgr.folder_of("light").unwrap(), client);
+    mgr.remove_mod("light").unwrap();
+    assert_eq!(fs::read_dir(&client).unwrap().count(), 1);
 }

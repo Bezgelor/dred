@@ -61,6 +61,75 @@ pub fn from_prefix(out: &mut Vec<Candidate>, prefix: &Path, source: &str) {
     }
 }
 
+/// WildStar's program, which the client folder is known by.
+const CLIENT_EXE: &str = "WildStar64.exe";
+
+/// The folder that holds WildStar64.exe, given it or the install folder above it.
+pub fn client_dir(picked: &Path) -> Option<PathBuf> {
+    [picked.to_path_buf(), picked.join("Client64")].into_iter().find(|d| d.join(CLIENT_EXE).is_file())
+}
+
+/// Every client folder found on this machine, best first.
+pub fn clients() -> Vec<Candidate> {
+    let mut out = Vec::new();
+    if cfg!(windows) {
+        for var in ["ProgramFiles(x86)", "ProgramFiles"] {
+            if let Some(p) = std::env::var_os(var).map(PathBuf::from) {
+                push_client(&mut out, &p.join("NCSOFT").join("WildStar"), "Windows");
+                push_client(&mut out, &p.join("Steam/steamapps/common/WildStar"), "Steam");
+            }
+        }
+        for p in ["C:\\WildStar", "C:\\Games\\WildStar"] {
+            push_client(&mut out, Path::new(p), "Windows");
+        }
+        return out;
+    }
+    if let Some(home) = dirs::home_dir() {
+        if let Some(p) = bezgelor_config(&home, "CLIENT_DIR") {
+            push_client(&mut out, &p, "Bezgelor install");
+        }
+        for lib in steam_libraries(&home) {
+            push_client(&mut out, &lib.join("steamapps/common/WildStar"), "Steam");
+        }
+    }
+    for (prefix, source) in prefixes() {
+        for p in ["Program Files (x86)/NCSOFT/WildStar", "Program Files/NCSOFT/WildStar", "WildStar"] {
+            push_client(&mut out, &prefix.join("drive_c").join(p), &source);
+        }
+    }
+    out
+}
+
+/// Adds an install's client folder, unless it is there under another path (a
+/// Wine prefix often links to the install).
+fn push_client(out: &mut Vec<Candidate>, install: &Path, source: &str) {
+    let Some(path) = client_dir(install) else { return };
+    let real = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    if !out.iter().any(|c| real(&c.path) == real(&path)) {
+        out.push(Candidate { path, source: source.to_string(), exists: true });
+    }
+}
+
+/// A folder named in the configuration bezgelor-linux.sh writes.
+fn bezgelor_config(home: &Path, key: &str) -> Option<PathBuf> {
+    let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+    let text = fs::read_to_string(config.join("bezgelor").join("linux.conf")).ok()?;
+    config_value(&text, key).filter(|p| !p.is_empty()).map(PathBuf::from)
+}
+
+/// Steam's library folders, its own first.
+fn steam_libraries(home: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for root in [".steam/steam", ".local/share/Steam", ".var/app/com.valvesoftware.Steam/.local/share/Steam"] {
+        let root = home.join(root);
+        out.push(root.clone());
+        if let Ok(vdf) = fs::read_to_string(root.join("steamapps").join("libraryfolders.vdf")) {
+            out.extend(library_paths(&vdf).into_iter().map(PathBuf::from));
+        }
+    }
+    out
+}
+
 /// The Wine prefixes worth looking in, most likely first.
 fn prefixes() -> Vec<(PathBuf, String)> {
     let mut out = Vec::new();
@@ -68,31 +137,18 @@ fn prefixes() -> Vec<(PathBuf, String)> {
         return out;
     };
     // The prefix bezgelor-linux.sh makes, or the one its configuration names.
-    let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
-    if let Ok(text) = fs::read_to_string(config.join("bezgelor").join("linux.conf")) {
-        if let Some(p) = config_value(&text, "PREFIX").filter(|p| !p.is_empty()) {
-            out.push((PathBuf::from(p), "Bezgelor prefix".to_string()));
-        }
+    if let Some(p) = bezgelor_config(&home, "PREFIX") {
+        out.push((p, "Bezgelor prefix".to_string()));
     }
     let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local/share"));
     out.push((data.join("bezgelor").join("prefix"), "Bezgelor prefix".to_string()));
     // Steam's Proton prefixes, in every Steam library.
-    for root in [
-        home.join(".steam/steam"),
-        home.join(".local/share/Steam"),
-        home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"),
-    ] {
-        let mut libraries = vec![root.clone()];
-        if let Ok(vdf) = fs::read_to_string(root.join("steamapps").join("libraryfolders.vdf")) {
-            libraries.extend(library_paths(&vdf).into_iter().map(PathBuf::from));
-        }
-        for lib in libraries {
-            let Ok(games) = fs::read_dir(lib.join("steamapps").join("compatdata")) else {
-                continue;
-            };
-            for g in games.flatten() {
-                out.push((g.path().join("pfx"), "Steam (Proton)".to_string()));
-            }
+    for lib in steam_libraries(&home) {
+        let Ok(games) = fs::read_dir(lib.join("steamapps").join("compatdata")) else {
+            continue;
+        };
+        for g in games.flatten() {
+            out.push((g.path().join("pfx"), "Steam (Proton)".to_string()));
         }
     }
     // CrossOver on macOS, then a plain Wine prefix.
@@ -149,6 +205,21 @@ mod tests {
         from_prefix(&mut out, d.path(), "Again");
         assert_eq!(out.len(), 1);
         assert!(out[0].exists);
+    }
+
+    #[test]
+    fn finds_the_client() {
+        let d = tempfile::tempdir().unwrap();
+        let exe = d.path().join("WildStar/Client64");
+        fs::create_dir_all(&exe).unwrap();
+        assert_eq!(client_dir(&d.path().join("WildStar")), None);
+        fs::write(exe.join(CLIENT_EXE), "").unwrap();
+        assert_eq!(client_dir(&d.path().join("WildStar")), Some(exe.clone()));
+        assert_eq!(client_dir(&exe), Some(exe.clone()));
+        let mut out = Vec::new();
+        push_client(&mut out, &d.path().join("WildStar"), "One");
+        push_client(&mut out, &exe, "Two");
+        assert_eq!(out, vec![Candidate { path: exe, source: "One".into(), exists: true }]);
     }
 
     #[test]

@@ -166,6 +166,16 @@ Rules for the class:
 8. **Withdrawal is fast:** a withdrawn native release is pulled from the feed, and the app offers to remove or roll
    back an installed copy on its next check.
 
+**In the app (built 2026-12-19, Kaihanga brought it forward for a first tester):** native mods have their own tab,
+apart from addons. The client folder is the one that holds `WildStar64.exe`; the app finds it or the player picks it. The
+consent screen names every file, and the core refuses any file the player did not agree to, so an update that adds
+one asks again. A file that is already there and is not DRED's stops the install: nothing is moved aside, which
+keeps rule 6 exact. Settings files (`.ini`, `.cfg`, `.conf`, `.json`, `.toml`) the player changed stay through
+updates, rollback and removal. Switching a mod off renames its other files to `NAME.dred-off`. A file that is missing or
+changed is shown, as an antivirus may take one. A withdrawn version is flagged on the next check, with buttons to switch
+it off, roll back or remove it. Under Wine and Proton the game loads a mod's `version.dll` only with
+`WINEDLLOVERRIDES="version=n,b"`; the app shows that line and does not set it.
+
 #### 1.4.1 Discovery-only listings (decision 9, amended 2026-12-17)
 
 An author who ships a native mod through their own channels (Discord, a GitHub release) can still be found on
@@ -578,6 +588,12 @@ styling is DRED's own.
   the website too. It is still until the mouse is over it; then its gears turn, its smoke drifts and its flask glows.
   Bezgelor's own logo, inside the title bar at the top right of both, links to the Bezgelor site. It is grey and dim until
   the mouse is over it; then it takes its colours, its gear turns, its smoke drifts and its flask bubbles.
+* **Settings** (Kaihanga, 2026-12-19, after CurseForge's, for one game): the folders; how often to check for updates
+  (every hour, 6 hours, day, or only at the start); installing updates automatically, off at first, with a switch of
+  its own for native mods (one that adds a file still asks); the channel new installs take; how many earlier versions
+  to keep (1 to 10); and whether removing an addon deletes its saved settings. All of it works only while the app is open.
+* **The website's header** shows the signed-in person's avatar in place of "Sign in": the first letter of their
+  name until Bezgelor accounts have pictures to send.
 * **Native mods** (decision 9) get a consent screen: a plain statement that the mod runs outside the game's sandbox,
   how it was built (source, tag, commit, signature), that a person read it, the exact files it places, a note that
   originals are backed up, and an unticked box that must be ticked before Install is enabled. An update that changes
@@ -654,8 +670,9 @@ releases and download counts.
    builds from source wherever the project has source.
 
 Native client mods (section 1.4, decision 9): the DRED build job, signing and the native-mod review were built with
-phase 1b. **The first release is addons only (Kaihanga, 2026-12-19):** the app's native-mod install, consent and
-uninstall, the native build runners and the first published native mod come after it.
+phase 1b. The app's install, consent and uninstall came forward (Kaihanga,
+2026-12-19, for a first tester); the CircleCI recipe and the first published native mod are next. For now an
+administrator starts each native build by hand, so no CircleCI token is kept on DRED's host.
 
 Later, after phase 2 and not yet specified: the app helping a player run their own Bezgelor server for testing and
 development (with server modules from DRED, section 1.2), so that improving the server is as easy to start as
