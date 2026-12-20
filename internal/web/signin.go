@@ -171,6 +171,17 @@ func (s *Server) userFor(r *http.Request, provider string, c auth.Claims) (catal
 	if u.Banned {
 		return catalog.User{}, signinRefusal("This account is banned.")
 	}
+	// The address may have changed at the provider: mail goes to the one it
+	// vouches for now. The audit log says that it changed, never the address.
+	if c.EmailVerified && c.Email != "" {
+		changed, err := s.store.UpdateIdentityEmail(ctx, provider, c.Subject, c.Email)
+		if err != nil {
+			return catalog.User{}, err
+		}
+		if changed {
+			s.audit(r, u.ID, "identity.email", provider+":"+c.Subject, "")
+		}
+	}
 	// Bootstrap administrators named in the configuration.
 	for _, a := range s.cfg.Admins {
 		if a == provider+":"+c.Subject {

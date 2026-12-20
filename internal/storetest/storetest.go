@@ -91,6 +91,36 @@ func testIdentitiesAreKeyedOnProviderAndSubject(t *testing.T, s catalog.Store) {
 		}
 	}
 
+	// A changed address follows on that identity and its account, and nowhere else.
+	for _, step := range []struct {
+		email string
+		want  bool
+	}{{"x@example.org", false}, {"new@example.org", true}, {"new@example.org", false}} {
+		if got, err := s.UpdateIdentityEmail(ctx, "bezgelor", "1", step.email); err != nil || got != step.want {
+			t.Errorf("address to %s: changed %v, %v, want %v", step.email, got, err, step.want)
+		}
+	}
+	if _, err := s.UpdateIdentityEmail(ctx, "bezgelor", "2", "x@example.org"); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("address of an unknown identity: err = %v, want ErrNotFound", err)
+	}
+	for id, want := range map[int64]string{a.ID: "new@example.org", b.ID: "x@example.org"} {
+		u, err := s.User(ctx, id)
+		ids, err2 := s.Identities(ctx, id)
+		if err != nil || err2 != nil || u.Email != want || len(ids) != 1 || ids[0].Email != want || !ids[0].EmailVerified {
+			t.Errorf("account %d: %q %+v (%v, %v), want %q", id, u.Email, ids, err, err2, want)
+		}
+	}
+	// A second identity with an address of its own does not change the account's.
+	if err := s.LinkIdentity(ctx, catalog.Identity{Provider: "other", Subject: "9", UserID: a.ID, Email: "second@example.org", EmailVerified: true, CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateIdentityEmail(ctx, "other", "9", "third@example.org"); err != nil {
+		t.Fatal(err)
+	}
+	if u, err := s.User(ctx, a.ID); err != nil || u.Email != "new@example.org" {
+		t.Errorf("account's address after its second identity changed: %q %v", u.Email, err)
+	}
+
 	// The same identity cannot be created twice, nor linked to another user.
 	if _, err := s.CreateUserWithIdentity(ctx, catalog.User{DisplayName: "dup", CreatedAt: now},
 		catalog.Identity{Provider: "bezgelor", Subject: "1", CreatedAt: now}); !errors.Is(err, catalog.ErrConflict) {
@@ -104,7 +134,7 @@ func testIdentitiesAreKeyedOnProviderAndSubject(t *testing.T, s catalog.Store) {
 		t.Fatal(err)
 	}
 	ids, err := s.Identities(ctx, a.ID)
-	if err != nil || len(ids) != 2 {
+	if err != nil || len(ids) != 3 {
 		t.Fatalf("identities of a: %v, %v", ids, err)
 	}
 }

@@ -524,6 +524,9 @@ type Store interface {
 	UserByIdentity(ctx context.Context, provider, subject string) (User, error)
 	CreateUserWithIdentity(ctx context.Context, u User, id Identity) (User, error)
 	LinkIdentity(ctx context.Context, id Identity) error
+	// UpdateIdentityEmail records the verified address an identity has now, and
+	// reports whether it was another one before.
+	UpdateIdentityEmail(ctx context.Context, provider, subject, email string) (bool, error)
 	Identities(ctx context.Context, userID int64) ([]Identity, error)
 	User(ctx context.Context, id int64) (User, error)
 	SetLocalPassword(ctx context.Context, subject, hash string) error

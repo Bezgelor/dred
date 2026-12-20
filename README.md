@@ -125,7 +125,8 @@ transaction under an advisory lock, so two servers starting together take turns.
 
 ### Accounts and roles
 
-An account is keyed on provider plus subject. Email is recorded but never used to find or merge accounts. Two
+An account is keyed on provider plus subject. Email is recorded, and follows the
+provider at each sign-in, but is never used to find or merge accounts. Two
 providers make two accounts, and the only way to join them is an explicit link from the account page, made while
 signed in. The roles are:
 

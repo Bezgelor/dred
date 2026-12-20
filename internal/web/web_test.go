@@ -495,6 +495,38 @@ func TestAccountIsProviderAndSubject(t *testing.T) {
 	if got := id("stub", a.stub); got != one {
 		t.Fatalf("after a change of address: account %d, want %d", got, one)
 	}
+	// Mail now goes to the new address; the other account keeps its own.
+	if got := a.srvr.verifiedEmail(context.Background(), one); got != "moved@example.org" {
+		t.Errorf("address after the change: %q", got)
+	}
+	if got := a.srvr.verifiedEmail(context.Background(), two); got != "one@example.org" {
+		t.Errorf("the other account's address: %q", got)
+	}
+	changes := func() (n int) {
+		es, err := a.store.AuditLog(context.Background(), 50, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range es {
+			if e.Action == "identity.email" {
+				n++
+				if strings.Contains(fmt.Sprintf("%+v", e), "@") {
+					t.Errorf("an address is in the audit log: %+v", e)
+				}
+			}
+		}
+		return n
+	}
+	id("stub", a.stub) // the same address again is no change
+	if n := changes(); n != 1 {
+		t.Errorf("%d changes of address in the audit log, want 1", n)
+	}
+	// An address nobody confirmed replaces nothing.
+	a.stub.Users[0].Email, a.stub.Users[0].EmailVerified = "evil@example.org", false
+	a.browser().signIn("stub", a.stub, "same")
+	if got := a.srvr.verifiedEmail(context.Background(), one); got != "moved@example.org" {
+		t.Errorf("address after a refused sign-in: %q", got)
+	}
 }
 
 // What the provider wants from the person is said plainly.

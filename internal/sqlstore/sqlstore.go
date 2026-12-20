@@ -310,6 +310,32 @@ func (s *Store) LinkIdentity(ctx context.Context, id catalog.Identity) error {
 	return s.insertIdentity(ctx, s.db, id)
 }
 
+func (s *Store) UpdateIdentityEmail(ctx context.Context, provider, subject, email string) (bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	var user int64
+	var old string
+	var verified int
+	if err := tx.QueryRowContext(ctx, `SELECT user_id, email, email_verified FROM identities WHERE provider = ? AND subject = ?`,
+		provider, subject).Scan(&user, &old, &verified); err != nil {
+		return false, notFound(err)
+	}
+	if old == email && verified != 0 {
+		return false, nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE identities SET email = ?, email_verified = 1 WHERE provider = ? AND subject = ?`, email, provider, subject); err != nil {
+		return false, err
+	}
+	// The account's own copy follows, unless it came from another identity.
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET email = ? WHERE id = ? AND email = ?`, email, user, old); err != nil {
+		return false, err
+	}
+	return old != email, tx.Commit()
+}
+
 func (s *Store) Identities(ctx context.Context, userID int64) ([]catalog.Identity, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT provider, subject, user_id, email, email_verified, created_at FROM identities WHERE user_id = ? ORDER BY created_at, provider`, userID)
 	if err != nil {
