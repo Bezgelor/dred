@@ -5,20 +5,36 @@
 <div class="narrow">
 <form method="post" action="/p/{{.D.P.ID}}/edit" class="rivet card" id="edit-project">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <label for="name">Name <small>unique, ignoring case and spacing; the id below does not follow it</small></label><input id="name" name="name" value="{{.D.F.Name}}" required maxlength="80" autocomplete="off">
-  <label for="id">Id <small>never changes</small></label><input id="id" value="{{.D.P.ID}}" disabled>
-  <label for="kind">Kind</label><input id="kind" value="{{.D.P.Kind}}" disabled>
-  <label for="author">Author <small>optional: the team or person credited; empty shows the owner accounts</small></label><input id="author" name="author" value="{{.D.F.Author}}" maxlength="80">
-  <label for="summary">Summary <small>one line</small></label><input id="summary" name="summary" value="{{.D.F.Summary}}" maxlength="200">
-  <label for="description">Description <small>plain text; blank lines make paragraphs</small></label><textarea id="description" name="description">{{.D.F.Description}}</textarea>
-  {{template "field-licence" .D.F}}
-  {{template "field-categories" .D.F}}
-  <label for="source_url">Source</label><input id="source_url" name="source_url" type="url" value="{{.D.F.SourceURL}}">
-  <label for="issues_url">Issues</label><input id="issues_url" name="issues_url" type="url" value="{{.D.F.IssuesURL}}">
-  <label for="discord_url">Discord</label><input id="discord_url" name="discord_url" type="url" value="{{.D.F.DiscordURL}}">
-  {{if eq .D.P.Kind "native"}}<label for="external_url">Author's page <small>native client mods only: where players get it; DRED links there and hosts nothing</small></label><input id="external_url" name="external_url" type="url" value="{{.D.F.ExternalURL}}">{{end}}
-  <label for="state">State <small>{{if .D.Lock}}a moderator hid this project; only a moderator can list it again{{else}}draft is seen only by you and staff; archived is kept for the record{{end}}</small></label><select id="state" name="state"{{if .D.Lock}} disabled{{end}}>{{range $s := (list "listed" "draft" "archived")}}<option value="{{$s}}"{{if eq $.D.F.State $s}} selected{{end}}>{{$s}}</option>{{end}}{{if or .Viewer.Staff .D.Lock}}<option value="hidden"{{if eq .D.F.State "hidden"}} selected{{end}}>hidden</option>{{end}}</select>
-  <p style="margin-top:14px"><button class="btn" type="submit">Save</button> <a class="btn ghost" href="/p/{{.D.P.ID}}">Cancel</a></p>
+  <fieldset class="sect"><legend>Name</legend>
+    <label for="name">Name</label><input id="name" name="name" value="{{.D.F.Name}}" required maxlength="80" autocomplete="off">
+    <p class="hint">What players see. No two projects may share one, ignoring case and spacing. The id does not follow it.</p>
+    <label for="id">Id</label><input id="id" value="{{.D.P.ID}}" disabled>
+    <p class="hint">The page's address, <span class="mono">/p/{{.D.P.ID}}</span>, and the name other addons use to depend on yours. <b>It never changes.</b> The kind, <b>{{.D.P.Kind}}</b>, is fixed too.</p>
+    <label for="author">Made by</label><input id="author" name="author" value="{{.D.F.Author}}" maxlength="80">
+    <p class="hint">The team or person to credit. Empty shows the owner accounts. If it is someone else's work, name them here and say so in the description.</p>
+  </fieldset>
+  <fieldset class="sect"><legend>Tell players about it</legend>
+    <label for="summary">Summary <small class="count" data-for="summary"></small></label><input id="summary" name="summary" value="{{.D.F.Summary}}" maxlength="200">
+    <p class="hint">One line, shown in every list. Say what it does, not that it is an addon.</p>
+    <label for="description">Description</label><textarea id="description" name="description" rows="12">{{.D.F.Description}}</textarea>
+    <p class="hint">Plain text; a blank line starts a new paragraph. Say how to open it in game, and what it needs or does not get on with. Picture and screenshots are further down this page.</p>
+    {{template "field-categories" .D.F}}
+  </fieldset>
+  <fieldset class="sect"><legend>Licence and source</legend>
+    {{template "field-licence" .D.F}}
+    <label for="source_url">Source page</label><input id="source_url" name="source_url" type="url" value="{{.D.F.SourceURL}}" placeholder="https://github.com/you/your-addon">
+    <details class="more"{{if or .D.F.IssuesURL .D.F.DiscordURL}} open{{end}}><summary>Issue tracker and Discord</summary>
+      <label for="issues_url">Where to report a problem</label><input id="issues_url" name="issues_url" type="url" value="{{.D.F.IssuesURL}}" placeholder="https://github.com/you/your-addon/issues">
+      <label for="discord_url">Discord invite</label><input id="discord_url" name="discord_url" type="url" value="{{.D.F.DiscordURL}}" placeholder="https://discord.gg/...">
+    </details>
+    {{if eq .D.P.Kind "native"}}<label for="external_url">Author's page</label><input id="external_url" name="external_url" type="url" value="{{.D.F.ExternalURL}}">
+    <p class="hint">Native client mods only: where players get it. DRED links there and hosts nothing until a release is built from source and reviewed.</p>{{end}}
+  </fieldset>
+  <fieldset class="sect"><legend>Who can see it</legend>
+    <label for="state">State</label><select id="state" name="state"{{if .D.Lock}} disabled{{end}}>{{range $s := (list "listed" "draft" "archived")}}<option value="{{$s}}"{{if eq $.D.F.State $s}} selected{{end}}>{{$s}}</option>{{end}}{{if or .Viewer.Staff .D.Lock}}<option value="hidden"{{if eq .D.F.State "hidden"}} selected{{end}}>hidden</option>{{end}}</select>
+    <p class="hint">{{if .D.Lock}}This project was hidden: a moderator hid this project, and only a moderator can list it again.{{else}}<b>listed</b>: everyone. <b>draft</b>: only you and staff. <b>archived</b>: kept for the record, no longer offered.{{end}}</p>
+  </fieldset>
+  <p class="submit"><button class="btn big" type="submit">Save</button> <a class="btn ghost" href="/p/{{.D.P.ID}}">Cancel</a></p>
 </form>
 {{with .D.Native}}<h2 id="native">Native build</h2>
 {{with .Error}}<p class="banner bad">{{.}}</p>{{end}}
