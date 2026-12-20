@@ -302,7 +302,8 @@ needs the author's permission; DRED mirrors only what the licence allows (decisi
 * **Release:** version (strict SemVer, unique per project), channel (release, beta, alpha), the client API
   version(s) it declares (from `toc.xml`), the Bezgelor versions it needs (if any), dependencies (from
   `dred.json`), changelog, the file (SHA-256, size), state (checking, held, published, withdrawn), who uploaded it,
-  from which token and address.
+  from which token and address. The server clears upload and staff audit address fields at 90 days, on startup
+  and hourly. An address absent from the remaining upload history counts as new for review.
 * **Download counts** per release and per day (no personal data kept: a count, not a log of who).
 * **Withdrawn, not deleted.** A release pulled for a fault stays visible as withdrawn with the reason; the app
   offers the previous version. Deletion is for law and malware only.

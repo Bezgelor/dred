@@ -204,6 +204,7 @@ func serve(ctx context.Context, cfg config.Config, st catalog.Store) error {
 	}
 	srv := &http.Server{Addr: cfg.Listen, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout: 5 * time.Minute, WriteTimeout: 5 * time.Minute, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
+	go expireAddresses(ctx, st, log)
 	go s.RunScans(ctx) // does nothing when no scan command is configured
 	go s.Backfill(ctx) // fingerprints of releases stored before they were kept
 	errc := make(chan error, 1)
@@ -217,6 +218,22 @@ func serve(ctx context.Context, cfg config.Config, st catalog.Store) error {
 		sctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		return srv.Shutdown(sctx)
+	}
+}
+
+// Run on startup (including after a backup restore) and even on a quiet site.
+func expireAddresses(ctx context.Context, st catalog.Store, log *slog.Logger) {
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	for {
+		if err := st.ExpireAddresses(ctx, time.Now()); err != nil && ctx.Err() == nil {
+			log.Error("clearing old audit and upload addresses", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 	}
 }
 

@@ -636,7 +636,7 @@ type Store interface {
 	SetReleaseState(ctx context.Context, id int64, from, to ReleaseState, reason string, at time.Time) error
 	// PublishedBy counts the published releases an account uploaded.
 	PublishedBy(ctx context.Context, userID int64) (int, error)
-	// UploadAddrSeen reports whether an account has uploaded from addr before.
+	// UploadAddrSeen reports whether a retained upload address matches addr.
 	UploadAddrSeen(ctx context.Context, userID int64, addr string) (bool, error)
 	// AcceptTerms records that an account accepted the upload terms of a version.
 	AcceptTerms(ctx context.Context, userID int64, version string, at time.Time) error
@@ -699,6 +699,9 @@ type Store interface {
 	BuildByRelease(ctx context.Context, releaseID int64) (Build, error)
 	// Builds lists a project's builds, newest first.
 	Builds(ctx context.Context, projectID string, limit int) ([]Build, error)
+
+	// ExpireAddresses clears audit and upload addresses after 90 days.
+	ExpireAddresses(ctx context.Context, now time.Time) error
 
 	// Audit log.
 	Audit(ctx context.Context, e AuditEntry) error

@@ -1462,6 +1462,24 @@ func (s *Store) CountDownload(ctx context.Context, releaseID int64, day time.Tim
 
 // --- Audit log --------------------------------------------------------------
 
+// Keep the events and releases themselves. Some addresses carry a prefix
+// identifying a webhook or upload token, so clear the entire field.
+func (s *Store) ExpireAddresses(ctx context.Context, now time.Time) error {
+	cutoff := unix(now.Add(-90 * 24 * time.Hour))
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE audit_log SET addr = '' WHERE at <= ? AND addr <> ''`, cutoff); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE releases SET upload_addr = '' WHERE created_at <= ? AND upload_addr <> ''`, cutoff); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (s *Store) Audit(ctx context.Context, e catalog.AuditEntry) error {
 	if e.At.IsZero() {
 		e.At = time.Now()

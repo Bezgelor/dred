@@ -29,6 +29,7 @@ func Run(t *testing.T, open func(t *testing.T) catalog.Store) {
 		{"ProjectsAndReleases", testProjectsAndReleases},
 		{"SearchProjects", testSearchProjects},
 		{"AuditLog", testAuditLog},
+		{"AddressRetention", testAddressRetention},
 		{"LocalPasswords", testLocalPasswords},
 		{"ProjectNamesAreUnique", testProjectNamesAreUnique},
 		{"PendingSessions", testPendingSessions},
@@ -414,6 +415,46 @@ func testSearchProjects(t *testing.T, s catalog.Store) {
 				}
 			}
 		})
+	}
+}
+
+func testAddressRetention(t *testing.T, s catalog.Store) {
+	owner := seedCatalogue(t, s)
+	now := time.Unix(1_800_100_000, 0)
+	const addr = "203.0.113.9"
+	for i, age := range []time.Duration{90*24*time.Hour + time.Second, 90 * 24 * time.Hour, 90*24*time.Hour - time.Second} {
+		at := now.Add(-age)
+		if err := s.Audit(ctx, catalog.AuditEntry{At: at, Action: "upload", Addr: "token CI " + addr}); err != nil {
+			t.Fatal(err)
+		}
+		v, _ := catalog.ParseVersion(fmt.Sprintf("3.0.%d", i))
+		if _, err := s.CreateRelease(ctx, catalog.Release{ProjectID: "gemini-lib", Version: v, Channel: catalog.ChannelRelease,
+			FileSHA256: "11", FileName: "g.zip", State: catalog.ReleaseHeld, UploadedBy: owner.ID, UploadAddr: addr, CreatedAt: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, when := range []time.Time{now, now, now.Add(time.Second)} {
+		if err := s.ExpireAddresses(ctx, when); err != nil {
+			t.Fatal(err)
+		}
+		log, err := s.AuditLog(ctx, 10, 0)
+		if err != nil || len(log) != 3 {
+			t.Fatalf("audit log: %+v, %v", log, err)
+		}
+		for i, e := range log {
+			v, _ := catalog.ParseVersion(fmt.Sprintf("3.0.%d", 2-i))
+			r, err := s.Release(ctx, "gemini-lib", v)
+			wantAudit, wantUpload := "", ""
+			if i == 0 && when.Equal(now) {
+				wantAudit, wantUpload = "token CI "+addr, addr
+			}
+			if err != nil || e.Action != "upload" || e.Addr != wantAudit || r.UploadAddr != wantUpload {
+				t.Errorf("at %v for %v: audit %q, upload %q, %v", when, v, e.Addr, r.UploadAddr, err)
+			}
+		}
+		if seen, err := s.UploadAddrSeen(ctx, owner.ID, addr); err != nil || seen != when.Equal(now) {
+			t.Errorf("address seen at %v: %v, %v", when, seen, err)
+		}
 	}
 }
 
