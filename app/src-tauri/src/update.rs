@@ -2,7 +2,9 @@
 //! with a key built into the app. It is not a release key (docs/SIGNING.md): a
 //! DRED server that is taken over must not be able to replace the app.
 
-use tauri::{AppHandle, Manager, Runtime, Url};
+#[cfg(target_os = "linux")]
+use tauri::Manager;
+use tauri::{AppHandle, Runtime, Url};
 use tauri_plugin_updater::{Error, Update, UpdaterBuilder, UpdaterExt};
 
 /// The public key the app's updates are signed with, as the Tauri tools print it.
