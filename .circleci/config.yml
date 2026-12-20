@@ -76,9 +76,10 @@ jobs:
       - run: {name: UI, command: npm run build, working_directory: app}
       - run: {name: Tests, command: cargo test --locked --workspace, working_directory: app, no_output_timeout: 30m}
       - run: {name: Clippy, command: cargo clippy --locked --workspace --all-targets -- -D warnings, working_directory: app}
+      - run: {name: Walk every screen, command: node e2e/run.mjs, working_directory: app, no_output_timeout: 30m}
       - run: {name: Installer, command: npx tauri build --bundles nsis, working_directory: app, no_output_timeout: 30m}
       - run:
-          name: Install it, start it, open a link, remove it
+          name: Install it, start it, open a link, use it, remove it
           working_directory: app
           command: |
             $ErrorActionPreference = "Stop"
@@ -105,14 +106,19 @@ jobs:
             if ($n -ne 1) { throw "$n copies run after a link" }
             Stop-Process $app
             Start-Sleep 2
+            # As players get it: an addon and a native mod from the real DRED, installed and removed.
+            node e2e/run.mjs --installed $exe.FullName
+            if ($LASTEXITCODE) { throw "the first visit failed" }
             Start-Process "$dir\uninstall.exe" -ArgumentList "/S" -Wait
             Start-Sleep 5
             if (Test-Path $exe.FullName) { throw "the app is still there" }
       - store_artifacts: {path: app/target/release/bundle/nsis, destination: installer}
       - run:
-          name: Keep the picture
+          name: Keep the pictures
           when: always
-          command: New-Item -ItemType Directory -Force shots | Out-Null; if (Test-Path app\window.png) { Copy-Item app\window.png shots }
+          command: |
+            New-Item -ItemType Directory -Force shots | Out-Null
+            foreach ($f in "app\window.png", "app\target\e2e\*\shots\*.png") { if (Test-Path $f) { Copy-Item $f shots } }
       - store_artifacts: {path: shots, destination: shots}
 
   # An AppImage carries the libraries of the system it is built on and runs on that system's glibc or

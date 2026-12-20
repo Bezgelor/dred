@@ -1,0 +1,181 @@
+// Walks every screen of the app against e2e/server.mjs. run.mjs adds it to a copy of the UI.
+import { all, button, byId, check, go, line, menu, said, set, sleep, until, within } from "./page.js";
+
+const call = window.__TAURI__.core.invoke;
+// The page may only talk to the app, so a search carries its messages to run.mjs.
+const tell = (message) => call("search", { search: { q: `e2e ${message}`, page: 1 } });
+const picture = async (name) => {
+  await sleep(1200);
+  await tell(`picture ${name}`);
+};
+const installed = (name) => line("#installed-rows", name);
+const browsed = (name) => line("#browse-rows", name);
+
+async function firstStart() {
+  await until("welcome", () => !byId("view-discover").hidden && all("#discover-body .tcard").length > 4);
+  await picture("first-start");
+}
+
+async function link() {
+  await until("updates", () => !byId("update-count").hidden);
+  await until("the page of the link that started the app", () => document.querySelector("#page-body .nm")?.textContent === "Treasure Ledger");
+  await until("picture", () => document.querySelector("#page-body .head .tile.pic img"));
+  check(button("#page-body", "Ask on Discord ↗"), "no Discord button");
+  check(all(".logo img").every((i) => i.naturalWidth), "the logo has a missing part");
+  await picture("project");
+  button("#page-body .tabs", "Versions").click();
+  await picture("versions");
+  button("#page-body .tabs", "Changelog").click();
+  check(byId("page-body").textContent.includes("guild bank"), "no changelog");
+  button("#page-body .tabs", "Gallery").click();
+  check(all("#page-body figure").length, "no gallery");
+  byId("maker").click();
+  byId("back").click();
+  check(!byId("view-installed").hidden && byId("back").disabled, "back does not go back");
+}
+
+async function discover() {
+  go("discover");
+  await until("discover", () => all("#discover-body .tcard").length > 8);
+  const hero = () => document.querySelector(".hero .nm").textContent, first = hero();
+  check(first === "Raid Frames Plus", `the banner starts at ${first}`);
+  check(document.querySelector(".hero").offsetHeight <= 140, "the banner is too tall");
+  const art = (name) => all("#discover-body .tcard").find((c) => c.querySelector(".nm").textContent === name).querySelector(".tile");
+  await until("art", () => art("Treasure Ledger").querySelector("img"));
+  await until("a letter for a picture that does not load", () => art("Mini Map Pro").textContent === "M");
+  check(art("Nameplates").textContent === "N", "no letter without a picture");
+  await picture("discover");
+  document.querySelector(".hero [title='Next addon']").click();
+  check(hero() !== first, "the banner does not turn");
+}
+
+async function browse() {
+  button("#discover-body", "View all").click();
+  await until("browse", () => !byId("view-browse").hidden && browsed("Treasure Ledger"));
+  check(!browsed("Soft Light"), "a mod among the addons that fit");
+  await picture("browse");
+  const fits = byId("search-fits");
+  fits.click();
+  await until("everything", () => browsed("Soft Light"));
+  fits.click();
+  await until("only what fits", () => !browsed("Soft Light"));
+}
+
+async function install() {
+  browsed("Treasure Ledger").querySelector(".name").click();
+  (await until("Install", () => button("#page-body", "Install"))).click();
+  await until("installed with what it needs", () => said("Installed Carbine Lib 1.0.0, Treasure Ledger 2.4.0"));
+  button("#page-body .tabs", "Versions").click();
+  within(line("#page-body", "2.3.5"), "Install").click();
+  await until("an older version", () => said("Installed Treasure Ledger 2.3.5. It stays"));
+  await picture("older-version");
+  go("installed");
+  await menu(installed("Treasure Ledger"), "Get updates again");
+  (await until("an update", () => within(installed("Treasure Ledger"), "Update"))).click();
+  await until("up to date", () => installed("Treasure Ledger").textContent.includes("Up to date"));
+}
+
+async function mine() {
+  set(all("#installed-rows select").find((s) => s.ariaLabel === "Channel for Treasure Ledger"), "beta", "change");
+  await until("the beta", () => installed("Treasure Ledger").textContent.includes("2.5.0"));
+  const notes = all("#installed-rows details"), text = notes.map((d) => d.textContent).join("|");
+  check(notes.length === 2 && ["1.1.0Shows the server", "1.0.5Reports", "guild bank"].every((s) => text.includes(s)) && !text.includes("bag"), `what changed: ${text}`);
+  notes[0].open = true;
+  installed("Carbine Lib").querySelector(".dots").click();
+  await until("menu", () => document.querySelector(".menu"));
+  await picture("my-addons");
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  check(!document.querySelector(".menu"), "Escape leaves the menu open");
+  set(byId("mine-q"), "carb", "input");
+  check(all("#installed-rows tbody tr").length === 1, "the filter does not filter");
+  set(byId("mine-q"), "", "input");
+  await menu(installed("Carbine Lib"), "Open its folder");
+  installed("Treasure Ledger").querySelector(".dots").click();
+  button(".menu", "Remove").click();
+  check(button(".menu", "Sure? Remove it") && installed("Treasure Ledger"), "Remove does not ask first");
+  document.body.click();
+}
+
+async function secondLink() {
+  await tell("link"); // run.mjs starts the app again with a link
+  await until("the link's page in this window", () => byId("page-body").textContent.includes("Report bugs"));
+  check(!byId("log").firstChild.textContent.startsWith("Installing"), "a link installed something by itself");
+  const refused = await call("open_link", { url: "file:///etc/passwd" }).then(() => false, () => true);
+  check(refused, "a link to a file was opened");
+}
+
+async function sortAndUpdate() {
+  go("browse");
+  browsed("Treasure Ledger").querySelector(".name").click();
+  (await until("Source", () => button("#page-body", "Source ↗"))).click();
+  await sleep(1000);
+  go("browse");
+  set(byId("search-sort"), "name", "change");
+  await until("by name", () => document.querySelector("#browse-rows .nm").textContent.startsWith("Carbine"));
+  within(browsed("Treasure Ledger"), "Update").click();
+  await until("one update left", () => byId("update-count").textContent === "1");
+  button("#browse-rows", "Crafting").click();
+  await until("one category", () => all("#browse-rows tbody tr").length === 1);
+  go("installed");
+  await menu(installed("Carbine Lib"), "Open its page");
+  await until("its page", () => byId("page-body").textContent.includes("Carbine Lib"));
+}
+
+async function nativeMod() {
+  const mod = () => line("#mods-body", "Soft Light");
+  go("mods");
+  (await until("a mod on offer", () => mod() && button("#mods-body", "Install"))).click();
+  await until("asks for the client folder first", () => said("client folder first") && button("#client-rows", "Use"));
+  button("#client-rows", "Use").click();
+  await until("client folder", () => byId("client-dir").textContent.endsWith("Client64"));
+  go("mods");
+  button("#mods-body", "Install").click();
+  const box = await until("consent", () => document.querySelector("dialog.consent[open]"));
+  check(button(".consent", "Install").disabled, "Install works without the tick");
+  check(box.textContent.includes("version.dll") && box.textContent.includes("v0.9.1 · 51d0e7a"), `consent says: ${box.textContent}`);
+  await picture("consent");
+  box.querySelector("input").click();
+  button(".consent", "Install").click();
+  await until("mod installed", () => said("Installed Soft Light 0.9.1"));
+  check(!document.querySelector(".consent"), "consent stays open");
+  await tell("mod on");
+  await picture("native-mods");
+  await menu(mod(), "Switch off");
+  await until("off", () => mod().textContent.includes("Off"));
+  await tell("mod off");
+  await menu(mod(), "Switch on");
+  await until("on", () => said("is on again"));
+  await tell("mod on");
+  await tell("withdraw");
+  go("installed");
+  byId("check").click();
+  await until("withdrawn", () => byId("mods-count").textContent === "1" && !byId("mods-count").hidden);
+  go("mods");
+  await picture("withdrawn");
+  button("#mods-body .banner", "Remove").click();
+  await until("mod removed", () => said("Removed Soft Light"));
+}
+
+async function settings() {
+  const toggles = () => all("#prefs-updates .toggle");
+  document.querySelector("[data-rail=settings]").click();
+  check(toggles()[1].disabled, "mods can update on their own while addons do not");
+  toggles()[0].click();
+  await until("saved", () => toggles()[0].checked && !toggles()[1].disabled && said("Settings saved"));
+  go("installed");
+  byId("check").click();
+  await until("updated on its own", () => said("Updated on its own: ") && byId("update-count").hidden);
+  document.querySelector("[data-rail=settings]").click();
+  await picture("settings");
+}
+
+try {
+  const fresh = !(await call("overview")).installed.length;
+  for (const step of fresh ? [firstStart] : [link, discover, browse, install, mine, secondLink, sortAndUpdate, nativeMod, settings]) {
+    await step();
+    await tell(`passed ${step.name}`);
+  }
+  await tell("done");
+} catch (e) {
+  await tell(`failed ${e.message}`);
+}

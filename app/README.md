@@ -9,6 +9,7 @@ updates, rolls back and removes addons from a DRED server, and native mods in th
 | `src-tauri/` | The Tauri shell: commands that pass the UI's requests to the core, and the folder picker. |
 | `src/` | The UI's TypeScript, compiled into `ui/js/`. |
 | `ui/` | The page and its styles. |
+| `e2e/` | Presses the real app's buttons, on Linux and Windows. |
 | `release.mjs` | Signs the built installers and writes the update feed (docs/SIGNING.md). |
 
 ## Building
@@ -29,9 +30,9 @@ npm run tauri build -- --bundles deb         # no downloads beyond the crates
 npm run tauri build -- --bundles appimage    # also fetches AppRun, linuxdeploy and the AppImage runtime
 ```
 
-On Windows, `npx tauri build --bundles nsis` is set up to make a per-user installer; it has not been tried yet. The
-CircleCI job in `.circleci/config.yml` builds it, installs it and starts the app. It runs only when a pipeline is
-started by hand with the parameter `windows` set to true. `linux` does the same for the AppImage, on Ubuntu 22.04: an
+On Windows, `npx tauri build --bundles nsis` makes a per-user installer. The CircleCI job in `.circleci/config.yml`
+builds it, installs it and tries the app (below). It runs only when a pipeline is started by hand with the parameter
+`windows` set to true. `linux` does the same for the AppImage, on Ubuntu 22.04: an
 AppImage needs at least the glibc of the system it was built on, so one built on a newer system leaves players out.
 
 The app can only update itself on Linux when it runs from the AppImage.
@@ -42,6 +43,22 @@ The app trusts only the release keys built into it (`core/src/record.rs`). A deb
 The app updates itself with files signed by the key in `src-tauri/src/update.rs`. A debug build takes a key and a feed
 from `DRED_APP_DEV_UPDATE_KEY` and `DRED_APP_DEV_UPDATE_FEED` instead. `cargo test -p dred-app` checks what it
 refuses; it needs the GUI libraries.
+
+## Trying the whole app
+
+`e2e/run.mjs` starts the real app on an empty player's computer, presses its buttons and checks the files it leaves.
+Pictures of the screens go to `target/e2e/*/shots/`. It needs Node 22.4 or newer; on Linux also Xvfb, D-Bus and ImageMagick.
+
+```sh
+xvfb-run -a -s "-screen 0 1180x760x24" dbus-run-session -- node e2e/run.mjs    # every screen, against a stand-in server
+node e2e/run.mjs --live                                                        # a first visit to dred.bezgelor.com
+node e2e/run.mjs --installed EXE                                               # the same with the installed app, on Windows
+```
+
+The first two use a debug build with the walk added to a copy of the UI. The last drives the release build as players get
+it, through the WebView2 debugging port. `--live` and `--installed` install an addon and WSMod from the real site, so each
+run counts as a download of both. On Windows it replaces DRED's data and the Addons folder, so it runs only where `CI` is set.
+Nothing here starts WildStar: whether an addon loads in the game still takes a person.
 
 ## Not yet in it
 
