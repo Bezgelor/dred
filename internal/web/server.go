@@ -134,6 +134,7 @@ func (s *Server) parseTemplates() error {
 		"ints":     joinInts,
 		"initial":  initial,
 		"icon":     iconPath,
+		"address":  shortAddress,
 		"short":    func(s string) string { return s[:min(12, len(s))] },
 		"add":      func(a, b int) int { return a + b },
 		"plural": func(n int, one, many string) string {

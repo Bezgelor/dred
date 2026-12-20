@@ -2,6 +2,7 @@
 <h1>Review queue</h1>
 <p class="by"><a href="#reports">{{.D.NReport}} open report{{if ne .D.NReport 1}}s{{end}}</a> below the releases.</p>
 <p class="by" style="margin-top:4px">Releases held for a person to look at (a project's first, a new author, a new address), oldest first. Open the file's page, then approve it or reject it with a reason the author sees. {{.D.Total}} waiting.</p>
+{{with .D.Approved}}<p class="banner ok" style="margin-top:14px" id="approved"><a href="/p/{{.ProjectID}}/v/{{.Version}}">{{.ProjectID}} {{.Version}}</a> is approved and public.</p>{{end}}
 {{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
 {{range $it := .D.Items}}<div class="card" style="margin-top:14px" id="held-{{.R.ID}}">
   <div class="nm"><a href="/p/{{.P.ID}}">{{.P.Name}}</a> <a href="/p/{{.P.ID}}/v/{{.R.Version}}">{{.R.Version}}</a> <span class="chip">{{.R.Channel}}</span></div>
@@ -9,10 +10,10 @@
   <p style="margin-top:6px">Held for: {{.R.HoldReason}}.</p>
   {{with .Review}}<p class="native-review">{{if .Compare}}Read the source changes since {{.Since}}: <a href="{{.Compare}}" rel="noopener">{{.Since}}...{{.Tag}}</a>{{else}}A first release: read the whole source at <a href="{{.Source}}" rel="noopener">{{.Tag}}</a>{{end}}. It installs:</p>
   <table><tr><th>File in the client folder</th><th>Size</th><th>SHA-256</th></tr>{{range $it.R.Files}}<tr><td class="mono">{{.Name}}</td><td>{{bytes .Size}}</td><td class="mono">{{.SHA256}}</td></tr>{{end}}</table>{{end}}
-  <form method="post" action="/staff/queue/{{.R.ID}}" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <form method="post" action="/staff/queue/{{.R.ID}}" class="inline decide"{{if $.D.Scans}} data-scans="1"{{end}}><input type="hidden" name="csrf" value="{{$.CSRF}}">
     <input name="reason" maxlength="500" placeholder="Reason, needed to reject" aria-label="Reason">
     <button class="btn" name="action" value="approve" type="submit" formnovalidate>Approve</button>
-    <button class="btn ghost" name="action" value="reject" type="submit">Reject</button></form>
+    <button class="btn ghost" name="action" value="reject" type="submit">Reject</button> <span class="status" role="status"></span></form>
 </div>{{else}}<p class="empty">Nothing is waiting.</p>{{end}}
 <h2 id="reports">Reports and claims</h2>
 {{range .D.Reports}}<div class="card" style="margin-top:14px" id="report-{{.R.ID}}">
@@ -23,4 +24,5 @@
     <input name="reason" maxlength="500" placeholder="What was decided" aria-label="Note" required>
     <button class="btn" type="submit">Close</button></form>
 </div>{{else}}<p class="empty">No open reports.</p>{{end}}
+<script src="/static/queue.js" defer></script>
 {{end}}

@@ -225,3 +225,7 @@ fieldset.host .check input{width:auto;height:auto}
 .maker-box .chip{font-size:11px;font-weight:400;letter-spacing:0;vertical-align:2px}
 .cols>*{min-width:0}
 @media (max-width:520px){.cols table{display:block;overflow-x:auto}.tabs a{padding:8px 9px;font-size:13px}}
+.status{color:var(--dim);font-size:12.5px}
+.status.busy:before{content:"";display:inline-block;width:12px;height:12px;margin:0 7px 0 4px;vertical-align:-2px;border:2px solid var(--line);border-top-color:var(--orange);border-radius:50%;animation:turn .8s linear infinite}
+@media (prefers-reduced-motion:reduce){.status.busy:before{animation:none;border-style:dotted}}
+button:disabled{opacity:.5;cursor:default}

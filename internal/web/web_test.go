@@ -3795,6 +3795,11 @@ func TestNativeBuilds(t *testing.T) {
 	}
 	if resp, body := staff.post("/staff/queue/"+strconv.FormatInt(rel.ID, 10), url.Values{"action": {"approve"}}); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("approve: %d %s", resp.StatusCode, body)
+	} else if _, body := staff.get(resp.Header.Get("Location")); !strings.Contains(body, `id="approved"`) || !strings.Contains(body, "shades 0.1.0</a> is approved and public") {
+		t.Errorf("the queue does not say it was approved: %s", body)
+	}
+	if _, body := staff.get("/staff/queue?approved=shades&version=9.9.9"); strings.Contains(body, `id="approved"`) {
+		t.Error("the queue says a release that is not there was approved")
 	}
 	if _, body := anon.get("/p/shades/v/0.1.0"); !strings.Contains(body, `id="native-files"`) || !strings.Contains(body, "16042") || !strings.Contains(body, "wsmod/settings.ini") {
 		t.Errorf("release page: %s", body)
@@ -4174,4 +4179,16 @@ func TestInstallButton(t *testing.T) {
 		t.Fatal(err)
 	}
 	shown("no app", false)
+}
+
+func TestShortAddress(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://github.com/maker/shadows/issues": "maker/shadows/issues",
+		"https://codeberg.org/maker/shadows/":     "codeberg.org/maker/shadows",
+		"http://example.org/x":                    "example.org/x",
+	} {
+		if got := shortAddress(in); got != want {
+			t.Errorf("%s: %q, want %q", in, got, want)
+		}
+	}
 }

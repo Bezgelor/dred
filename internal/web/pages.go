@@ -464,3 +464,10 @@ func (s *Server) auditLog(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, r, http.StatusOK, "audit", "Audit log", map[string]any{"Entries": es, "Page": pg, "More": len(es) == 100, "Actors": actors})
 }
+
+// shortAddress is a link's text: its address without the scheme, and for a
+// GitHub one without the host, which the narrow column has no room for.
+func shortAddress(raw string) string {
+	s := strings.TrimPrefix(strings.TrimPrefix(raw, "https://"), "http://")
+	return strings.TrimSuffix(strings.TrimPrefix(s, "github.com/"), "/")
+}

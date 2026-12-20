@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -117,6 +118,9 @@ type queueData struct {
 	Reports []reportItem
 	NReport int
 	Error   string
+	// Scans: approving scans the file first. Approved: the release just approved.
+	Scans    bool
+	Approved *catalog.Release
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
@@ -130,7 +134,7 @@ func (s *Server) queueItems(ctx context.Context) (queueData, error) {
 	if err != nil {
 		return queueData{}, err
 	}
-	d := queueData{Total: total}
+	d := queueData{Total: total, Scans: s.scanner != nil}
 	reps, nrep, err := s.store.OpenReports(ctx, queueLimit, 0)
 	if err != nil {
 		return queueData{}, err
@@ -163,6 +167,12 @@ func (s *Server) queue(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.serverError(w, r, err)
 		return
+	}
+	// Just approved: named only when it is so, whatever the address says.
+	if v, err := catalog.ParseVersion(r.FormValue("version")); err == nil {
+		if rel, err := s.store.Release(r.Context(), r.FormValue("approved"), v); err == nil && rel.State == catalog.ReleasePublished {
+			d.Approved = &rel
+		}
 	}
 	s.render(w, r, http.StatusOK, "queue", "Review queue", d)
 }
@@ -215,8 +225,10 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 	}
 	target := "project:" + p.ID + "@" + rel.Version.String()
 	actor := viewerFrom(r).User.ID
+	next := "/staff/queue"
 	switch r.PostFormValue("action") {
 	case "approve":
+		next += "?" + url.Values{"approved": {p.ID}, "version": {rel.Version.String()}}.Encode()
 		// A held release is scanned again before it is public: the signatures
 		// may have learned something since the upload, or the first scan may
 		// not have run at all.
@@ -279,7 +291,7 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/staff/queue", http.StatusSeeOther)
+	http.Redirect(w, r, next, http.StatusSeeOther)
 }
 
 // withdrawRelease takes a published release back, with a reason the public sees (spec 3.2).

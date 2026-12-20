@@ -57,9 +57,9 @@
   {{if or $p.SourceURL .D.Issues $p.DiscordURL $p.Repo $p.ForgeRepo}}<h3>Links</h3><div class="card">
     {{if and $p.ForgeRepo $.ForgeURL}}<div class="kv">Forge<b><a href="{{$.ForgeURL}}/{{$p.ForgeRepo}}">{{$p.ForgeRepo}}</a></b></div>{{end}}
     {{with .D.RepoName}}<div class="kv">GitHub<b><a href="{{$p.Repo}}" rel="nofollow noopener">{{.}}</a></b></div>{{end}}
-    {{with $p.SourceURL}}<div class="kv">Source<b><a href="{{.}}" rel="nofollow noopener">{{.}}</a></b></div>{{end}}
-    {{with .D.Issues}}<div class="kv">Issues<b><a href="{{.}}" rel="nofollow noopener">{{.}}</a></b></div>{{end}}
-    {{with $p.DiscordURL}}<div class="kv">Discord<b><a href="{{.}}" rel="nofollow noopener">{{.}}</a></b></div>{{end}}
+    {{with $p.SourceURL}}{{if ne . $p.Repo}}<div class="kv">Source<b><a href="{{.}}" rel="nofollow noopener">{{address .}}</a></b></div>{{end}}{{end}}
+    {{with .D.Issues}}<div class="kv">Issues<b><a href="{{.}}" rel="nofollow noopener">{{address .}}</a></b></div>{{end}}
+    {{with $p.DiscordURL}}<div class="kv">Discord<b><a href="{{.}}" rel="nofollow noopener">{{address .}}</a></b></div>{{end}}
   </div>{{end}}
   {{if and .Viewer .Viewer.Staff}}<h3>Moderate</h3>
   <form method="post" action="/p/{{$p.ID}}/state" class="card" id="project-state"><input type="hidden" name="csrf" value="{{.CSRF}}">
