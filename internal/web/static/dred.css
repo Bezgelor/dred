@@ -31,9 +31,7 @@ code,.mono{font:12.5px ui-monospace,"Cascadia Mono",Menlo,monospace;word-break:b
 @keyframes turn{to{transform:rotate(360deg)}}
 @keyframes drift{0%{opacity:0;transform:translateY(18%) scale(.75)}30%{opacity:1}100%{opacity:0;transform:translate(8%,-20%) scale(1.2)}}
 @keyframes pulse{from{opacity:.25}to{opacity:.95}}
-@keyframes rock{30%{transform:rotate(-3deg) scale(1.06)}60%{transform:rotate(-14deg) scale(1.04)}to{transform:rotate(-10deg)}}
 @media (prefers-reduced-motion:no-preference){
-.logo:hover,.logo:focus-visible{animation:rock .7s ease-out}
 .logo:hover .g,.logo:focus-visible .g{animation-play-state:running}
 .logo:hover .smoke,.logo:focus-visible .smoke{animation:drift 3s ease-out infinite}
 .logo:hover .late,.logo:focus-visible .late{animation-delay:-1.5s}
@@ -50,10 +48,8 @@ code,.mono{font:12.5px ui-monospace,"Cascadia Mono",Menlo,monospace;word-break:b
 .maker .b{left:47%;top:50%;width:6%;aspect-ratio:1;border-radius:50%;background:#d8fbffcc;box-shadow:0 0 2px #7fe8ff;opacity:0}
 .maker .b2{left:56%;width:5%}.maker .b3{left:40%;width:4.5%}
 .maker:hover,.maker:focus-visible{filter:none}
-@keyframes shake{20%{transform:rotate(-7deg) scale(1.05)}50%{transform:rotate(6deg) scale(1.05)}75%{transform:rotate(-3deg)}}
 @keyframes boil{0%{opacity:0;transform:none}25%{opacity:1}100%{opacity:0;transform:translateY(-420%)}}
 @media (prefers-reduced-motion:no-preference){
-.maker:hover,.maker:focus-visible{animation:shake .7s ease-out}
 .maker:hover .g,.maker:focus-visible .g{animation-play-state:running}
 .maker:hover .smoke,.maker:focus-visible .smoke{animation:drift 2.4s ease-out infinite}
 .maker:hover .late,.maker:focus-visible .late{animation-delay:-1.2s}
