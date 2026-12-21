@@ -188,16 +188,22 @@ async function walk() {
   computer();
   write(path.join(addons, "FieldKit", "toc.xml"), "x");
   write(path.join(addons, "Ledger", "mine.lua"), "custom");
+  write(path.join(addons, "ManualKit", "mine.lua"), "keep this");
   write(path.join(addons, "QuestLog", "toc.xml"), QUEST_LOG.toc);
   state(server.base, { addons_dir: addons, installed: [{ project: "field-kit", name: "Field Kit", version: "1.0.0", channel: "release", folders: ["FieldKit"], how: "installed", at: 1, backups: [] }] });
   await play(exe, ["dred://install/ledger"], server.key, start, on);
+  assert(!has(addons, "ManualKit"), "the removed folder is still in Addons");
+  const parent = path.dirname(addons);
+  const backup = fs.readdirSync(parent).find((dir) => dir.startsWith("DRED-Removed-") && has(parent, dir, "ManualKit", "mine.lua"));
+  assert(backup, "no backup of the manual addon");
+  assert.equal(fs.readFileSync(path.join(parent, backup, "ManualKit", "mine.lua"), "utf8"), "keep this");
   for (const [folder, version] of [["Ledger", "2.5.0"], ["FieldKit", "1.1.0"], ["CarbineLib", "1.0.0"]]) {
     assert.match(fs.readFileSync(path.join(addons, folder, "toc.xml"), "utf8"), new RegExp(`Version='${version}'`));
   }
   assert.deepEqual(fs.readdirSync(client), ["WildStar64.exe"], "the removed mod left files");
   untouched();
   if (opened) {
-    assert.deepEqual(fs.readFileSync(opened, "utf8").trim().split("\n"), ["https://bezgelor.com", path.join(addons, "CarbineLib"), "https://example.org/treasure-ledger"], "what the app opened");
+    assert.deepEqual(fs.readFileSync(opened, "utf8").trim().split("\n"), ["https://bezgelor.com", path.join(addons, "CarbineLib"), path.join(addons, "ManualKit"), "https://example.org/treasure-ledger"], "what the app opened");
     assert(has(home, ".local/share/applications/dred-app-handler.desktop"), "dred:// links are not claimed");
   }
 

@@ -261,6 +261,19 @@ function moreFor(i: Installed | Mod, p?: Project): HTMLElement {
   ]);
 }
 
+function moreForUnmanaged(f: Folder): HTMLElement {
+  const args = { addons: state.addons_dir, name: f.name };
+  return dots(f.name, [
+    { label: "Open its folder", run: () => call("open_unmanaged", args) },
+    { label: "Remove", ask: "Move to backup?", run: async () => {
+      const saved = await call<string>("remove_unmanaged", args);
+      folders = folders.filter((other) => other !== f);
+      renderInstalled();
+      log(`Removed ${f.name}. Backup saved in ${saved}`, "ok");
+    } },
+  ]);
+}
+
 function renderInstalled(): void {
   closeMenu();
   const box = $("installed-rows");
@@ -301,7 +314,7 @@ function renderInstalled(): void {
     }
   }
   for (const f of folders.filter((f) => f.how === "unmanaged" && asked(f.name))) {
-    rows.push(row(el("td", "", el("div", "who", tile(f.name, f.name, undefined), el("div", "", el("div", "nm", f.name), el("div", "chips", chip("Not from DRED", "t-warn"), ...outOfDate([f.name]))))), el("td", "", "Left as it is"), el("td", "", "–"), el("td", "", "–"), el("td", "", "–"), el("td", "more")));
+    rows.push(row(el("td", "", el("div", "who", tile(f.name, f.name, undefined), el("div", "", el("div", "nm", f.name), el("div", "chips", chip("Not from DRED", "t-warn"), ...outOfDate([f.name]))))), el("td", "", "Unmanaged"), el("td", "", "–"), el("td", "", "–"), el("td", "", "–"), el("td", "more", moreForUnmanaged(f))));
   }
   if (rows.length) box.replaceChildren(table([["Name", ""], ["Action", "142px"], ["Latest version", "110px"], ["Channel", "118px"], ["Author", "130px"], ["", "44px"]], rows));
   else box.replaceChildren(el("p", "note", q ? "No matching addons or mods." : "Nothing installed yet. Discover and Browse have addons and mods to try."));
@@ -772,8 +785,8 @@ function renderPage(): void {
   if (mine && mine.state !== "published") body.append(el("div", "banner", `The version you have, ${mine.version}, was withdrawn${mine.withdrawn_reason ? `: ${mine.withdrawn_reason}` : "."}`));
   const parts: Record<string, () => Child[]> = {
     Overview: () => overview(p),
-    Changelog: () => changelog(releases),
     ...(p.screenshots.length ? { Gallery: () => [gallery(p)] } : {}),
+    Changelog: () => changelog(releases),
     Versions: () => [releases.length ? table([["Type", "98px"], ["Version", ""], ["Released", "100px"], [p.kind === "native" ? "Client build" : "Game API", "98px"], ["Size", "80px"], ["Action", "142px"]], releases.map((r) => versionRow(p, r, have))) : el("p", "note", "No version published yet.")],
   };
   if (!parts[tab]) tab = "Overview";

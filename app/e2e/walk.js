@@ -60,6 +60,7 @@ async function link() {
   await until("picture", () => document.querySelector("#page-body .head .tile.pic img"));
   check(button("#page-body", "Ask on Discord ↗"), "no Discord button");
   check(all(".logo img").every((i) => i.naturalWidth), "the logo has a missing part");
+  check(all("#page-body .tabs button").map((b) => b.textContent).join(",") === "Overview,Gallery,Changelog,Versions", "Gallery should follow Overview");
   await picture("project");
   button("#page-body .tabs", "Versions").click();
   await picture("versions");
@@ -148,6 +149,13 @@ async function mine() {
   check(all("#installed-rows tbody tr").length === 1, "the filter does not filter");
   set(byId("mine-q"), "", "input");
   await menu(installed("Carbine Lib"), "Open its folder");
+  await menu(installed("ManualKit"), "Open its folder");
+  await menu(installed("ManualKit"), "Remove");
+  const confirm = button(".menu", "Move to backup?");
+  check(confirm && installed("ManualKit"), "removing a manual addon did not ask first");
+  await picture("manual-remove");
+  confirm.click();
+  await until("manual folder moved", () => !installed("ManualKit") && said("Removed ManualKit. Backup saved in "));
   installed("Treasure Ledger").querySelector(".dots").click();
   button(".menu", "Remove").click();
   check(button(".menu", "Sure? Remove it") && installed("Treasure Ledger"), "Remove does not ask first");
@@ -199,6 +207,7 @@ async function nativeMod() {
   const offer = await until("native mod in Browse", () => browsed("Soft Light"));
   offer.querySelector(".name").click();
   (await until("native versions", () => button("#page-body .tabs", "Versions"))).click();
+  check(!button("#page-body .tabs", "Gallery"), "empty Gallery tab");
   check(byId("page-body").textContent.includes("Client build") && byId("page-body").textContent.includes("16042"), "native build not shown");
   byId("back").click();
   within(browsed("Soft Light"), "Install").click();

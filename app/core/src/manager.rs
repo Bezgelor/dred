@@ -437,6 +437,40 @@ impl Manager {
         Ok(dir)
     }
 
+    /// Recheck the row against this game copy and its current owners before acting.
+    pub fn unmanaged_folder(&self, addons: &Path, name: &str) -> Result<PathBuf> {
+        let dir = self.addons()?;
+        checked(name)?;
+        if dir != addons || self.state.owner_of(name).is_some() || !folder_names(&dir)?.iter().any(|n| n == name) {
+            return Err(Error::Refused(format!("{name} is no longer an unmanaged addon here. Scan again.")));
+        }
+        let folder = dir.join(name);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            // Junctions can lead out of Addons even when they look like directories.
+            const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+            if fs::symlink_metadata(&folder)?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                return Err(Error::Refused(format!("{name} links to another folder")));
+            }
+        }
+        Ok(folder)
+    }
+
+    /// Keep the entire folder beside Addons. A failed rename leaves the original in place.
+    pub fn remove_unmanaged(&self, addons: &Path, name: &str) -> Result<PathBuf> {
+        let folder = self.unmanaged_folder(addons, name)?;
+        let parent = addons.parent().ok_or_else(|| Error::Refused("no room beside Addons for a backup".into()))?;
+        let backup = parent.join(format!("DRED-Removed-{}", nanos()));
+        fs::create_dir(&backup)?;
+        let saved = backup.join(name);
+        if let Err(e) = state::rename(&folder, &saved) {
+            let _ = fs::remove_dir(&backup);
+            return Err(e.into());
+        }
+        Ok(saved)
+    }
+
     /// The updates waiting for the addons the app manages, but for those held.
     pub async fn updates(&self) -> Result<Vec<Update>> {
         Ok(self.check().await?.updates)
@@ -1155,6 +1189,44 @@ mod tests {
 
         assert!(!f.addons.join("Kit").exists());
         assert_eq!(fs::read_dir(&f.addons).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn unmanaged_removal_keeps_the_folder_and_frees_the_name() {
+        let mut f = fixture();
+        let dir = f.addons.join("Kit");
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("mine.lua"), "mine").unwrap();
+        assert_eq!(f.m.unmanaged_folder(&f.addons, "Kit").unwrap(), dir);
+        let saved = f.m.remove_unmanaged(&f.addons, "Kit").unwrap();
+        assert!(!saved.starts_with(&f.addons));
+        assert_eq!(fs::read_to_string(saved.join("mine.lua")).unwrap(), "mine");
+        assert!(!dir.exists());
+        let zip = make_zip(&[("Kit/toc.xml", b"one")]);
+        let r = release(&f.key, "1.0.0", &zip);
+        f.m.install_verified(&project(), &r, "release", &zip).unwrap();
+        assert!(f.m.remove_unmanaged(&f.addons, "Kit").is_err());
+        assert_eq!(read(&f, "Kit/toc.xml"), "one");
+        assert!(saved.join("mine.lua").exists());
+    }
+
+    #[test]
+    fn unmanaged_actions_refuse_stale_or_unsafe_paths() {
+        let f = fixture();
+        let parent = f.addons.parent().unwrap();
+        fs::create_dir(f.addons.join("Kit")).unwrap();
+        fs::create_dir(f.addons.join(".dred-staging")).unwrap();
+        fs::write(f.addons.join("file"), "file").unwrap();
+        assert!(f.m.remove_unmanaged(parent, "Kit").is_err());
+        for name in ["", ".", "..", "../Addons", ".dred-staging", "Kit/other", "missing", "file", "kit"] {
+            assert!(f.m.unmanaged_folder(&f.addons, name).is_err(), "{name}");
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(parent, f.addons.join("Link")).unwrap();
+            assert!(f.m.remove_unmanaged(&f.addons, "Link").is_err());
+        }
+        assert!(f.addons.join("Kit").is_dir());
     }
 
     #[test]

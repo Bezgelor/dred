@@ -575,7 +575,9 @@ styling is DRED's own.
   (addons, then activity and settings at the bottom); on top a search field, which searches Browse, over the tabs **My
   Addons**, **Discover** and **Browse**. My Addons and Browse are tables with a name, one action, and facts in columns.
   Less common actions are in a "⋮" menu. An addon's page has a head with its facts and main button, then Overview,
-  Changelog, Gallery and Versions. Back appears on the project page. Server modules get a tab when built (6.4).
+  Gallery (when there are screenshots), Changelog and Versions. Back appears on the project page.
+  For unmanaged addons the menu opens the folder or, after confirmation, moves it to a backup beside Addons.
+  Activity shows where to find the backup. Server modules get a tab when built (6.4).
   Left out: stars, groups and sync, which need accounts in the app or something new on the server, and comments: an
   addon's page sends players to its Discord instead (Kaihanga, 2026-12-19).
   A website "Install" button opens the app through a `dred://install/<project id>` link. The link only shows that

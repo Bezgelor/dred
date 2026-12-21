@@ -236,6 +236,17 @@ async fn open_folder(handle: AppHandle, app: State<'_, App>, id: String) -> Answ
     handle.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(text)
 }
 
+#[tauri::command]
+async fn open_unmanaged(handle: AppHandle, app: State<'_, App>, addons: PathBuf, name: String) -> Answer<()> {
+    let dir = app.manager.lock().await.unmanaged_folder(&addons, &name).map_err(text)?;
+    handle.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(text)
+}
+
+#[tauri::command]
+async fn remove_unmanaged(app: State<'_, App>, addons: PathBuf, name: String) -> Answer<PathBuf> {
+    app.manager.lock().await.remove_unmanaged(&addons, &name).map_err(text)
+}
+
 /// The licences of the code the app is built from (notices.mjs writes them).
 #[tauri::command]
 fn licences() -> &'static str {
@@ -323,6 +334,8 @@ pub fn run() {
             find_folders,
             open_link,
             open_folder,
+            open_unmanaged,
+            remove_unmanaged,
             take_asked,
             licences,
             set_addons_dir,
