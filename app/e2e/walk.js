@@ -135,6 +135,10 @@ async function install() {
 }
 
 async function mine() {
+  const tab = document.querySelector('#top [data-view="installed"]');
+  const { left, top } = tab.getBoundingClientRect();
+  check(left === byId("installed-rows").getBoundingClientRect().left, "My Addons is offset from the table");
+  check(tab.contains(document.elementFromPoint(left + 4, top + 4)), "the logo blocks clicks on My Addons");
   set(all("#installed-rows select").find((s) => s.ariaLabel === "Channel for Treasure Ledger"), "beta", "change");
   await until("the beta", () => installed("Treasure Ledger").textContent.includes("2.5.0"));
   const notes = all("#installed-rows details"), text = notes.map((d) => d.textContent).join("|");

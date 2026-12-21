@@ -60,7 +60,9 @@ button,input{font:inherit;color:inherit}
 .ri.on:before{content:"";position:absolute;left:-12px;top:5px;width:4px;height:30px;background:var(--orange)}
 .ri .b{position:absolute;top:-5px;right:-5px;background:var(--orange);color:#111;font:800 10px sans-serif;border-radius:3px;padding:1px 5px}
 .main{display:flex;flex-direction:column;min-height:0;min-width:0}
-.top{padding:14px 20px 0}.top .search{margin-left:62px}.top .tabs{padding-left:62px}.top[hidden]+.scroll{margin-left:62px}
+.top{padding:14px 20px 0}.top .search{margin-left:62px}.top[hidden]+.scroll{margin-left:62px}
+/* Keep the whole first tab clickable where the logo's transparent corner overlaps it. */
+.top .tabs{position:relative;z-index:6}
 .scroll{flex:1;overflow:auto;min-height:0;padding:14px 20px 20px}
 .view{display:flex;flex-direction:column;gap:12px}
 .view h2{font:800 16px "Arial Narrow","Segoe UI",sans-serif;letter-spacing:.12em;text-transform:uppercase}
