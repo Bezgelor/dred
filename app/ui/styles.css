@@ -32,7 +32,6 @@ button,input{font:inherit;color:inherit}
 .logo:hover .late{animation-delay:-1.5s}
 .logo:hover .glow{animation:pulse 1.1s ease-in-out infinite alternate}
 }
-.title .arrow{margin-left:122px}
 /* Bezgelor's own logo, inside the title bar: grey and dim until the mouse or the keyboard
    is on it, when its flask comes to the boil. In layers, like DRED's. */
 .maker{background:none;border:0;padding:0;cursor:pointer;position:relative;flex:none;width:43px;aspect-ratio:780/691;margin:0;filter:grayscale(1) brightness(.6);transition:filter .2s}
@@ -167,14 +166,12 @@ tr.over>td{border-bottom:0}
 .card{background:#111314;border:1px solid var(--line);border-radius:3px;padding:10px;font-size:12.5px}
 .kv{display:flex;justify-content:space-between;gap:10px;padding:2px 0;color:var(--dim)}
 .kv b{color:var(--parch);font-weight:600;overflow-wrap:anywhere;text-align:right}
-.log{display:flex;flex-direction:column;gap:4px;}
 .log .err{color:var(--bad)}.log .ok{color:var(--ok)}
 .status{grid-column:1/3;background:#111314;border-top:1px solid var(--line);display:flex;gap:20px;align-items:center;padding:0 16px;font-size:11.5px;color:var(--dim)}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--steel);margin-right:5px}
 .dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}
 .fits{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:12.5px;cursor:pointer;width:max-content}
 .fits input{accent-color:var(--orange)}
-#mods-body{display:flex;flex-direction:column;gap:12px}
 .consent{width:min(640px,92vw);max-height:90vh;margin:auto;overflow:auto;background:var(--iron2);color:var(--parch);border:1px solid #59616a;border-top:4px solid var(--orange);border-radius:4px;padding:20px 22px;box-shadow:0 20px 60px #000}
 .consent[open]{display:flex;flex-direction:column;gap:12px}
 .consent::backdrop{background:#0b0c0dd9}
@@ -184,10 +181,65 @@ tr.over>td{border-bottom:0}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 code{font:12px ui-monospace,Consolas,monospace;color:var(--warn);user-select:all;overflow-wrap:anywhere}
 .prefs{border-top:1px solid var(--line)}
-.pref{display:flex;justify-content:space-between;align-items:center;gap:24px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer}
-.pref b,.pref small{display:block}.pref small{color:var(--dim);font-size:12px;margin-top:2px}
+.pref{display:flex;justify-content:space-between;align-items:center;gap:24px;padding:15px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.pref b,.pref small{display:block}.pref small{color:var(--dim);font-size:12px;margin-top:5px}
 .pref select{flex:none;min-width:190px}
 .toggle{appearance:none;flex:none;width:38px;height:20px;border-radius:10px;border:1px solid #59616a;background:#111314 radial-gradient(circle,var(--steel) 6px,transparent 6.5px) no-repeat -9px center;cursor:pointer;transition:background-position .12s}
 .toggle:checked{background-color:var(--orange);border-color:#f2a468;background-image:radial-gradient(circle,#14110d 6px,transparent 6.5px);background-position:9px center}
 .toggle:disabled{opacity:.4;cursor:default}
 .toggle:focus-visible{outline:1px solid var(--orange2);outline-offset:2px}
+
+/* Page headings and activity. */
+.view h1{font:800 28px/1.15 "Arial Narrow","Segoe UI",sans-serif;letter-spacing:.04em;margin:6px 0 10px}
+#back{align-self:flex-start;font-size:14px;padding:0}
+#back:hover,#back:focus-visible{color:var(--orange2)}
+.log{display:table;width:100%;border-collapse:collapse;font-size:13px}
+.log>div{display:table-row}
+.log time,.log>div>span{display:table-cell;padding:10px 14px;vertical-align:top;border-bottom:1px solid #292e31}
+.log time{color:var(--steel2);font-variant-numeric:tabular-nums;white-space:nowrap;width:1%}
+.log>div>span{overflow-wrap:anywhere}
+.log>.dim{display:block;padding:12px}
+#withdrawn:empty{display:none}
+#mods-count{background:var(--bad);color:white}
+.tcard{position:relative}
+.tcard>.t-nat{position:absolute;top:7px;left:7px;font-size:11px;z-index:1}
+
+/* The folder and update controls are shared by Settings and first launch. */
+#view-settings,#settings-options,#folders,.group{display:flex;flex-direction:column;gap:28px}
+#view-settings{max-width:960px;padding-bottom:24px}
+#view-settings h1{margin-bottom:0}
+.group{gap:10px}
+.group h2{color:var(--steel2)}
+.group h2 span{font:normal 12px "Segoe UI",sans-serif;letter-spacing:0;text-transform:none;color:var(--dim)}
+.group .note{max-width:75ch}
+.group .rows:empty,.path:empty{display:none}
+.path{background:var(--iron2);border-left:3px solid var(--ok);padding:9px 12px;overflow-wrap:anywhere;font-weight:500;user-select:all}
+.path:before{content:"In use  ·  ";color:var(--ok);white-space:pre}
+#folder-form{flex:1;min-width:0}
+#folder-path{min-width:0}
+.setup .rail,.setup #last,.setup #app-update{display:none}
+.setup .main{grid-column:1/-1}
+.setup #scroll{margin:0;padding:clamp(22px,5vh,72px) 24px 32px}
+#view-setup{max-width:min(730px,100vw - 260px);margin:auto;gap:20px;background:var(--iron2);border:1px solid var(--line);padding:26px 32px;box-shadow:0 10px 35px #0004}
+.steps{display:flex;gap:6px;list-style:none;padding:0;counter-reset:step}
+.steps li{flex:1;border-top:3px solid var(--line);padding-top:8px;font:700 12px "Segoe UI",sans-serif;color:var(--steel);letter-spacing:.08em;text-transform:uppercase}
+.steps li:before{counter-increment:step;content:counter(step) "  /  ";white-space:pre}
+.steps [aria-current=step]{border-color:var(--orange);color:var(--orange2)}
+#setup-title{outline:none;margin:6px 0 0}
+.intro{font-size:16px;line-height:1.55;color:var(--steel2);max-width:60ch}
+.intro p+p{margin-top:14px}
+#setup-error:empty,#setup-options #updates h2{display:none}
+#setup-options .row,#setup-options .path{background:var(--iron)}
+#setup-options #folders{gap:20px}
+#setup-options .group{gap:7px}
+#setup-error{color:var(--warn);overflow-wrap:anywhere}
+#view-setup>.bar{border-top:1px solid var(--line);padding-top:18px}
+#setup-options .pref:last-child{border-bottom:0;padding-bottom:0}
+#setup-next{min-width:120px}
+@media(max-height:680px){
+  .setup #scroll{padding:16px 24px}
+  #setup-options .act{min-width:0}
+  #setup-options .row{padding:6px 10px}
+  #setup-options .desc{font-size:12px;margin:0}
+  #view-setup{padding:18px 24px;gap:14px}
+}

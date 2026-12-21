@@ -32,7 +32,7 @@ interface Listing { project: string; author: string; icon: string; latest: strin
 interface Updated { done: string[]; failed: string[] }
 interface Checked { updates: Update[]; listings: Listing[]; withdrawn: Withdrawn[] }
 interface Project { id: string; kind: string; name: string; author: string; icon: string; summary: string; description: string; license: string; categories: string[]; downloads: number; latest: Record<string, string>; discovery: boolean; external_url: string; updated_at: string; links: { page: string; source: string; issues: string; discord: string }; screenshots: { url: string; caption: string }[] }
-interface Release { version: string; channel: string; state: string; api_versions: number[]; changelog: string; withdrawn_reason: string; bezgelor: string; published_at: string; dependencies: { id: string; type: string }[]; file: { size: number } | null; build: { tag: string; commit: string; commit_url: string; log_url: string } | null; files: ModFile[]; trusted: boolean }
+interface Release { version: string; channel: string; state: string; api_versions: number[]; client_build: number; changelog: string; withdrawn_reason: string; bezgelor: string; published_at: string; dependencies: { id: string; type: string }[]; file: { size: number } | null; build: { tag: string; commit: string; commit_url: string; log_url: string } | null; files: ModFile[]; trusted: boolean }
 interface Details { project: Project; releases: Release[] }
 interface ProjectList { projects: Project[]; total: number; page: number; per_page: number }
 
@@ -62,10 +62,15 @@ function button(label: string, cls: string, run: () => Promise<unknown>): HTMLBu
 
 const chip = (text: string, cls = ""): HTMLElement => el("span", `chip ${cls}`.trim(), text);
 
+const activityTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
+
 function log(text: string, kind: "" | "ok" | "err" = ""): void {
   const box = $("log");
   box.querySelector(".dim")?.remove();
-  box.prepend(el("div", kind, text));
+  const now = new Date();
+  const stamp = el("time", "", activityTime.format(now));
+  stamp.setAttribute("datetime", now.toISOString());
+  box.prepend(el("div", kind, stamp, el("span", "", text)));
   $("last").textContent = text;
   $("last").className = `last ${kind}`.trim();
   while (box.childElementCount > 40) box.lastElementChild?.remove();
@@ -74,12 +79,16 @@ function log(text: string, kind: "" | "ok" | "err" = ""): void {
 // Runs one action with its button disabled, logging the outcome.
 async function busy(b: HTMLButtonElement | null, run: () => Promise<unknown>): Promise<void> {
   if (b) b.disabled = true;
+  const inSetup = from === "setup";
+  if (inSetup) $("view-setup").inert = true;
   try {
     await run();
   } catch (e) {
     log(String(e), "err");
+    if (from === "setup") $("setup-error").textContent = String(e);
     if (String(e).includes("could not reach the server")) setOnline(false);
   } finally {
+    if (inSetup) $("view-setup").inert = false;
     if (b) b.disabled = false;
   }
 }
@@ -88,7 +97,6 @@ let state: Overview = { server: "", addons_dir: null, client_dir: null, mods: []
 let updates: Update[] = [];
 let listings: Listing[] = []; // what the server lists for the installed addons
 let withdrawn: Withdrawn[] = []; // installed native mods whose version DRED pulled
-let mods: Project[] = []; // the native mods on offer
 let folders: Folder[] = []; // as the last scan found them
 let page = 1;
 let category = ""; // the category Browse is narrowed to
@@ -117,15 +125,15 @@ async function refresh(): Promise<void> {
   $("app-version").textContent = `App ${state.version}`;
   $("server").textContent = state.server;
   $("self-update").hidden = state.self_update;
-  $("client-dir").textContent = state.client_dir ?? "not chosen";
-  $("addons-dir").textContent = state.addons_dir ?? "not chosen";
+  $("client-dir").textContent = state.client_dir;
+  $("addons-dir").textContent = state.addons_dir;
   render();
 }
 
 function render(): void {
   renderCount();
   renderInstalled();
-  renderMods();
+  renderWithdrawn();
   renderPrefs();
   renderDiscover();
   renderBrowse();
@@ -264,9 +272,13 @@ function renderInstalled(): void {
   const asked = (...words: string[]): boolean => words.some((w) => w.toLowerCase().includes(q));
   const rows: HTMLElement[] = [];
   // Those with an update first, then by name.
-  const waits = (i: Installed): number => (updates.some((u) => u.project === i.project) ? 0 : 1);
-  for (const i of [...state.installed].sort((a, b) => waits(a) - waits(b) || a.name.localeCompare(b.name))) {
+  const waits = (i: Installed | Mod): number => (updates.some((u) => u.project === i.project) ? 0 : 1);
+  for (const i of [...state.installed, ...state.mods].sort((a, b) => waits(a) - waits(b) || a.name.localeCompare(b.name))) {
     const l = listed(i.project, i.channel);
+    if ("files" in i) {
+      if (asked(i.name, l?.author ?? "", "native mod", ...i.files.map((f) => f.name))) rows.push(modRow(i, l));
+      continue;
+    }
     if (!asked(i.name, l?.author ?? "", ...i.folders)) continue;
     const u = updates.find((x) => x.project === i.project);
     const marks = [i.how === "adopted" && chip("Adopted", "t-ok"), i.held && chip("Kept at this version", "t-warn"), ...outOfDate(i.folders)].filter((m) => m);
@@ -292,7 +304,7 @@ function renderInstalled(): void {
     rows.push(row(el("td", "", el("div", "who", tile(f.name, f.name, undefined), el("div", "", el("div", "nm", f.name), el("div", "chips", chip("Not from DRED", "t-warn"), ...outOfDate([f.name]))))), el("td", "", "Left as it is"), el("td", "", "–"), el("td", "", "–"), el("td", "", "–"), el("td", "more")));
   }
   if (rows.length) box.replaceChildren(table([["Name", ""], ["Action", "142px"], ["Latest version", "110px"], ["Channel", "118px"], ["Author", "130px"], ["", "44px"]], rows));
-  else box.replaceChildren(el("p", "note", q ? "None of your addons match." : "Nothing installed yet. Discover and Browse have addons to try."));
+  else box.replaceChildren(el("p", "note", q ? "No matching addons or mods." : "Nothing installed yet. Discover and Browse have addons and mods to try."));
 }
 
 // What a waiting update brings, folded away until it is asked for.
@@ -358,7 +370,7 @@ async function lookForUpdates(): Promise<void> {
   setOnline(true);
   render();
   log(n ? `${n} update${n === 1 ? "" : "s"} found.` : "Everything is up to date.", "ok");
-  for (const w of withdrawn) log(`${w.name} ${w.version} was withdrawn${w.reason ? `: ${w.reason}` : "."} See Native mods.`, "err");
+  for (const w of withdrawn) log(`${w.name} ${w.version} was withdrawn${w.reason ? `: ${w.reason}` : "."} See My Addons.`, "err");
 }
 
 // Only a player's own install can ask. Closing the dialog never grants consent.
@@ -484,50 +496,39 @@ async function askMod(id: string, version: string | null, channel: string): Prom
   box.showModal();
 }
 
-// The Native mods screen: kept apart from addons (spec 1.4).
-async function findMods(): Promise<void> {
-  mods = (await call<ProjectList>("search", { search: { kind: "native", sort: "updated", page: 1 } })).projects;
-  renderMods();
-  setOnline(true);
-}
-
-function renderMods(): void {
-  const body = $("mods-body");
-  body.replaceChildren(el("p", "note", "Native mods change the game itself. They are program files placed next to it and run outside its sandbox, so DRED builds each one from public source and a person reads every version."));
+// Keep withdrawal notices visible even when the player filters My Addons.
+function renderWithdrawn(): void {
+  const body = $("withdrawn");
+  body.replaceChildren();
   for (const w of withdrawn) {
     const m = modOf(w.project);
     if (!m) continue;
     const b = m.backups.at(-1);
     body.append(el("div", "banner offer", el("div", "", el("b", "", `${w.name} ${w.version} was withdrawn.`), ` ${w.reason}`), el("span", "grow"), !m.disabled && button("Switch off", "btn ghost", () => switchMod(m)), b && button(`Roll back to ${b.version}`, "btn ghost", () => rollback(m)), button("Remove", "btn", () => removeMod(m))));
   }
-  if (!state.client_dir) body.append(el("div", "banner offer", "Choose WildStar's client folder to install them.", button("Choose the folder", "btn", async () => show("settings"))));
-  const rows: HTMLElement[] = [];
-  for (const m of [...state.mods].sort((a, b) => a.name.localeCompare(b.name))) {
-    const l = listed(m.project, m.channel);
-    const u = updates.find((x) => x.project === m.project);
-    const t = state.mod_trouble.find((x) => x.project === m.project);
-    const marks = [
-      m.disabled ? chip("Off", "t-warn") : chip("On", "t-ok"),
-      m.held && chip("Kept at this version", "t-warn"),
-      withdrawn.some((w) => w.project === m.project) && chip("Withdrawn", "t-warn"),
-      t && t.missing.length > 0 && chip(`Missing: ${t.missing.join(", ")}. An antivirus may have taken it`, "t-warn"),
-      t && t.changed.length > 0 && chip(`Not as DRED placed it: ${t.changed.join(", ")}`, "t-warn"),
-    ];
-    const act = u ? button("Update", "btn", () => update(u)) : t?.missing.length ? button("Put it back", "btn", () => installMod(m.project, m.version, m.channel, null)) : el("span", "", m.held ? "Kept" : "Up to date");
-    const hint = wineHint(m.files);
-    rows.push(row(
-      el("td", "", el("div", "who", tile(m.project, m.name, l?.icon), el("div", "", el("div", "nm", named(m.project, m.name)), el("small", "", m.version), el("div", "chips", ...marks), u && whatChanged(u), hint && !m.disabled && el("div", "by", "Under Wine: ", el("code", "", hint))))),
-      el("td", "", act),
-      el("td", "", u ? u.to : (l?.latest ?? "–")),
-      el("td", "", channelPick(m)),
-      el("td", "", l?.author || "–"),
-      el("td", "more", moreFor(m)),
-    ));
-  }
-  if (rows.length) body.append(table([["Name", ""], ["Action", "142px"], ["Latest version", "110px"], ["Channel", "118px"], ["Author", "130px"], ["", "44px"]], rows));
-  const rest = mods.filter((p) => !modOf(p.id));
-  if (rest.length) body.append(el("div", "shelf", el("h3", "", "Available")), table([["Name", ""], ["Action", "142px"], ["Downloads", "96px"], ["Updated", "100px"], ["Category", "140px"], ["Author", "120px"]], rest.map(projectRow)));
-  else if (!rows.length) body.append(el("p", "note", "None on DRED yet."));
+}
+
+function modRow(m: Mod, l: Omit<Listing, "project"> | undefined): HTMLElement {
+  const u = updates.find((x) => x.project === m.project);
+  const t = state.mod_trouble.find((x) => x.project === m.project);
+  const marks = [
+    chip("Native mod", "t-nat"),
+    m.disabled ? chip("Off", "t-warn") : chip("On", "t-ok"),
+    m.held && chip("Kept at this version", "t-warn"),
+    withdrawn.some((w) => w.project === m.project) && chip("Withdrawn", "t-warn"),
+    t && t.missing.length > 0 && chip(`Missing: ${t.missing.join(", ")}. An antivirus may have taken it`, "t-warn"),
+    t && t.changed.length > 0 && chip(`Not as DRED placed it: ${t.changed.join(", ")}`, "t-warn"),
+  ];
+  const act = u ? button("Update", "btn", () => update(u)) : t?.missing.length ? button("Put it back", "btn", () => installMod(m.project, m.version, m.channel, null)) : el("span", "", m.held ? "Kept" : "Up to date");
+  const hint = wineHint(m.files);
+  return row(
+    el("td", "", el("div", "who", tile(m.project, m.name, l?.icon), el("div", "", el("div", "nm", named(m.project, m.name)), el("small", "", m.version), el("div", "chips", ...marks), u && whatChanged(u), hint && !m.disabled && el("div", "by", "Under Wine: ", el("code", "", hint))))),
+    el("td", "", act),
+    el("td", "", u ? u.to : (l?.latest ?? "–")),
+    el("td", "", channelPick(m)),
+    el("td", "", l?.author || "–"),
+    el("td", "more", moreFor(m)),
+  );
 }
 
 // Installs the version picked on an addon's page.
@@ -581,7 +582,7 @@ const newest = (p: Project, channel: string): string | undefined =>
 // What the server lists for something installed. The last check for updates says; what was
 // installed since then is known from the screen it was found on.
 function listed(id: string, channel: string): Omit<Listing, "project"> | undefined {
-  const p = [details?.project, ...mods, ...(found?.projects ?? []), ...recent, ...popular].find((x) => x?.id === id);
+  const p = [details?.project, ...(found?.projects ?? []), ...recent, ...popular].find((x) => x?.id === id);
   return listings.find((x) => x.project === id) ?? (p && { author: p.author, icon: p.icon, latest: newest(p, channel) ?? null });
 }
 
@@ -634,7 +635,7 @@ const categoryChip = (c: string): HTMLElement => button(c, "chip pick", () => pi
 
 const named = (id: string, name: string): HTMLElement => button(name, "name", () => openPage(id));
 
-const nativeMark = (p: Project): Child => p.kind !== "addon" && chip("Native mod", "t-nat");
+const nativeMark = (p: Project): Child => p.kind === "native" && chip("Native mod", "t-nat");
 
 function projectRow(p: Project): HTMLElement {
   return row(
@@ -647,7 +648,7 @@ function projectRow(p: Project): HTMLElement {
   );
 }
 
-// Discover (spec 6.5): addons made for the player's game version.
+// Discover (spec 6.5): addons and mods made for the player's game version.
 async function discover(): Promise<void> {
   const top = (sort: string): Promise<ProjectList> => call("search", { search: { sort, fits_client: true, page: 1 } });
   const [a, b] = await Promise.all([top("downloads"), top("updated")]);
@@ -658,7 +659,7 @@ async function discover(): Promise<void> {
 }
 
 function card(p: Project): HTMLElement {
-  return el("div", "tcard", tile(p.id, p.name, p.icon, "card-art"), el("div", "in", el("div", "nm", named(p.id, p.name)), el("div", "by", p.author ? `by ${p.author}` : "\u00a0"), el("div", "num", `⇩ ${short.format(p.downloads)}`), el("span", "grow"), action(p)));
+  return el("div", "tcard", nativeMark(p), tile(p.id, p.name, p.icon, "card-art"), el("div", "in", el("div", "nm", named(p.id, p.name)), el("div", "by", p.author ? `by ${p.author}` : "\u00a0"), el("div", "num", `⇩ ${short.format(p.downloads)}`), el("span", "grow"), action(p)));
 }
 
 function arrow(label: string, title: string, run: () => void): HTMLElement {
@@ -694,14 +695,14 @@ function banner(list: Project[]): HTMLElement {
     d.className = n === slide ? "mark on" : "mark";
     return d;
   }));
-  return el("div", "hero", arrow("‹", "Previous addon", () => turn(slide - 1)), tile(p.id, p.name, p.icon, "mid"), el("div", "about", el("div", "nm big", named(p.id, p.name)), el("div", "by", "Popular, and not in your folder yet"), el("div", "desc", p.summary), marks), button("View", "btn ghost", () => openPage(p.id)), action(p, "btn"), arrow("›", "Next addon", () => turn(slide + 1)));
+  return el("div", "hero", arrow("‹", "Previous addon", () => turn(slide - 1)), tile(p.id, p.name, p.icon, "mid"), el("div", "about", el("div", "nm big", named(p.id, p.name), nativeMark(p)), el("div", "by", "Popular, and not in your folder yet"), el("div", "desc", p.summary), marks), button("View", "btn ghost", () => openPage(p.id)), action(p, "btn"), arrow("›", "Next addon", () => turn(slide + 1)));
 }
 
 function renderDiscover(): void {
   const ready = (p: Project): boolean => Object.keys(p.latest).length > 0;
   const most = popular.filter(ready);
   const latest = recent.filter(ready);
-  const fresh = most.filter((p) => !state.installed.some((i) => i.project === p.id)).slice(0, 6);
+  const fresh = most.filter((p) => !haveOf(p.id)).slice(0, 6);
   // The categories these lists hold, the fullest first.
   const count = new Map<string, number>();
   for (const p of new Map([...popular, ...recent].map((p) => [p.id, p])).values()) for (const c of p.categories) count.set(c, (count.get(c) ?? 0) + 1);
@@ -711,8 +712,8 @@ function renderDiscover(): void {
   const at = rows().map((r) => r.scrollLeft);
   body.replaceChildren();
   if (fresh.length) body.append(banner(fresh));
-  if (latest.length) body.append(shelf("Latest addons", "updated", latest));
-  if (most.length) body.append(shelf("Popular addons", "downloads", most));
+  if (latest.length) body.append(shelf("Recently updated", "updated", latest));
+  if (most.length) body.append(shelf("Most downloaded", "downloads", most));
   if (categories.length) body.append(el("div", "shelf", el("h3", "", "Categories")), el("div", "chips", ...categories.map(([c]) => categoryChip(c))));
   if (!most.length) body.append(el("p", "note", "Nothing for your game version right now."));
   // The rows stay where the player scrolled them.
@@ -723,7 +724,7 @@ function renderBrowse(): void {
   const list = found;
   if (!list) return;
   const box = $("browse-rows");
-  $("browse-count").textContent = `${list.total.toLocaleString("en")} ${list.total === 1 ? "addon" : "addons"} found`;
+  $("browse-count").textContent = `${list.total.toLocaleString("en")} ${list.total === 1 ? "result" : "results"} found`;
   $("category").hidden = !category;
   $("category").replaceChildren(button(`${category} ✕`, "chip pick", () => pickCategory("")));
   if (list.projects.length) box.replaceChildren(table([["Name", ""], ["Action", "142px"], ["Downloads", "96px"], ["Updated", "100px"], ["Category", "140px"], ["Author", "120px"]], list.projects.map(projectRow)));
@@ -773,7 +774,7 @@ function renderPage(): void {
     Overview: () => overview(p),
     Changelog: () => changelog(releases),
     ...(p.screenshots.length ? { Gallery: () => [gallery(p)] } : {}),
-    Versions: () => [releases.length ? table([["Type", "98px"], ["Version", ""], ["Released", "100px"], ["Game API", "90px"], ["Size", "80px"], ["Action", "142px"]], releases.map((r) => versionRow(p, r, have))) : el("p", "note", "No version published yet.")],
+    Versions: () => [releases.length ? table([["Type", "98px"], ["Version", ""], ["Released", "100px"], [p.kind === "native" ? "Client build" : "Game API", "98px"], ["Size", "80px"], ["Action", "142px"]], releases.map((r) => versionRow(p, r, have))) : el("p", "note", "No version published yet.")],
   };
   if (!parts[tab]) tab = "Overview";
   const tabs = el("nav", "tabs");
@@ -833,7 +834,7 @@ function versionRow(p: Project, r: Release, have: Installed | Mod | undefined): 
   let act: Child = null;
   if (r.version === have?.version) act = "Installed";
   else if (!gone && r.trusted && r.file && !p.discovery) act = button("Install", "btn ghost", () => (p.kind === "native" ? askMod(p.id, r.version, r.channel) : installVersion(p, r.version)));
-  return row(el("td", "", chip(r.channel, r.channel === "release" ? "t-ok" : "t-warn")), el("td", "", el("div", "nm", r.version), marks), el("td", "", day(r.published_at)), el("td", "", r.api_versions.join(", ") || "–"), el("td", "", r.file ? size(r.file.size) : "–"), el("td", "", act));
+  return row(el("td", "", chip(r.channel, r.channel === "release" ? "t-ok" : "t-warn")), el("td", "", el("div", "nm", r.version), marks), el("td", "", day(r.published_at)), el("td", "", p.kind === "native" ? String(r.client_build) : r.api_versions.join(", ") || "–"), el("td", "", r.file ? size(r.file.size) : "–"), el("td", "", act));
 }
 
 async function showFolders(): Promise<void> {
@@ -841,11 +842,11 @@ async function showFolders(): Promise<void> {
   rows.replaceChildren();
   const found = await call<Candidate[]>("find_folders");
   for (const c of found) {
-    const status = c.exists ? chip("found", "t-ok") : chip("WildStar found; the Addons folder will be made", "t-warn");
-    const current = state.addons_dir === c.path;
-    rows.append(el("div", "row", el("div", "", el("div", "nm", c.source), el("div", "desc", c.path), el("div", "chips", status)), el("div", "act", current ? el("small", "", "in use") : button("Use", "btn", () => useFolder(c.path)))));
+    if (state.addons_dir === c.path) continue;
+    const status = !c.exists && chip("DRED will create the Addons folder", "t-warn");
+    rows.append(el("div", "row", el("div", "", el("div", "nm", c.source), el("div", "desc", c.path), status), el("div", "act", button("Use", "btn", () => useFolder(c.path)))));
   }
-  if (!found.length) rows.append(el("p", "note", "No WildStar install found. Type the path of its Addons folder below."));
+  if (!found.length && !state.addons_dir) rows.append(el("p", "note", "No WildStar install found. Choose your Addons folder or type its path below."));
 }
 
 // The Settings page's own choices. Each is saved as it is made.
@@ -853,9 +854,18 @@ function renderPrefs(): void {
   const p = state.prefs;
   const save = (change: Partial<Prefs>): void =>
     void busy(null, async () => {
-      await call("set_prefs", { prefs: { ...state.prefs, ...change } });
-      log("Settings saved.", "ok");
-    }).then(refresh);
+      $("view-settings").inert = true;
+      try {
+        const prefs = { ...state.prefs, ...change };
+        await call("set_prefs", { prefs });
+        state.prefs = prefs;
+        log("Settings saved.", "ok");
+        $("setup-error").textContent = "";
+      } finally {
+        $("view-settings").inert = false;
+        renderPrefs();
+      }
+    });
   const line = (label: string, about: string, control: HTMLElement): HTMLElement => el("label", "pref", el("span", "", el("b", "", label), el("small", "", about)), control);
   const toggle = (on: boolean, run: (on: boolean) => void, disabled = false): HTMLElement => {
     const t = el("input", "toggle") as HTMLInputElement;
@@ -873,7 +883,7 @@ function renderPrefs(): void {
   };
   $("prefs-updates").replaceChildren(
     line("Check for updates", "While DRED is open. It always checks when it starts.", choose([["1", "Every hour"], ["6", "Every 6 hours"], ["24", "Once a day"], ["0", "Only when DRED starts"]], String(p.check_hours), (v) => save({ check_hours: Number(v) }))),
-    line("Install addon updates automatically", "Updates go in as soon as they are found. The version before is kept, and an addon kept at its version stays there.", toggle(p.auto_update, (on) => save({ auto_update: on }))),
+    line("Install addon updates automatically", "DRED keeps the previous version for rollback and skips addons you pinned to a version.", toggle(p.auto_update, (on) => save({ auto_update: on }))),
     line("Native mods too", "Still asks you first when an update adds a file.", toggle(p.auto_update && p.auto_native, (on) => save({ auto_native: on }), !p.auto_update)),
   );
   $("prefs-addons").replaceChildren(
@@ -887,14 +897,18 @@ async function showClients(): Promise<void> {
   const rows = $("client-rows");
   rows.replaceChildren();
   const found = await call<Candidate[]>("find_clients");
-  for (const c of found) rows.append(el("div", "row", el("div", "", el("div", "nm", c.source), el("div", "desc", c.path)), el("div", "act", state.client_dir === c.path ? el("small", "", "in use") : button("Use", "btn", () => useClient(c.path)))));
-  if (!found.length) rows.append(el("p", "note", "No WildStar client found. Choose the folder that holds WildStar64.exe, usually Client64."));
+  for (const c of found) {
+    if (state.client_dir === c.path) continue;
+    rows.append(el("div", "row", el("div", "", el("div", "nm", c.source), el("div", "desc", c.path)), el("div", "act", button("Use", "btn", () => useClient(c.path)))));
+  }
+  if (!found.length && !state.client_dir) rows.append(el("p", "note", "No WildStar client found. You can choose it later in Settings."));
 }
 
 async function useClient(path: string): Promise<void> {
   await call("set_client_dir", { path });
   await refresh();
   log(`Native mods go into ${state.client_dir ?? path}.`, "ok");
+  $("setup-error").textContent = "";
   await showClients();
 }
 
@@ -906,6 +920,12 @@ async function useFolder(path: string): Promise<void> {
   log(leaving ? `Using ${path}. The addons in the old folder are no longer tracked; their files are untouched.` : `Using ${path}.`, "ok");
   await refresh();
   await showFolders();
+  ($("folder-path") as HTMLInputElement).value = "";
+  if (from === "setup") {
+    $("setup-error").textContent = "";
+    ($("setup-next") as HTMLButtonElement).disabled = false;
+    return;
+  }
   await scan();
   if (first) welcome();
   await openAsked();
@@ -914,7 +934,7 @@ async function useFolder(path: string): Promise<void> {
 
 // A player with nothing installed starts at Discover, not at an empty list.
 function welcome(): void {
-  if (!state.installed.length && !wanted) show("discover");
+  if (!state.installed.length && !state.mods.length && !wanted) show("discover");
 }
 
 // Offers a newer version of the app itself. Addons work without it, so a failed check is only noted.
@@ -940,7 +960,7 @@ function setOnline(ok: boolean): void {
   $("dot").className = ok ? "dot ok" : "dot bad";
 }
 
-const addonViews = ["installed", "discover", "browse", "mods"];
+const addonViews = ["installed", "discover", "browse"];
 
 function show(view: string): void {
   closeMenu();
@@ -953,15 +973,65 @@ function show(view: string): void {
   for (const b of document.querySelectorAll<HTMLButtonElement>(".rail .ri")) b.classList.toggle("on", b.dataset.rail === (addonViews.includes(from) ? "addons" : from === "licences" ? "settings" : from));
   for (const v of document.querySelectorAll<HTMLElement>(".view")) v.hidden = v.id !== `view-${view}`;
   $("top").hidden = !addonViews.includes(from);
-  ($("back") as HTMLButtonElement).disabled = view !== "page";
   $("scroll").scrollTop = 0;
   if (view === "settings") void busy(null, () => Promise.all([showFolders(), showClients()]));
-  if (view === "mods") void busy(null, findMods);
   if (view === "discover") void busy(null, discover);
   if (view === "browse" && !found) void busy(null, search);
 }
 
+// The wizard uses the same controls and saved choices as Settings. The marker
+// lets a player who closed the window after choosing a folder finish setup.
+const steps = ["Welcome to DRED", "Find your WildStar folders", "How should DRED handle updates?", "You’re ready to go"];
+let step = 0;
+
+function setup(at: number): void {
+  step = at;
+  if (from !== "setup") {
+    show("setup");
+    document.body.classList.add("setup");
+    $("setup-options").append($("folders"), $("updates"));
+  }
+  $("setup-title").textContent = steps[step];
+  $("setup-intro").hidden = step !== 0;
+  $("setup-options").hidden = step !== 1 && step !== 2;
+  $("folders").hidden = step !== 1;
+  $("updates").hidden = step !== 2;
+  $("setup-done").hidden = step !== 3;
+  $("setup-error").textContent = "";
+  $("setup-back").hidden = step === 0;
+  const next = $("setup-next") as HTMLButtonElement;
+  next.textContent = ["Get started", "Next", "Next", "Finish"][step];
+  next.disabled = step === 1 && !state.addons_dir;
+  document.querySelectorAll(".steps li").forEach((item, i) => item.setAttribute("aria-current", i === step ? "step" : "false"));
+  $("setup-title").focus();
+  $("scroll").scrollTop = 0;
+  if (step === 1) void busy(null, () => Promise.all([showFolders(), showClients()]));
+}
+
+async function finishSetup(): Promise<void> {
+  localStorage.removeItem("setup-pending");
+  $("settings-options").append($("folders"), $("updates"));
+  $("folders").hidden = $("updates").hidden = false;
+  document.body.classList.remove("setup");
+  show("installed");
+  await startSession();
+}
+
+async function startSession(): Promise<void> {
+  // Each on its own: a start without the network must not stop the later checks.
+  void busy(null, openAsked);
+  await busy(null, scan);
+  if (from === "installed") welcome();
+  await busy(null, checkUpdates);
+}
+
 function wire(): void {
+  $("setup-back").addEventListener("click", () => setup(step - 1));
+  $("setup-next").addEventListener("click", () => {
+    if (step === 0) localStorage.setItem("setup-pending", "1");
+    if (step < steps.length - 1) setup(step + 1);
+    else void busy(null, finishSetup);
+  });
   for (const b of document.querySelectorAll<HTMLButtonElement>("#top .tabs button")) b.addEventListener("click", () => show(b.dataset.view ?? "installed"));
   for (const b of document.querySelectorAll<HTMLButtonElement>(".rail .ri")) b.addEventListener("click", () => show(b.dataset.rail === "addons" ? "installed" : (b.dataset.rail ?? "installed")));
   $("last").addEventListener("click", () => show("activity"));
@@ -1030,7 +1100,7 @@ function wire(): void {
 // The website's Install button: show that addon's page. Installing stays a click.
 // A player with no addons folder yet chooses that first; the link waits.
 async function openAsked(): Promise<void> {
-  if (!state.addons_dir) return;
+  if (!state.addons_dir || from === "setup") return;
   const id = await call<string | null>("take_asked");
   if (id) await openPage(id);
 }
@@ -1040,15 +1110,9 @@ window.addEventListener("DOMContentLoaded", () => {
   void window.__TAURI__.event.listen("open-project", () => void busy(null, openAsked));
   void busy(null, async () => {
     await refresh();
-    if (!state.addons_dir) {
-      show("settings");
-      return;
-    }
-    void busy(null, openAsked);
-    // Each on its own: a start without the network must not stop the later checks.
-    await busy(null, scan);
-    if (from === "installed") welcome();
-    await busy(null, checkUpdates);
+    if (!state.addons_dir) setup(0);
+    else if (localStorage.getItem("setup-pending")) setup(1);
+    else await startSession();
   });
   void checkApp();
   setInterval(() => {

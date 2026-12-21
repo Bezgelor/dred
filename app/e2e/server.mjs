@@ -109,7 +109,7 @@ export async function serve(told) {
 
   function list(q) {
     const kind = q.get("kind"), category = q.get("category");
-    const found = projects.filter((p) => (!kind || p.kind === kind) && (!category || p.categories.includes(category)) && (q.get("api") !== "16" || (p.kind === "addon" && !p.discovery)));
+    const found = projects.filter((p) => (!kind || p.kind === kind) && (!category || p.categories.includes(category)) && (q.get("api") !== "16" || !p.discovery));
     if (q.get("sort") === "name") found.sort((a, b) => a.name.localeCompare(b.name));
     if (q.get("sort") === "downloads") found.sort((a, b) => b.downloads - a.downloads);
     return { projects: found.map(({ description, screenshots, ...p }) => p), total: found.length, page: 1, per_page: 50 };

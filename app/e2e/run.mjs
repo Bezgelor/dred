@@ -203,7 +203,15 @@ async function walk() {
 
   console.log("First start");
   computer();
-  state(server.base, { addons_dir: addons, installed: [] });
+  state(server.base, { installed: [] });
+  await play(exe, [], server.key, start, on);
+  const saved = JSON.parse(fs.readFileSync(path.join(data, "state.json"), "utf8"));
+  assert.equal(saved.addons_dir, addons);
+  assert.equal(saved.client_dir, client);
+  assert.equal(saved.prefs.check_hours, 6);
+  assert(saved.prefs.auto_update && !saved.prefs.auto_native);
+  untouched();
+  console.log("Returning player");
   await play(exe, [], server.key, start, on);
   server.close();
 }

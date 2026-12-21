@@ -12,6 +12,44 @@ const installed = (name) => line("#installed-rows", name);
 const browsed = (name) => line("#browse-rows", name);
 
 async function firstStart() {
+  if (!(await call("overview")).addons_dir) {
+    await until("intro", () => byId("view-setup") && !byId("view-setup").hidden);
+    const next = byId("setup-next");
+    await picture("intro");
+    next.click();
+    check(next.disabled, "setup skipped the Addons folder");
+    await until("both folders detected", () => button("#folder-rows", "Use") && button("#client-rows", "Use"));
+    await picture("found-folders");
+    set(byId("folder-path"), "relative", "input");
+    byId("folder-form").requestSubmit();
+    await until("bad path", () => byId("setup-error").textContent.includes("full folder path"));
+    (await until("addons folder found", () => button("#folder-rows", "Use"))).click();
+    await until("optional client", () => !next.disabled && !byId("setup-error").textContent);
+    button("#client-rows", "Use").click();
+    await until("client", () => byId("client-dir").textContent.endsWith("Client64"));
+    await tell("link");
+    check(!byId("view-setup").hidden && byId("view-page").hidden, "a link interrupted setup");
+    await picture("folders");
+    next.click();
+    const interval = () => document.querySelector("#prefs-updates select");
+    const auto = () => document.querySelector("#prefs-updates .toggle");
+    check(!auto().checked, "automatic installation should be opt-in");
+    set(interval(), "6", "change");
+    await until("saved frequency", () => said("Settings saved"));
+    auto().click();
+    await until("saved auto updates", () => !all("#prefs-updates .toggle")[1].disabled);
+    await picture("updates");
+    next.click();
+    check(byId("setup-title").textContent.includes("ready"), "no final page");
+    byId("setup-back").click();
+    check(interval().value === "6" && auto().checked, "Back lost the settings");
+    next.click();
+    await picture("ready");
+    next.click();
+    await until("pending link after setup", () => !byId("view-page").hidden && byId("page-body").textContent.includes("Report bugs"));
+    check(!(await call("overview")).installed.length, "a pending link installed something");
+    go("discover");
+  }
   await until("welcome", () => !byId("view-discover").hidden && all("#discover-body .tcard").length > 4);
   await picture("first-start");
 }
@@ -31,7 +69,7 @@ async function link() {
   check(all("#page-body figure").length, "no gallery");
   byId("maker").click();
   byId("back").click();
-  check(!byId("view-installed").hidden && byId("back").disabled, "back does not go back");
+  check(!byId("view-installed").hidden && !byId("back").getClientRects().length, "back does not go back");
 }
 
 async function discover() {
@@ -52,13 +90,13 @@ async function discover() {
 async function browse() {
   button("#discover-body", "View all").click();
   await until("browse", () => !byId("view-browse").hidden && browsed("Treasure Ledger"));
-  check(!browsed("Soft Light"), "a mod among the addons that fit");
+  check(browsed("Soft Light")?.querySelector(".t-nat"), "compatible native mod missing or unlabelled");
   await picture("browse");
   const fits = byId("search-fits");
   fits.click();
-  await until("everything", () => browsed("Soft Light"));
+  await until("everything", () => browsed("Old Raid Timers"));
   fits.click();
-  await until("only what fits", () => !browsed("Soft Light"));
+  await until("only what fits", () => !browsed("Old Raid Timers"));
 }
 
 async function install() {
@@ -125,7 +163,7 @@ async function foundInPlace() {
 async function secondLink() {
   await tell("link"); // run.mjs starts the app again with a link
   await until("the link's page in this window", () => byId("page-body").textContent.includes("Report bugs"));
-  check(!byId("log").firstChild.textContent.startsWith("Installing"), "a link installed something by itself");
+  check(!byId("last").textContent.startsWith("Installing"), "a link installed something by itself");
   const refused = await call("open_link", { url: "file:///etc/passwd" }).then(() => false, () => true);
   check(refused, "a link to a file was opened");
 }
@@ -148,14 +186,22 @@ async function sortAndUpdate() {
 }
 
 async function nativeMod() {
-  const mod = () => line("#mods-body", "Soft Light");
-  go("mods");
-  (await until("a mod on offer", () => mod() && button("#mods-body", "Install"))).click();
+  const mod = () => installed("Soft Light");
+  go("discover");
+  const card = () => all(".tcard").find((c) => c.querySelector(".name")?.textContent === "Soft Light");
+  await until("labelled native mod on Discover", () => card()?.querySelector(".t-nat"));
+  within(card(), "Install").click();
   await until("asks for the client folder first", () => said("client folder first") && button("#client-rows", "Use"));
   button("#client-rows", "Use").click();
   await until("client folder", () => byId("client-dir").textContent.endsWith("Client64"));
-  go("mods");
-  button("#mods-body", "Install").click();
+  go("browse");
+  button("#category", "Crafting ✕").click();
+  const offer = await until("native mod in Browse", () => browsed("Soft Light"));
+  offer.querySelector(".name").click();
+  (await until("native versions", () => button("#page-body .tabs", "Versions"))).click();
+  check(byId("page-body").textContent.includes("Client build") && byId("page-body").textContent.includes("16042"), "native build not shown");
+  byId("back").click();
+  within(browsed("Soft Light"), "Install").click();
   const box = await until("consent", () => document.querySelector("dialog.consent[open]"));
   check(button(".consent", "Install").disabled, "Install works without the tick");
   check(box.textContent.includes("version.dll") && box.textContent.includes("v0.9.1 · 51d0e7a"), `consent says: ${box.textContent}`);
@@ -164,6 +210,7 @@ async function nativeMod() {
   button(".consent", "Install").click();
   await until("mod installed", () => said("Installed Soft Light 0.9.1"));
   check(!document.querySelector(".consent"), "consent stays open");
+  go("installed");
   check(mod().textContent.includes("Test author") && !mod().textContent.includes("–"), `the installed mod's row: ${mod().textContent}`);
   await tell("mod on");
   await picture("native-mods");
@@ -177,9 +224,8 @@ async function nativeMod() {
   go("installed");
   byId("check").click();
   await until("withdrawn", () => byId("mods-count").textContent === "1" && !byId("mods-count").hidden);
-  go("mods");
   await picture("withdrawn");
-  button("#mods-body .banner", "Remove").click();
+  button("#withdrawn .banner", "Remove").click();
   await until("mod removed", () => said("Removed Soft Light"));
 }
 
@@ -193,7 +239,6 @@ async function removeAndBringBack() {
   await until("removed", () => said("Removed Field Kit") && !installed("Field Kit"));
   check(byId("update-count").hidden, "an addon that is gone still has an update");
   go("browse");
-  button("#category", "Crafting ✕").click();
   const row = await until("Field Kit in Browse", () => browsed("Field Kit"));
   check(within(row, "Install"), "Browse offers an update for an addon that is gone");
   row.querySelector(".name").click();
@@ -205,7 +250,7 @@ async function removeAndBringBack() {
   await until("its update", () => byId("update-count").textContent === "1");
   await tell("break files");
   byId("update-all").click();
-  await until("a failed update said as one", () => [...byId("log").querySelectorAll(".err")].some((e) => e.textContent.startsWith("Could not update Field Kit")));
+  await until("a failed update said as one", () => [...byId("log").querySelectorAll(".err > span")].some((e) => e.textContent.startsWith("Could not update Field Kit")));
   check(byId("update-count").textContent === "1", "a failed update no longer waits");
   await tell("mend files");
 }
@@ -224,8 +269,15 @@ async function shelves() {
 }
 
 async function settings() {
+  check(!document.querySelector(".title #back"), "stray back arrow in the title bar");
+  document.querySelector("[data-rail=activity]").click();
+  check(document.querySelector("#view-activity h1")?.textContent === "Activity", "missing Activity heading");
+  const entries = all("#log > div");
+  check(entries.length && entries.every((e) => e.firstChild.matches("time") && Date.parse(e.firstChild.dateTime) && e.firstChild.textContent), "activity timestamps");
+  await picture("activity");
   const toggles = () => all("#prefs-updates .toggle");
   document.querySelector("[data-rail=settings]").click();
+  check(document.querySelector("#view-settings h1")?.textContent === "Settings", "missing Settings heading");
   check(toggles()[1].disabled, "mods can update on their own while addons do not");
   toggles()[0].click();
   await until("saved", () => toggles()[0].checked && !toggles()[1].disabled && said("Settings saved"));

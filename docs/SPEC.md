@@ -158,7 +158,7 @@ Rules for the class:
    targets (16042). The app installs only those files, refuses a release that would overwrite a client file it does
    not own, and keeps a backup of anything it moves aside.
 5. **Install needs explicit consent** each time a native mod is added ("this runs native code on your computer; it
-   was built by DRED from this source and reviewed"), and the app shows native mods apart from addons.
+   was built by DRED from this source and reviewed"), and the app labels each one **Native mod**.
 6. **Uninstall restores the folder** exactly (the mod's files removed, anything moved aside put back), and the app can
    disable a mod without removing it (rename aside) for troubleshooting.
 7. **Settings files the mod writes** (for example a `settings.ini`) are the player's: kept across updates, removed
@@ -166,8 +166,9 @@ Rules for the class:
 8. **Withdrawal is fast:** a withdrawn native release is pulled from the feed, and the app offers to remove or roll
    back an installed copy on its next check.
 
-**In the app (built 2026-12-19, Kaihanga brought it forward for a first tester):** native mods have their own tab,
-apart from addons. The client folder is the one that holds `WildStar64.exe`; the app finds it or the player picks it. The
+**In the app** (amended by Kaihanga, 2026-12-21), native mods share Browse, Discover and My Addons with
+addons. My Addons also shows withdrawals, even when a search hides the affected mod.
+The app finds the folder holding `WildStar64.exe` or the player picks it. The
 consent screen names every file, and the core refuses any file the player did not agree to, so an update that adds
 one asks again. A file that is already there and is not DRED's stops the install: nothing is moved aside, which
 keeps rule 6 exact. Settings files (`.ini`, `.cfg`, `.conf`, `.json`, `.toml`) the player changed stay through
@@ -574,7 +575,7 @@ styling is DRED's own.
   (addons, then activity and settings at the bottom); on top a search field, which searches Browse, over the tabs **My
   Addons**, **Discover** and **Browse**. My Addons and Browse are tables with a name, one action, and facts in columns.
   Less common actions are in a "⋮" menu. An addon's page has a head with its facts and main button, then Overview,
-  Changelog, Gallery and Versions. Server and Native mods get tabs when they are built (6.4, 1.4).
+  Changelog, Gallery and Versions. Back appears on the project page. Server modules get a tab when built (6.4).
   Left out: stars, groups and sync, which need accounts in the app or something new on the server, and comments: an
   addon's page sends players to its Discord instead (Kaihanga, 2026-12-19).
   A website "Install" button opens the app through a `dred://install/<project id>` link. The link only shows that
@@ -582,13 +583,17 @@ styling is DRED's own.
   A link whose id is not a project id is ignored. A player who has not chosen an addons folder does that first. The
   app registers the scheme for the player each time it starts, as an AppImage has no installer to do it. Web addresses on an addon's page open in the
   system browser, https and http only.
-* **Discover** is where a player with nothing installed starts; everyone else starts at My Addons. It has a slim
-  banner of popular addons the player does not have, one at a time; rows of cards for the latest and the popular
-  addons, each with "View all"; and the categories those lists hold. Only addons with a release made for the client's
-  API version are shown. It needs nothing from the server that Browse does not. There are no paid places. Staff picks
-  come later: they need something new on the server. An addon without a picture (3.2) shows its first letter.
+* **First launch** (Kaihanga, 2026-12-21) welcomes the player, asks for the Addons folder and optional client
+  folder, offers the update interval and automatic installation choices, then points to Settings for more.
+  A link from the website waits until setup is finished.
+* **Activity** puts the local date and time to the left of each entry, newest first.
+* **Discover** opens for players with nothing installed. Everyone else starts at My Addons. Its banner shows
+  popular projects the player does not have. Below it are recently updated and most downloaded projects, each
+  with "View all", and their categories. Discover and the default Browse filter include published addons for the
+  client's API and native mods for the client build. There are no paid places. Staff picks come later.
+  An addon without a picture (3.2) shows its first letter.
 * **What DRED adds:** a trust marker on every row and version (signed, reviewed by a person, runs outside the sandbox,
-  unmanaged), an update badge on the rail, a "matches my client's API version" filter on by default, dependencies
+  unmanaged), an update badge on the rail, a "Made for my game version" filter on by default, dependencies
   installed with the addon, a visible signature, backup and write sequence during updates, and roll back.
 * **Identity:** DRED is the Chua research arm of the Dominion in the game's lore, so the look is industrial and
   workshop-like, not decorative: gunmetal and steel greys, one safety-orange accent for the primary action and the

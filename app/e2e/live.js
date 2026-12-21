@@ -9,19 +9,24 @@ async function live(tell) {
     await sleep(2000); // until the screen is drawn and its pictures are in
     await tell(`picture ${name}`);
   };
-  // On a first start the app asks for the addons folder, unless it has settled on one.
-  await until("ready", () => byId("addons-dir").textContent !== "" && (button("#folder-rows", "Use") || !byId("view-discover").hidden || !byId("view-installed").hidden));
-  if (!(await call("overview")).addons_dir) {
-    (await until("an addons folder found", () => button("#folder-rows", "Use"))).click();
-    await until("addons folder", () => byId("addons-dir").textContent.endsWith("Addons"));
-  }
-  go("discover");
+  await until("setup", () => !byId("view-setup").hidden);
+  await picture("live-intro");
+  const next = byId("setup-next");
+  next.click();
+  (await until("an addons folder found", () => button("#folder-rows", "Use"))).click();
+  await until("addons folder", () => !next.disabled && byId("addons-dir").textContent.endsWith("Addons"));
+  (await until("a client folder found", () => button("#client-rows", "Use"))).click();
+  await until("client folder", () => byId("client-dir").textContent.endsWith("Client64"));
+  await picture("live-folders");
+  next.click();
+  next.click();
+  next.click();
   await until("addons on Discover", () => all("#discover-body .tcard").length > 4, 60);
   await until("their pictures", () => all("#discover-body .tcard .tile.pic img").some((i) => i.naturalWidth), 60);
   await picture("live-discover");
 
   go("browse");
-  const open = await until("an addon with Install in Browse", () => all("#browse-rows tbody tr").find((r) => within(r, "Install") || within(r, "Install beta")), 60);
+  const open = await until("an addon with Install in Browse", () => all("#browse-rows tbody tr").find((r) => !r.querySelector(".t-nat") && (within(r, "Install") || within(r, "Install beta"))), 60);
   const name = open.querySelector(".nm .name").textContent;
   await picture("live-browse");
   (within(open, "Install") ?? within(open, "Install beta")).click();
@@ -29,19 +34,19 @@ async function live(tell) {
   const addon = (await call("overview")).installed.find((i) => i.name === name);
   await tell(`addon in ${JSON.stringify(addon.folders)}`);
 
-  go("mods");
-  const mod = () => line("#mods-body", "WSMod");
-  (await until("WSMod on offer", () => mod() && within(mod(), "Install"), 60)).click();
-  (await until("a client folder found", () => button("#client-rows", "Use"))).click();
-  await until("client folder", () => byId("client-dir").textContent.endsWith("Client64"));
-  go("mods");
-  within(mod(), "Install").click();
+  byId("search-q").value = "wsmod";
+  byId("search-form").requestSubmit();
+  const offer = await until("WSMod in default search", () => all("#browse-rows tbody tr").length === 1 && line("#browse-rows", "WSMod"), 60);
+  check(offer.querySelector(".t-nat"), "WSMod is not labelled");
+  within(offer, "Install").click();
   const box = await until("consent", () => document.querySelector("dialog.consent[open]"), 60);
   await picture("live-consent");
   box.querySelector("input").click();
   button(".consent", "Install").click();
   await until("WSMod installed", () => said("Installed WSMod"), 90);
   await tell("mod in");
+  go("installed");
+  const mod = () => line("#installed-rows", "WSMod");
   await picture("live-mods");
 
   await menu(mod(), "Remove");

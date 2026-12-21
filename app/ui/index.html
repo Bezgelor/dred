@@ -8,7 +8,7 @@
 </head>
 <body>
 <div class="app">
-  <header class="title"><span class="logo"><img class="smoke" src="logo-smoke.png" alt=""><img class="smoke late" src="logo-smoke.png" alt=""><img class="g g1" src="logo-gear-big.png" alt=""><img class="g g2" src="logo-gear-big.png" alt=""><img class="g g3" src="logo-gear-mid.png" alt=""><img class="g g4" src="logo-gear-mid.png" alt=""><img class="g g5" src="logo-gear-small.png" alt=""><span class="glow"></span><img class="art" src="logo.png" alt="DRED" width="120" height="117"></span><button class="arrow" id="back" type="button" title="Back" disabled>←</button><span class="grow"></span><span class="tag" id="app-version"></span><button class="maker" id="maker" type="button" title="A Bezgelor concoction"><img class="g" src="bezgelor-gear.png" alt=""><img class="art" src="bezgelor.png" alt="by Bezgelor" width="200" height="177"><img class="smoke" src="bezgelor-smoke.png" alt=""><img class="smoke late" src="bezgelor-smoke.png" alt=""><span class="b"></span><span class="b b2"></span><span class="b b3"></span></button></header>
+  <header class="title"><span class="logo"><img class="smoke" src="logo-smoke.png" alt=""><img class="smoke late" src="logo-smoke.png" alt=""><img class="g g1" src="logo-gear-big.png" alt=""><img class="g g2" src="logo-gear-big.png" alt=""><img class="g g3" src="logo-gear-mid.png" alt=""><img class="g g4" src="logo-gear-mid.png" alt=""><img class="g g5" src="logo-gear-small.png" alt=""><span class="glow"></span><img class="art" src="logo.png" alt="DRED" width="120" height="117"></span><span class="grow"></span><span class="tag" id="app-version"></span><button class="maker" id="maker" type="button" title="A Bezgelor concoction"><img class="g" src="bezgelor-gear.png" alt=""><img class="art" src="bezgelor.png" alt="by Bezgelor" width="200" height="177"><img class="smoke" src="bezgelor-smoke.png" alt=""><img class="smoke late" src="bezgelor-smoke.png" alt=""><span class="b"></span><span class="b b2"></span><span class="b b3"></span></button></header>
   <nav class="rail" aria-label="Sections">
     <button class="ri on" data-rail="addons" title="WildStar addons"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.5 13v7M13 16.5h7"/></svg></button>
     <span class="grow"></span>
@@ -17,13 +17,14 @@
   </nav>
   <main class="main">
     <div class="top" id="top">
-      <form class="search" id="search-form"><input id="search-q" type="search" placeholder="Search WildStar addons…" aria-label="Search WildStar addons" autocomplete="off"><button class="btn ghost" type="submit">Search</button></form>
-      <nav class="tabs" aria-label="Addons"><button type="button" class="on" data-view="installed">My Addons<span class="b" id="update-count" hidden></span></button><button type="button" data-view="discover">Discover</button><button type="button" data-view="browse">Browse</button><button type="button" data-view="mods">Native mods<span class="b" id="mods-count" hidden></span></button></nav>
+      <form class="search" id="search-form"><input id="search-q" type="search" placeholder="Search WildStar addons and mods…" aria-label="Search WildStar addons and mods" autocomplete="off"><button class="btn ghost" type="submit">Search</button></form>
+      <nav class="tabs" aria-label="Addons"><button type="button" class="on" data-view="installed">My Addons<span class="b" id="update-count" hidden></span><span class="b" id="mods-count" title="Withdrawn native mods" hidden></span></button><button type="button" data-view="discover">Discover</button><button type="button" data-view="browse">Browse</button></nav>
     </div>
     <div class="scroll" id="scroll">
       <div class="banner offer" id="app-update" hidden></div>
       <section class="view" id="view-installed">
-        <div class="bar"><button class="btn" id="update-all" hidden>Update all</button><button class="btn ghost" id="check">Check for updates</button><span class="grow"></span><input id="mine-q" type="search" placeholder="Find in my addons" aria-label="Find in my addons" autocomplete="off"></div>
+        <div class="bar"><button class="btn" id="update-all" hidden>Update all</button><button class="btn ghost" id="check">Check for updates</button><span class="grow"></span><input id="mine-q" type="search" placeholder="Find in my addons and mods" aria-label="Find in my addons and mods" autocomplete="off"></div>
+        <div id="withdrawn" class="rows"></div>
         <div id="installed-rows"></div>
       </section>
       <section class="view" id="view-discover" hidden><div id="discover-body"></div></section>
@@ -32,32 +33,63 @@
         <div id="browse-rows"></div>
         <div class="pager"><button class="btn ghost" id="prev" hidden>‹ Back</button><span id="page-info"></span><button class="btn ghost" id="next" hidden>More ›</button></div>
       </section>
-      <section class="view" id="view-mods" hidden><div id="mods-body"></div></section>
-      <section class="view" id="view-page" hidden><div id="page-body"></div></section>
+      <section class="view" id="view-page" hidden><button class="arrow" id="back" type="button">← Back</button><div id="page-body"></div></section>
       <section class="view" id="view-activity" hidden>
-        <h2>Activity</h2>
+        <h1>Activity</h1>
         <div class="card log" id="log" aria-live="polite"><span class="dim">Nothing yet.</span></div>
       </section>
+      <section class="view" id="view-setup" aria-labelledby="setup-title" hidden>
+        <ol class="steps" aria-label="Setup progress"><li>Welcome</li><li>Folders</li><li>Updates</li><li>Finish</li></ol>
+        <h1 id="setup-title" tabindex="-1"></h1>
+        <div id="setup-intro" class="intro">
+          <p>Find WildStar addons, install them in one click and keep them up to date.</p>
+          <p>Choose your WildStar folders and decide when to check for updates.</p>
+        </div>
+        <div id="setup-options"></div>
+        <div id="setup-done" class="intro" hidden>
+          <p>Open <b>Settings</b> at the bottom left to change your folders or update schedule, try beta releases and choose how many backups to keep.</p>
+          <p>Select Finish to check for addons you already have.</p>
+        </div>
+        <div id="setup-error" role="alert"></div>
+        <div class="bar"><button id="setup-back" type="button" class="btn ghost">Back</button><span class="grow"></span><button id="setup-next" type="button" class="btn">Get started</button></div>
+      </section>
       <section class="view" id="view-settings" hidden>
-        <h2>Addons folder</h2>
-        <p class="note">In use: <b id="addons-dir">not chosen</b></p>
-        <p class="note">DRED puts addons only into WildStar's Addons folder. These look like WildStar on this computer:</p>
-        <div class="rows" id="folder-rows"></div>
-        <div class="bar"><button class="btn ghost" type="button" id="pick">Choose a folder…</button></div>
-        <form class="search" id="folder-form"><input id="folder-path" placeholder="Or type the full path of an Addons folder" aria-label="Full path of an Addons folder" autocomplete="off"><button class="btn ghost" type="submit">Use this folder</button></form>
-        <h2>Client folder</h2>
-        <p class="note">In use: <b id="client-dir">not chosen</b></p>
-        <p class="note">Only native mods need it: the folder that holds WildStar64.exe.</p>
-        <div class="rows" id="client-rows"></div>
-        <div class="bar"><button class="btn ghost" type="button" id="pick-client">Choose a folder…</button></div>
-        <h2>Updates</h2>
-        <div class="prefs" id="prefs-updates"></div>
-        <h2>Addons</h2>
-        <div class="prefs" id="prefs-addons"></div>
-        <h2>Trust</h2>
-        <p class="note">Everything is checked against DRED's signature and its published hash before a file is written. The old version is kept for rollback.</p>
-        <p class="note" id="self-update" hidden>This build of DRED does not update itself.</p>
-        <div class="bar"><button class="btn ghost" type="button" id="licences">Licences</button></div>
+        <h1>Settings</h1>
+        <div id="settings-options">
+          <div id="folders">
+            <section class="group">
+              <h2>Addons folder</h2>
+              <p class="note">Choose where DRED should install your WildStar addons.</p>
+              <b class="path" id="addons-dir"></b>
+              <div class="rows" id="folder-rows"></div>
+              <div class="bar">
+                <button class="btn ghost" type="button" id="pick">Choose folder…</button>
+                <form class="search" id="folder-form"><input id="folder-path" placeholder="Or type the full Addons folder path" aria-label="Full path of an Addons folder" autocomplete="off"><button class="btn ghost" type="submit">Use this folder</button></form>
+              </div>
+            </section>
+            <section class="group">
+              <h2>Client folder <span>Optional</span></h2>
+              <p class="note">Only native mods need this folder. Look for WildStar64.exe, usually in Client64.</p>
+              <b class="path" id="client-dir"></b>
+              <div class="rows" id="client-rows"></div>
+              <div class="bar"><button class="btn ghost" type="button" id="pick-client">Choose folder…</button></div>
+            </section>
+          </div>
+          <section class="group" id="updates">
+            <h2>Updates</h2>
+            <div class="prefs" id="prefs-updates"></div>
+          </section>
+        </div>
+        <section class="group">
+          <h2>Addons</h2>
+          <div class="prefs" id="prefs-addons"></div>
+        </section>
+        <section class="group">
+          <h2>Trust</h2>
+          <p class="note">DRED checks the signature and published hash before writing a file and keeps the previous version for rollback.</p>
+          <p class="note" id="self-update" hidden>This build of DRED does not update itself.</p>
+          <div class="bar"><button class="btn ghost" type="button" id="licences">Licences</button></div>
+        </section>
       </section>
       <section class="view" id="view-licences" hidden>
         <h2>Licences</h2>
