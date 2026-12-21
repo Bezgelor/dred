@@ -237,9 +237,12 @@ code{font:12px ui-monospace,Consolas,monospace;color:var(--warn);user-select:all
 #setup-options .pref:last-child{border-bottom:0;padding-bottom:0}
 #setup-next{min-width:120px}
 @media(max-height:680px){
-  .setup #scroll{padding:16px 24px}
+  .setup #scroll{padding:10px 24px}
+  #view-setup>.bar{position:sticky;bottom:-10px;padding:9px 0 10px;background:var(--iron2)}
+  #setup-options #folders{gap:14px}
+  #setup-options .group{gap:5px}
   #setup-options .act{min-width:0}
   #setup-options .row{padding:6px 10px}
   #setup-options .desc{font-size:12px;margin:0}
-  #view-setup{padding:18px 24px;gap:14px}
+  #view-setup{padding:14px 24px 0;gap:10px}
 }
