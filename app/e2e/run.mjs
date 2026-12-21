@@ -104,7 +104,21 @@ async function debug() {
 let window_; // the debugging connection of the app that runs
 async function picture(name) {
   const file = path.join(shots, `${name}.png`);
-  if (!windows) return void execFileSync("import", ["-window", "root", file]);
+  if (!windows) {
+    // WebKit can answer the walk before Xvfb has painted the first frame.
+    // Keep the current page open until the capture contains more than the
+    // blank window and desktop. A window that stays blank fails the walk.
+    const start = Date.now();
+    for (;;) {
+      execFileSync("import", ["-window", "root", file]);
+      if (name === "failed") return;
+      const colors = Number(execFileSync("identify", ["-format", "%k", file], { encoding: "utf8" }));
+      if (colors > 2) return;
+      if (Date.now() - start >= 5000) throw new Error(`${name} screenshot stayed blank for five seconds`);
+      console.log(`  ${name}: blank frame after ${Date.now() - start} ms, waiting for paint`);
+      await sleep(200);
+    }
+  }
   window_ ??= await debug();
   fs.writeFileSync(file, Buffer.from((await window_.send("Page.captureScreenshot")).data, "base64"));
 }
