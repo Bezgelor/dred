@@ -3455,6 +3455,9 @@ func TestScreenshots(t *testing.T) {
 		return b.do(req)
 	}
 
+	if _, body := anon.get("/p/shown"); !strings.Contains(body, `<a href="#description">Overview</a><a href="#versions">Versions</a>`) || strings.Contains(body, `id="screenshots"`) {
+		t.Error("an empty Gallery should be hidden")
+	}
 	secret := "taken at 51.5N 0.1W"
 	if resp, body := add(staff, "shown", pngWithText(t, 64, 48, secret), "The bar"); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("add: %d\n%s", resp.StatusCode, body)
@@ -3482,8 +3485,8 @@ func TestScreenshots(t *testing.T) {
 	}
 	if _, body := anon.get("/p/shown"); !strings.Contains(body, `<img src="`+screenshotPath(shots[0])+`" width="64" height="48" alt="The bar"`) {
 		t.Errorf("the project page does not show it:\n%s", body)
-	} else if !strings.Contains(body, `<a href="#description">Description</a><a href="#screenshots">Gallery</a><a href="#versions">Versions</a>`) {
-		t.Error("the Gallery link should follow Description")
+	} else if !strings.Contains(body, `<a href="#description">Overview</a><a href="#screenshots">Gallery</a><a href="#versions">Versions</a>`) {
+		t.Error("the Gallery link should follow Overview")
 	}
 	if _, body := anon.get("/api/v1/projects/shown"); !strings.Contains(body, `"url": "`+a.srv.URL+screenshotPath(shots[0])+`"`) {
 		t.Errorf("the API does not list it:\n%s", body)
