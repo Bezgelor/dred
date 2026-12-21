@@ -12,13 +12,13 @@ h1,h2,h3{font-family:var(--narrow);font-weight:800;letter-spacing:.04em}
 h1{font-size:26px}h2{font-size:15px;letter-spacing:.2em;text-transform:uppercase;color:var(--steel);border-bottom:1px solid var(--line);padding-bottom:5px;margin:22px 0 10px}
 code,.mono{font:12.5px ui-monospace,"Cascadia Mono",Menlo,monospace;word-break:break-all}
 
-.top{display:flex;align-items:center;gap:14px;padding:10px 18px 10px 140px;background:linear-gradient(#34393d,#222528);border-bottom:2px solid #4a5157;position:relative;flex-wrap:wrap}
+.top{display:flex;align-items:center;gap:14px;padding:10px 92px 10px 140px;background:linear-gradient(#34393d,#222528);border-bottom:2px solid #4a5157;position:relative;flex-wrap:wrap}
 .top:after{content:"";position:absolute;left:0;right:0;bottom:-5px;height:3px;background:repeating-linear-gradient(135deg,var(--orange) 0 10px,#1a1a1a 10px 20px);opacity:.85}
 /* The DRED logo leans a little and hangs out of the title bar, over the top of the screen
    below. It is in layers, so that it comes alive under the mouse and only then. */
 .logo{position:absolute;left:14px;top:3px;z-index:5;width:112px;aspect-ratio:831/811;transform:rotate(-10deg)}
 .logo>*{position:absolute;pointer-events:none}
-.logo .art{left:0;top:0;width:100%;filter:drop-shadow(0 3px 3px #000a)}
+.logo .art{left:0;top:0;width:100%;height:auto;filter:drop-shadow(0 3px 3px #000a)}
 .logo .g{animation:turn 9s linear infinite paused}
 .logo .g1{left:36.46%;top:4.32%;width:25.51%}
 .logo .g2{left:37.63%;top:74.41%;width:25.51%;animation-direction:reverse}
@@ -41,7 +41,7 @@ code,.mono{font:12.5px ui-monospace,"Cascadia Mono",Menlo,monospace;word-break:b
    is on it, when its flask comes to the boil. In layers, like DRED's. */
 .top nav .me{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;padding:0;font:800 17px var(--narrow);letter-spacing:0;color:var(--steel2);background:linear-gradient(#34393d,#1d2023);border:2px solid var(--rust)}
 .top nav .me:hover{border-color:var(--orange);color:var(--text);text-decoration:none}
-.maker{position:relative;flex:none;width:60px;aspect-ratio:780/691;margin:-7px 0 -7px auto;filter:grayscale(1) brightness(.6);transition:filter .2s}
+.maker{position:absolute;right:18px;width:60px;aspect-ratio:780/691;filter:grayscale(1) brightness(.6);transition:filter .2s}
 .maker>*{position:absolute;pointer-events:none}
 .maker .art{left:0;top:0;width:100%;height:auto}
 .maker .g{left:14.36%;top:38.21%;width:23.08%;animation:turn 5s linear infinite paused}
@@ -59,9 +59,12 @@ code,.mono{font:12.5px ui-monospace,"Cascadia Mono",Menlo,monospace;word-break:b
 .maker:hover .b2,.maker:focus-visible .b2{animation-delay:-.45s}
 .maker:hover .b3,.maker:focus-visible .b3{animation-delay:-.9s}
 }
+.beta-flag{display:flex;align-items:center;gap:8px;flex:none;padding:0 7px 0 11px;height:25px;color:#17191b;background:#f29950;font:900 13px/1 system-ui,sans-serif;letter-spacing:.14em;clip-path:polygon(0 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%)}
+.beta-flag:after{content:"";width:10px;height:13px;transform:skew(-24deg);background:repeating-linear-gradient(90deg,#492a15 0 3px,transparent 3px 6px)}
 .tag{font-size:10px;letter-spacing:.15em;color:var(--dim);text-transform:uppercase;border:1px solid var(--line);padding:1px 6px;border-radius:2px}
 .search{display:flex;gap:8px;flex:1;min-width:220px}
-.top nav{display:flex;gap:16px;font:700 13px var(--narrow);letter-spacing:.12em;text-transform:uppercase;align-items:center}
+.top .search input{min-width:0;text-overflow:ellipsis}
+.top nav{display:flex;flex-wrap:wrap;gap:16px;font:700 13px var(--narrow);letter-spacing:.12em;text-transform:uppercase;align-items:center}
 .top nav a{color:var(--steel2);white-space:nowrap}.top nav a.get{color:var(--orange2)}.top nav a.on{color:var(--text);border-bottom:3px solid var(--orange)}
 main{flex:1;padding:64px 22px 30px}
 footer{border-top:1px solid var(--line);background:#111314;color:var(--dim);font-size:12px;padding:8px 22px;display:flex;gap:18px;flex-wrap:wrap}
@@ -161,6 +164,15 @@ fieldset.host .check input{width:auto;height:auto}
 .shots figcaption{font-size:.9em;color:var(--dim);margin-top:4px}
 .shots form{margin-top:6px}
 @media (max-width:820px){.logo{width:84px;left:8px}.top{padding-left:104px}main{padding-top:30px}}
+@media (max-width:600px){
+  .top{padding-right:12px;gap:10px;min-height:105px}
+  .beta-flag{position:absolute;left:18px;top:76px;z-index:6;height:19px;font-size:11px;padding-inline:8px;gap:4px}
+  .beta-flag:after{height:10px}
+  .top .search{flex:0 0 100%;min-width:0;gap:6px}
+  .top .btn{font-size:11px;padding-inline:10px}
+  .top nav{gap:10px 12px;font-size:10px;letter-spacing:.07em;padding-right:40px;min-height:28px}
+  .top .maker{width:32px;right:12px;bottom:12px}
+}
 
 /* The landing page: a low gallery of screenshots, then shelves of cards that scroll sideways. */
 .title{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}

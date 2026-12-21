@@ -160,6 +160,11 @@ async function mine() {
   await picture("manual-remove");
   confirm.click();
   await until("manual folder moved", () => !installed("ManualKit") && said("Removed ManualKit. Backup saved in "));
+  const version = document.querySelector("footer #app-version");
+  check(version?.textContent === `App ${(await call("overview")).version}`, "missing app version in the footer");
+  const footer = version.parentElement;
+  const edge = footer.getBoundingClientRect().right - parseFloat(getComputedStyle(footer).paddingRight);
+  check(Math.abs(version.getBoundingClientRect().right - edge) < 1 && version.scrollWidth <= version.clientWidth, "status message displaced the app version");
   installed("Treasure Ledger").querySelector(".dots").click();
   button(".menu", "Remove").click();
   check(button(".menu", "Sure? Remove it") && installed("Treasure Ledger"), "Remove does not ask first");
@@ -283,6 +288,8 @@ async function shelves() {
 
 async function settings() {
   check(!document.querySelector(".title #back"), "stray back arrow in the title bar");
+  const flag = document.querySelector(".title .beta-flag");
+  check(flag?.textContent === "BETA" && flag.getBoundingClientRect().left > document.querySelector(".logo").getBoundingClientRect().right, "missing beta flag beside the logo");
   document.querySelector("[data-rail=activity]").click();
   check(document.querySelector("#view-activity h1")?.textContent === "Activity", "missing Activity heading");
   const entries = all("#log > div");

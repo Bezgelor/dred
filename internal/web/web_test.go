@@ -694,6 +694,17 @@ func TestStaffOnly(t *testing.T) {
 	}
 }
 
+func TestBetaFlag(t *testing.T) {
+	b := newApp(t, nil).browser()
+	for _, path := range []string{"/", "/projects", "/get"} {
+		_, page := b.get(path)
+		header, _, ok := strings.Cut(page, "</header>")
+		if !ok || !strings.Contains(header, `<span class="beta-flag">BETA</span>`) {
+			t.Errorf("%s: missing DRED beta flag in header", path)
+		}
+	}
+}
+
 func TestSecurityHeaders(t *testing.T) {
 	a := newApp(t, nil)
 	resp, _ := a.browser().get("/")

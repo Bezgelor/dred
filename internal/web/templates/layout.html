@@ -12,6 +12,7 @@
 <body>
 <header class="top">
   <a class="logo" href="/" aria-label="DRED home"><img class="smoke" src="/static/logo-smoke.png" alt=""><img class="smoke late" src="/static/logo-smoke.png" alt=""><img class="g g1" src="/static/logo-gear-big.png" alt=""><img class="g g2" src="/static/logo-gear-big.png" alt=""><img class="g g3" src="/static/logo-gear-mid.png" alt=""><img class="g g4" src="/static/logo-gear-mid.png" alt=""><img class="g g5" src="/static/logo-gear-small.png" alt=""><span class="glow"></span><img class="art" src="/static/logo.png" alt="DRED" width="120" height="117"></a>
+  <span class="beta-flag">BETA</span>
   {{if ne .Site "DRED"}}<span class="tag">{{.Site}}</span>{{end}}
   <form class="search" action="/projects" method="get" role="search">
     <input type="search" name="q" value="{{.Query}}" placeholder="Search addons, authors, categories" aria-label="Search">
