@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DRED · Beta placements</title>
+<style>
+*{box-sizing:border-box}
+html{color-scheme:light dark}
+body{margin:0;color:var(--foreground,CanvasText);font:14px/1.45 var(--font-sans,system-ui);color-scheme:light dark}
+main{max-width:1180px;margin:auto}
+.controls,.choices,.caption{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.controls,.caption{justify-content:space-between}
+.controls{gap:10px}
+button{background:transparent;font:inherit;font-size:13px;font-weight:550;color:inherit;border:1px solid var(--border,#85858577);border-radius:7px;padding:7px 11px;cursor:pointer}
+button:hover{background:var(--secondary,#8882)}
+button[aria-pressed=true]{background:var(--foreground,CanvasText);color:var(--background,Canvas);border-color:transparent}
+button:focus-visible{outline:2px solid var(--ring,#e0762c);outline-offset:2px}
+#detail{margin:12px 0 18px;max-width:84ch;text-wrap:pretty}
+.caption{margin:18px 0 7px;font-size:14px}
+.caption small{font:12px var(--font-mono,monospace);opacity:.7}
+.frame{border-radius:var(--radius,9px);overflow:hidden;box-shadow:inset 0 0 0 1px #7775;margin-inline:auto}
+.sample{--line:#3d4348;--steel:#b9c2c8;--orange:#e0762c;--hot:#f29a52;--paper:#e4e1d8;
+  position:relative;width:960px;overflow:hidden;background:#17191b;color:var(--paper);
+  font:14px/1.35 "Segoe UI",system-ui,sans-serif;border:1px solid var(--line)}
+.sample header{display:flex;align-items:center;position:relative;background:linear-gradient(#34393d,#222528);gap:14px}
+.web header{height:62px;padding:0 18px 0 140px}
+.desktop header{height:44px;padding:0 14px 0 146px;gap:12px}
+header:after{content:"";position:absolute;bottom:-2px;left:0;right:0;height:3px;background:repeating-linear-gradient(135deg,#e0762c 0 10px,#1a1a1a 10px 20px);opacity:.85}
+.logo{position:absolute;left:14px;top:3px;z-index:3;width:112px;aspect-ratio:831/811;transform:rotate(-10deg)}
+.desktop .logo{left:8px;top:2px;width:120px}
+.logo img,.maker img{position:absolute;display:block;top:0;left:0;width:100%}
+.logo .art{filter:drop-shadow(0 3px 3px #000a)}
+.logo .g1{left:36.46%;top:4.32%;width:25.51%}
+.logo .g2{left:37.63%;top:74.41%;width:25.51%}
+.logo .g3{left:-.12%;top:47.23%;width:17.33%}
+.logo .g4{left:83.09%;top:42.05%;width:17.33%}
+.logo .g5{left:80.63%;top:58.82%;width:14.2%}
+.maker{position:relative;width:60px;aspect-ratio:780/691;filter:grayscale(1) brightness(.6)}
+.maker .gear{left:14.36%;top:38.21%;width:23.08%}
+.desktop .maker{width:43px}
+.web nav{display:flex;gap:16px;font-weight:700;font-size:13px;text-transform:uppercase;letter-spacing:.12em;white-space:nowrap;color:var(--steel)}
+.web nav b{color:var(--hot)}
+.version{color:#9ea5a0;margin-left:auto;border:1px solid var(--line);border-radius:2px;padding:1px 6px;font-size:10px;letter-spacing:.15em}
+.search,.tools,.tabs{display:flex;gap:10px;align-items:center}
+.search{flex:1;min-width:0}
+.field,.btn{border:1px solid var(--line);border-radius:3px;padding:0 12px;display:flex;align-items:center;white-space:nowrap}
+.field{flex:1;min-width:0;overflow:hidden;color:#a4a5a6;height:39px;background:#111314}
+.field span{text-overflow:ellipsis;overflow:hidden}
+.btn{height:34px;justify-content:center;text-transform:uppercase;border-color:#59616a;color:var(--steel);font-size:12.5px;font-weight:800;letter-spacing:.08em;padding-inline:18px}
+.hot{color:#14110d;background:linear-gradient(var(--orange),#b95a1c);border-color:#f2a468}
+.copy{padding:64px 22px 22px}
+.copy strong{font-size:26px;letter-spacing:.04em;font-weight:800}
+.copy p{color:var(--steel);margin:5px 0 0;font-size:13px}
+.workspace{display:grid;grid-template-columns:64px auto}
+.rail{background:#202326;border-right:2px solid var(--line);padding-top:90px;display:flex;justify-content:center}
+.rail svg{border:1px solid var(--orange);color:var(--hot);border-radius:6px;background:#2a2e32;padding:9px;width:42px;height:42px}
+.panel{padding:14px 20px 0}
+.panel .search{margin-left:62px}
+.tabs{gap:4px;margin:10px 0 14px;border-bottom:1px solid var(--line);color:var(--steel);font-size:15px}
+.tabs span{padding:8px 14px 9px;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs span:first-child{border-color:var(--orange);color:var(--paper);font-weight:600}
+.tabs b{margin-left:7px;vertical-align:2px;padding:1px 6px;border-radius:10px;background:var(--orange);color:#111;font-size:10px}
+.tools .field{margin-left:auto;flex:none;width:200px;height:34px}
+.columns{display:grid;grid-template-columns:1fr 142px 110px 118px 130px 44px;color:var(--steel);font-size:12px;background:#2a2e32;border:1px solid var(--line);margin-top:12px}
+.columns b{padding:9px 12px;font-weight:600}
+/* Each placement is separate from the logo artwork. */
+.flag,.plate,.notice{display:none}
+.flag,.plate,.notice b{font:900 13px/1 system-ui,sans-serif;letter-spacing:.14em}
+[data-mode=flag] .flag{display:flex;align-items:center;gap:8px;flex:none;padding:0 7px 0 11px;height:25px;color:#17191b;
+  background:#f29950;clip-path:polygon(0 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%)}
+.flag:after{content:"";width:10px;height:13px;transform:skew(-24deg);background:repeating-linear-gradient(90deg,#492a15 0 3px,transparent 3px 6px)}
+[data-mode=plate] .plate{display:flex;justify-content:center;align-items:center;z-index:2;position:absolute;bottom:0;left:50%;transform:translate(-50%,50%);
+  height:22px;padding-inline:22px;background:linear-gradient(115deg,#e0762c 0 12px,#17191b 12px calc(100% - 12px),#e0762c calc(100% - 12px));color:var(--hot);font-size:12px;
+  clip-path:polygon(10px 0,100% 0,calc(100% - 10px) 100%,0 100%);white-space:nowrap}
+.plate:before{content:"";position:absolute;inset:0 12px;border-block:1px solid #e0762c}
+[data-mode=notice] .notice{display:flex;justify-content:center;gap:12px;align-items:center;color:#efcfb7;background:#34261c;border-bottom:1px solid #80502f;font-size:13px;min-height:34px}
+.notice b{color:var(--hot);font-size:12px}
+.notice u{color:#ffb274;font-weight:650;text-underline-offset:3px}
+[data-mode=notice] .desktop .rail{padding-top:56px}
+[data-mode=notice] .web .copy{padding-top:48px}
+[data-narrow=true] .web{width:390px}
+[data-narrow=true] .desktop{width:900px}
+[data-narrow=true] .web header{padding:9px 12px 10px 102px;flex-wrap:wrap;gap:10px;height:105px;align-content:center}
+[data-narrow=true] .web .logo{left:8px;width:84px}
+[data-narrow=true] .web .search{flex:0 0 100%;gap:6px}
+[data-narrow=true] .web .field{font-size:12px;padding:0 7px}
+[data-narrow=true] .web .btn{font-size:11px;padding-inline:10px}
+[data-narrow=true] .web nav{font-size:10px;gap:12px;letter-spacing:.07em}
+[data-narrow=true] .web .maker{width:32px;margin-left:auto}
+[data-narrow=true] .web .flag{position:absolute;top:76px;left:18px;z-index:4;height:19px;font-size:11px;padding-inline:8px;gap:4px}
+[data-narrow=true] .web .flag:after{height:10px}
+[data-narrow=true] .web .copy{padding:24px 16px 19px}
+[data-narrow=true] .web .copy strong{font-size:21px}
+[data-narrow=true] .web .notice{gap:8px;font-size:12px}
+@media(max-width:560px){
+  .controls{gap:8px}.choices{gap:4px}button{font-size:12px;padding:6px 8px}
+  .caption{margin-top:14px}#detail{font-size:13px;margin:9px 0 12px}
+}
+</style>
+</head>
+<body>
+<main data-mode="flag" data-narrow="false">
+<div class="controls">
+  <div class="choices" role="group" aria-label="Banner placement">
+    <button data-id="flag" aria-pressed="true">A · Beside logo</button>
+    <button data-id="plate" aria-pressed="false">B · On stripe</button>
+    <button data-id="notice" aria-pressed="false">C · Feedback bar</button>
+  </div>
+  <button id="narrow" aria-pressed="false">Narrow screens</button>
+</div>
+<div id="detail" aria-live="polite"><strong>Recommended.</strong> A flag beside the logo marks DRED itself as beta. It tucks under the logo on phones and keeps the tabs in place.</div>
+<template id="brand">
+  <div class="logo">
+    <img class="g1" src="../../app/ui/logo-gear-big.png" alt=""><img class="g2" src="../../app/ui/logo-gear-big.png" alt="">
+    <img class="g3" src="../../app/ui/logo-gear-mid.png" alt=""><img class="g4" src="../../app/ui/logo-gear-mid.png" alt="">
+    <img class="g5" src="../../app/ui/logo-gear-small.png" alt=""><img class="art" src="../../app/ui/logo.png" alt="DRED">
+  </div>
+  <span class="flag">BETA</span><span class="plate">DRED BETA</span>
+</template>
+<template id="maker">
+  <div class="maker"><img class="gear" src="../../app/ui/bezgelor-gear.png" alt=""><img src="../../app/ui/bezgelor.png" alt="Bezgelor"></div>
+</template>
+<template id="bar"><div class="notice"><b>BETA</b> Help us improve DRED. <u>Report a bug ↗</u></div></template>
+<div class="caption"><strong>Website</strong><small id="websize"></small></div>
+<div class="frame">
+  <div class="sample web" role="img" aria-label="Website header and catalogue introduction">
+    <header>
+      <div class="search"><div class="field"><span>Search addons, authors, categories</span></div><div class="btn hot">Search</div></div>
+      <nav><span>Browse</span><b>Get the app</b><span>Sign in</span></nav>
+    </header>
+    <div class="copy"><strong>Wildstar Addons &amp; Mods</strong><p>Find an addon, see what it does and what changed, and download it.</p></div>
+  </div>
+</div>
+<div class="caption"><strong>Desktop app</strong><small id="appsize"></small></div>
+<div class="frame">
+  <div class="sample desktop" role="img" aria-label="Desktop app title bar, search and My Addons tabs">
+    <header><span class="version">APP 0.1.0</span></header>
+    <div class="workspace">
+      <div class="rail"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.5 13v7M13 16.5h7"/></svg></div>
+      <div class="panel">
+        <div class="search"><div class="field">Search WildStar addons and mods…</div><div class="btn">Search</div></div>
+        <div class="tabs"><span>My Addons<b>2</b></span><span>Discover</span><span>Browse</span></div>
+        <div class="tools"><div class="btn hot">Update all</div><div class="btn">Check for updates</div><div class="field">Filter installed</div></div>
+        <div class="columns"><b>Name</b><b>Action</b><b>Latest version</b><b>Channel</b><b>Author</b></div>
+      </div>
+    </div>
+  </div>
+</div>
+</main>
+<script>
+const main = document.querySelector("main");
+const frames = [...document.querySelectorAll(".frame")];
+for (const header of document.querySelectorAll("header")) {
+  header.prepend(document.querySelector("#brand").content.cloneNode(true));
+  header.append(document.querySelector("#maker").content.cloneNode(true));
+  header.after(document.querySelector("#bar").content.cloneNode(true));
+}
+const explanations = {
+  flag: document.querySelector("#detail").innerHTML,
+  plate: "<strong>More visible.</strong> The stripe keeps the full search width but puts the label close to the controls above and below it.",
+  notice: "<strong>For a feedback drive.</strong> A dedicated bar puts bug reports one click away. It needs a reporting link and takes an extra row."
+};
+function fit() {
+  const narrow = main.dataset.narrow === "true";
+  const widths = narrow ? [390, 900] : [960, 960];
+  frames.forEach((frame, i) => {
+    const width = widths[i], scale = Math.min(1, main.clientWidth / width);
+    const sample = frame.firstElementChild;
+    frame.style.width = Math.min(width, main.clientWidth) + "px";
+    sample.style.transformOrigin = "top left";
+    sample.style.transform = "scale(" + scale + ")";
+    frame.style.height = Math.ceil(sample.offsetHeight * scale) + "px";
+    document.querySelector(i ? "#appsize" : "#websize").textContent = width + " px";
+  });
+}
+for (const button of document.querySelectorAll("[data-id]")) {
+  button.onclick = () => {
+    main.dataset.mode = button.dataset.id;
+    document.querySelectorAll("[data-id]").forEach(b => b.setAttribute("aria-pressed", b === button));
+    document.querySelector("#detail").innerHTML = explanations[button.dataset.id];
+    fit();
+  };
+}
+const toggle = document.querySelector("#narrow");
+toggle.onclick = () => {
+  main.dataset.narrow = String(main.dataset.narrow !== "true");
+  toggle.setAttribute("aria-pressed", main.dataset.narrow);
+  fit();
+};
+if (main.clientWidth < 520) toggle.click();
+new ResizeObserver(fit).observe(main);
+fit();
+</script>
+</body>
+</html>
