@@ -15,7 +15,7 @@
 </div>
 <div class="cols">
 <div>
-  <nav class="tabs" aria-label="On this page"><a href="#description">Description</a><a href="#versions">Versions</a>{{if .D.Shots}}<a href="#screenshots">Gallery</a>{{end}}{{if .D.Relations}}<a href="#relations">Relations</a>{{end}}{{if .D.Team}}<a href="#team">{{if eq (len .D.Team) 1}}Author{{else}}Team{{end}}</a>{{end}}</nav>
+  <nav class="tabs" aria-label="On this page"><a href="#description">Description</a>{{if .D.Shots}}<a href="#screenshots">Gallery</a>{{end}}<a href="#versions">Versions</a>{{if .D.Relations}}<a href="#relations">Relations</a>{{end}}{{if .D.Team}}<a href="#team">{{if eq (len .D.Team) 1}}Author{{else}}Team{{end}}</a>{{end}}</nav>
   <h2 id="description">Description</h2>
   <div class="prose">{{range paras $p.Description}}<p>{{.}}</p>{{else}}<p class="by">No description.</p>{{end}}</div>
   {{if .D.Shots}}<h2 id="screenshots">Screenshots</h2>
