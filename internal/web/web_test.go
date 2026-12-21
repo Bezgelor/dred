@@ -3931,6 +3931,27 @@ func TestNativeBuilds(t *testing.T) {
 		t.Errorf("API: %s", body)
 	}
 
+	// The desktop app sends the same API filter for a search and for Discover.
+	for _, tt := range []struct {
+		query string
+		want  int
+	}{
+		{"page=1&q=ShAdEs&sort=updated&api=16", 1},
+		{"q=shades&api=16&kind=addon", 0},
+		{"q=shades&api=15", 0},
+		{"sort=downloads&api=16", 0},
+		{"q=other&api=16", 0},
+	} {
+		var list struct {
+			Projects []apiProject
+			Total    int
+		}
+		apiGet(t, anon, "/api/v1/projects?"+tt.query, http.StatusOK, &list)
+		if list.Total != tt.want || len(list.Projects) != tt.want || (tt.want == 1 && list.Projects[0].ID != "shades") {
+			t.Errorf("search %s: got %+v, want %d matches", tt.query, list, tt.want)
+		}
+	}
+
 	// The next release is reviewed as a diff from the last one published.
 	if code, body := build("v0.2.0", zipEntry{"build/version.dll", dll + " v2"}, zipEntry{"build/settings.ini", ini}); code != http.StatusCreated {
 		t.Fatalf("second build: %d %s", code, body)

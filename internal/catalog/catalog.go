@@ -506,6 +506,7 @@ type SearchQuery struct {
 	Category      string
 	Channel       Channel // has a published release on this channel
 	APIVersion    int     // has a published release declaring this API version
+	NativeBuild   int     // also match native mods published for this client build when filtering by API
 	OwnerID       int64
 	Author        string // the credited author, in any case
 	Sort          string

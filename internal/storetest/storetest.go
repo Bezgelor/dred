@@ -28,6 +28,7 @@ func Run(t *testing.T, open func(t *testing.T) catalog.Store) {
 		{"SessionsAndLoginStates", testSessionsAndLoginStates},
 		{"ProjectsAndReleases", testProjectsAndReleases},
 		{"SearchProjects", testSearchProjects},
+		{"SearchClientCompatibility", testSearchClientCompatibility},
 		{"AuditLog", testAuditLog},
 		{"AddressRetention", testAddressRetention},
 		{"LocalPasswords", testLocalPasswords},
@@ -415,6 +416,40 @@ func testSearchProjects(t *testing.T, s catalog.Store) {
 				}
 			}
 		})
+	}
+}
+
+func testSearchClientCompatibility(t *testing.T, s catalog.Store) {
+	owner := seedCatalogue(t, s)
+	now := time.Unix(1_800_000_000, 0)
+	v, _ := catalog.ParseVersion("1.0.0")
+	for _, mod := range []struct {
+		id    string
+		build int
+		state catalog.ReleaseState
+	}{
+		{"wsmod", 16042, catalog.ReleasePublished},
+		{"older", 16041, catalog.ReleasePublished},
+		{"pending", 16042, catalog.ReleaseHeld},
+		{"pulled", 16042, catalog.ReleaseWithdrawn},
+	} {
+		p := catalog.Project{ID: mod.id, Kind: catalog.KindNative, Name: mod.id, License: "MIT", State: catalog.StateListed, CreatedAt: now, UpdatedAt: now}
+		if err := s.CreateProject(ctx, p, []int64{owner.ID}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.CreateRelease(ctx, catalog.Release{ProjectID: mod.id, Version: v, Channel: catalog.ChannelRelease, ClientBuild: mod.build,
+			FileSHA256: "00", FileSize: 1, FileName: mod.id + ".zip", State: mod.state, UploadedBy: owner.ID, CreatedAt: now, PublishedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The owner name matches every project. Only Field Kit and WSMod fit this client.
+	q := catalog.SearchQuery{Text: "Kaihanga", APIVersion: 16, NativeBuild: 16042, Sort: catalog.SortName, Limit: 1}
+	for i, want := range []string{"bezgelor-field-kit", "wsmod"} {
+		q.Offset = i
+		got, total, err := s.SearchProjects(ctx, q)
+		if err != nil || total != 2 || len(got) != 1 || got[0].ID != want {
+			t.Errorf("page %d: got %+v, total %d, err %v, want %s of 2", i+1, got, total, err, want)
+		}
 	}
 }
 

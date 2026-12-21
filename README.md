@@ -286,6 +286,10 @@ GET /api/v1/projects/{id}/releases
 GET /api/v1/projects/{id}/releases/{version}
 ```
 
+With search text, `api=16` finds addons for API 16 and native mods published for WildStar build 16042.
+Use `kind=addon` to search only addons. Without search text, `api=16` keeps the app's Discover lists
+limited to projects declaring that addon API.
+
 A published release includes its file: name, size, SHA-256 and download URL. A download sends the
 `X-Checksum-Sha256` header and adds one to its release's count for the day. DRED keeps only those counts, with no
 record of who downloaded what.

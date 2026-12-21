@@ -830,8 +830,13 @@ func (s *Store) SearchProjects(ctx context.Context, q catalog.SearchQuery) ([]ca
 		args = append(args, string(q.Channel))
 	}
 	if q.APIVersion != 0 {
-		where = append(where, `EXISTS (SELECT 1 FROM releases r WHERE r.project_id = p.id AND r.state = 'published' AND (',' || r.api_versions || ',') LIKE ?)`)
+		match := `(',' || r.api_versions || ',') LIKE ?`
 		args = append(args, "%,"+strconv.Itoa(q.APIVersion)+",%")
+		if q.NativeBuild > 0 {
+			match += ` OR (p.kind = 'native' AND r.client_build = ?)`
+			args = append(args, q.NativeBuild)
+		}
+		where = append(where, `EXISTS (SELECT 1 FROM releases r WHERE r.project_id = p.id AND r.state = 'published' AND (`+match+`))`)
 	}
 	if q.OwnerID != 0 {
 		where = append(where, `EXISTS (SELECT 1 FROM project_owners o WHERE o.project_id = p.id AND o.user_id = ?)`)
