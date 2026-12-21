@@ -3939,7 +3939,8 @@ func TestNativeBuilds(t *testing.T) {
 		{"page=1&q=ShAdEs&sort=updated&api=16", 1},
 		{"q=shades&api=16&kind=addon", 0},
 		{"q=shades&api=15", 0},
-		{"sort=downloads&api=16", 0},
+		{"sort=downloads&api=16", 1},
+		{"sort=updated&api=16", 1},
 		{"q=other&api=16", 0},
 	} {
 		var list struct {

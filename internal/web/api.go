@@ -179,9 +179,9 @@ func writeJSONError(w http.ResponseWriter, status int, msg string) {
 func (s *Server) apiProjects(w http.ResponseWriter, r *http.Request) {
 	sq, pg := searchFromQuery(r.URL.Query())
 	// The app sends only the addon API for "Made for my game version".
-	// WildStar build 16042 uses API 16. Include its native mods in text
-	// searches, leaving the app's unqueried Discover lists addon-only.
-	if sq.Text != "" && sq.APIVersion == 16 {
+	// WildStar build 16042 uses API 16. Include compatible native mods
+	// in the same results for Browse, Discover and text searches.
+	if sq.APIVersion == 16 {
 		sq.NativeBuild = 16042
 	}
 	sq.Limit, sq.Offset = 50, (pg-1)*50
