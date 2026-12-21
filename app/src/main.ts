@@ -19,7 +19,7 @@ interface Backup { folders: string[]; version: string; settings: number; at: num
 interface Installed { project: string; name: string; version: string; channel: string; folders: string[]; how: string; at: number; held: boolean; backups: Backup[] }
 interface ModFile { name: string; sha256: string; size: number }
 interface Mod { project: string; name: string; version: string; channel: string; files: ModFile[]; disabled: boolean; at: number; held: boolean; backups: { version: string; at: number }[] }
-interface Prefs { check_hours: number; auto_update: boolean; auto_native: boolean; channel: string; keep_backups: number; delete_saves: boolean }
+interface Prefs { minimize_to_tray: boolean; check_hours: number; auto_update: boolean; auto_native: boolean; channel: string; keep_backups: number; delete_saves: boolean }
 interface Trouble { project: string; missing: string[]; changed: string[] }
 interface Withdrawn { project: string; name: string; version: string; reason: string }
 interface Overview { server: string; addons_dir: string | null; client_dir: string | null; mods: Mod[]; mod_trouble: Trouble[]; wine: boolean; prefs: Prefs; installed: Installed[]; outdated: Outdated[]; client_api: number; version: string; self_update: boolean }
@@ -93,7 +93,7 @@ async function busy(b: HTMLButtonElement | null, run: () => Promise<unknown>): P
   }
 }
 
-let state: Overview = { server: "", addons_dir: null, client_dir: null, mods: [], mod_trouble: [], wine: false, prefs: { check_hours: 1, auto_update: false, auto_native: false, channel: "release", keep_backups: 3, delete_saves: false }, installed: [], outdated: [], client_api: 0, version: "", self_update: false };
+let state: Overview = { server: "", addons_dir: null, client_dir: null, mods: [], mod_trouble: [], wine: false, prefs: { minimize_to_tray: false, check_hours: 1, auto_update: false, auto_native: false, channel: "release", keep_backups: 3, delete_saves: false }, installed: [], outdated: [], client_api: 0, version: "", self_update: false };
 let updates: Update[] = [];
 let listings: Listing[] = []; // what the server lists for the installed addons
 let withdrawn: Withdrawn[] = []; // installed native mods whose version DRED pulled
@@ -885,6 +885,9 @@ function renderPrefs(): void {
     line("Check for updates", "While DRED is open. It always checks when it starts.", choose([["1", "Every hour"], ["6", "Every 6 hours"], ["24", "Once a day"], ["0", "Only when DRED starts"]], String(p.check_hours), (v) => save({ check_hours: Number(v) }))),
     line("Install addon updates automatically", "DRED keeps the previous version for rollback and skips addons you pinned to a version.", toggle(p.auto_update, (on) => save({ auto_update: on }))),
     line("Native mods too", "Still asks you first when an update adds a file.", toggle(p.auto_update && p.auto_native, (on) => save({ auto_native: on }), !p.auto_update)),
+  );
+  $("prefs-window").replaceChildren(
+    line("Minimize to tray", "Keep DRED running in the system tray when minimized. Open DRED again to restore it. Closing the window still quits.", toggle(p.minimize_to_tray, (on) => save({ minimize_to_tray: on }))),
   );
   $("prefs-addons").replaceChildren(
     line("Preferred versions", "For addons you install from now on. Each installed addon has its own choice under My Addons.", choose([["release", "Release (recommended)"], ["beta", "Beta"], ["alpha", "Alpha"]], p.channel, (v) => save({ channel: v }))),

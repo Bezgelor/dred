@@ -2,6 +2,7 @@
 //! core and its answers back. Nothing here touches files itself.
 
 mod link;
+mod tray;
 mod update;
 
 use dred_core::api::{Client, Project, ProjectList, Release, Search};
@@ -12,6 +13,7 @@ use dred_core::state::{self, Installed, InstalledMod, Prefs};
 use dred_core::toc::CLIENT_API;
 use serde::Serialize;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::async_runtime::Mutex;
 use tauri::{AppHandle, Emitter, Manager as _, State};
 use tauri_plugin_deep_link::DeepLinkExt;
@@ -21,6 +23,8 @@ use tauri_plugin_opener::OpenerExt;
 /// never waits for one.
 struct App {
     manager: Mutex<Manager>,
+    // A window event must never wait for a download holding the manager.
+    minimize_to_tray: AtomicBool,
     api: Client,
     keys: Keys,
     /// The addon a `dred://install/...` link named, until the window takes it.
@@ -177,7 +181,11 @@ async fn updates(app: State<'_, App>) -> Answer<Checked> {
 
 #[tauri::command]
 async fn set_prefs(app: State<'_, App>, prefs: Prefs) -> Answer<()> {
-    app.manager.lock().await.set_prefs(prefs).map_err(text)
+    let enabled = prefs.minimize_to_tray;
+    let mut manager = app.manager.lock().await;
+    manager.set_prefs(prefs).map_err(text)?;
+    app.minimize_to_tray.store(enabled, Ordering::Relaxed);
+    Ok(())
 }
 
 /// What became of the waiting updates: "Name version", and "Name: why not".
@@ -244,10 +252,7 @@ fn take_asked(app: State<'_, App>) -> Option<String> {
 /// installing stays a click.
 fn asked_for(handle: &AppHandle, urls: impl IntoIterator<Item = String>) {
     let Some(id) = urls.into_iter().find_map(|u| link::project_of(&u)) else { return };
-    if let Some(w) = handle.get_webview_window("main") {
-        let _ = w.unminimize();
-        let _ = w.set_focus();
-    }
+    tray::restore(handle);
     // Kept first, then told: the window asks for it when it hears, or when it is ready.
     if let Ok(mut asked) = handle.state::<App>().asked.lock() {
         *asked = Some(id);
@@ -289,14 +294,16 @@ pub fn run() {
         Manager::open(&data).expect("a fresh state always opens")
     });
     let (api, keys) = (manager.api(), manager.keys());
+    let minimize_to_tray = AtomicBool::new(manager.state.prefs.minimize_to_tray);
     tauri::Builder::default()
         // First, so that a second start hands its link to the running app and exits.
-        .plugin(tauri_plugin_single_instance::init(|_, _, _| {}))
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| tray::restore(app)))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(App { manager: Mutex::new(manager), api, keys, asked: Default::default() })
+        .manage(App { manager: Mutex::new(manager), minimize_to_tray, api, keys, asked: Default::default() })
+        .on_window_event(tray::window_event)
         .setup(|app| {
             let handle = app.handle().clone();
             // The link that started the app, and the ones that arrive while it runs.

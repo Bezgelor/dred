@@ -4,7 +4,7 @@ import { all, button, byId, check, go, line, menu, said, sleep, until, within } 
 
 const call = window.__TAURI__.core.invoke;
 
-async function live(tell) {
+async function live(tell, installedWindows = false) {
   const picture = async (name) => {
     await sleep(2000); // until the screen is drawn and its pictures are in
     await tell(`picture ${name}`);
@@ -24,6 +24,17 @@ async function live(tell) {
   await until("addons on Discover", () => all("#discover-body .tcard").length > 4, 60);
   await until("their pictures", () => all("#discover-body .tcard .tile.pic img").some((i) => i.naturalWidth), 60);
   await picture("live-discover");
+  if (installedWindows) {
+    document.querySelector("[data-rail=settings]").click();
+    const tray = () => document.querySelector("#prefs-window .toggle");
+    check(!tray().checked, "tray should start off");
+    await tell("taskbar");
+    tray().click();
+    await until("tray enabled", () => !byId("view-settings").inert && tray().checked);
+    await tell("tray");
+    tray().click();
+    await until("tray disabled", () => !byId("view-settings").inert && !tray().checked);
+  }
 
   go("browse");
   const open = await until("an addon with Install in Browse", () => all("#browse-rows tbody tr").find((r) => !r.querySelector(".t-nat") && (within(r, "Install") || within(r, "Install beta"))), 60);

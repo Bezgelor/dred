@@ -133,7 +133,7 @@ async function play(exe, args, key, start, on) {
         if (m.startsWith("failed ")) throw new Error(m.slice(7));
         if (m.startsWith("picture ")) return await picture(m.slice(8));
         if (m.startsWith("passed ")) return void console.log(`  ${m}`);
-        await on(m, exe);
+        await on(m, exe, p.pid);
         console.log(`  checked: ${m}`);
       } catch (e) {
         no(e);
@@ -217,7 +217,11 @@ async function walk() {
 }
 
 async function live() {
-  const on = async (m) => {
+  const on = async (m, exe, pid) => {
+    if (mode === "--installed" && (m === "tray" || m === "taskbar")) {
+      execFileSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(here, "tray.ps1"), pid.toString(), exe, m === "tray" ? "1" : "0"], { timeout: 30000 });
+      return;
+    }
     const folders = m.match(/^addon (in|out) (.*)$/);
     if (folders) {
       const list = JSON.parse(folders[2]);
@@ -250,7 +254,7 @@ async function live() {
       const r = await send("Runtime.evaluate", {
         expression: `(() => { ${strip("page.js")}\n${strip("live.js")}
           const tell = (m) => new Promise((r) => { window.heard = r; window.tellRun(m); });
-          live(tell).then(() => tell("done"), (e) => tell("failed " + e.message)); })()`,
+          live(tell, true).then(() => tell("done"), (e) => tell("failed " + e.message)); })()`,
       });
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
     }, on);

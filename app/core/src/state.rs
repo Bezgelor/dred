@@ -26,6 +26,8 @@ pub struct State {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Prefs {
+    /// Hide the minimized window in the system tray, leaving DRED running.
+    pub minimize_to_tray: bool,
     /// Hours between looks for updates while the app is open; 0 looks only at its start.
     pub check_hours: u32,
     /// Installs the updates a look finds without being asked.
@@ -43,6 +45,7 @@ pub struct Prefs {
 impl Default for Prefs {
     fn default() -> Self {
         Prefs {
+            minimize_to_tray: false,
             check_hours: 1,
             auto_update: false,
             auto_native: false,
@@ -203,6 +206,21 @@ pub fn now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tray_is_opt_in_for_new_and_existing_installs() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("state.json");
+        assert!(!State::load(&p).unwrap().prefs.minimize_to_tray);
+        fs::write(&p, r#"{"prefs":{"check_hours":6}}"#).unwrap();
+        let mut s = State::load(&p).unwrap();
+        assert!(!s.prefs.minimize_to_tray);
+        s.prefs.minimize_to_tray = true;
+        s.save(&p).unwrap();
+        let prefs = State::load(&p).unwrap().prefs;
+        assert!(prefs.minimize_to_tray);
+        assert_eq!(prefs.check_hours, 6);
+    }
 
     #[test]
     fn round_trip() {

@@ -15,7 +15,11 @@ updates, rolls back and removes addons from a DRED server, and native mods in th
 
 ## Building
 
-You need Rust, Node with npm, and Tauri's system libraries (on Linux, webkit2gtk-4.1, libsoup3 and gtk3).
+You need Rust, Node with npm, and Tauri's system libraries (on Linux, webkit2gtk-4.1, libsoup3, gtk3 and libayatana-appindicator3).
+
+**Settings → Window → Minimize to tray** starts off. Turn it on to keep DRED running when minimized.
+Use Show DRED in the tray menu or open DRED again to restore it. Closing the window or choosing Quit exits.
+On Linux, DRED needs `gdbus` and a panel that displays AppIndicators to minimize to the tray.
 
 ```sh
 npm install                 # TypeScript, for the UI

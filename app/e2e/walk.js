@@ -278,6 +278,13 @@ async function settings() {
   const toggles = () => all("#prefs-updates .toggle");
   document.querySelector("[data-rail=settings]").click();
   check(document.querySelector("#view-settings h1")?.textContent === "Settings", "missing Settings heading");
+  const tray = () => document.querySelector("#prefs-window .toggle");
+  check(!tray().checked, "minimize to tray must start off");
+  tray().click();
+  await until("tray enabled", () => !byId("view-settings").inert && tray().checked);
+  check((await call("overview")).prefs.minimize_to_tray, "tray preference was not saved");
+  tray().click();
+  await until("tray disabled", () => !byId("view-settings").inert && !tray().checked);
   check(toggles()[1].disabled, "mods can update on their own while addons do not");
   toggles()[0].click();
   await until("saved", () => toggles()[0].checked && !toggles()[1].disabled && said("Settings saved"));

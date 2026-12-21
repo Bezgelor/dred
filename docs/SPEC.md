@@ -607,6 +607,9 @@ styling is DRED's own.
   (every hour, 6 hours, day, or only at the start); installing updates automatically, off at first, with a switch of
   its own for native mods (one that adds a file still asks); the channel new installs take; how many earlier versions
   to keep (1 to 10); and whether removing an addon deletes its saved settings. All of it works only while the app is open.
+* **Minimize to tray** is off by default. When enabled, minimizing leaves the app running and checking for
+  updates. The tray menu offers Show DRED and Quit. Opening DRED again or following an install link brings the
+  window back. Closing the window still quits.
 * **The website's landing page** opens with Featured (Kaihanga, 2026-12-19): the most downloaded projects that have a
   picture, one at a time in front with its neighbours dimmed behind it. It moves on every 6 seconds, waits under the
   mouse, has a stop button, and stays still for those who ask their system for less motion.
