@@ -89,6 +89,9 @@ jobs:
             $dir = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DRED).InstallLocation.Trim('"')
             $exe = Get-ChildItem $dir -Filter *.exe | Where-Object Name -ne "uninstall.exe" | Select-Object -First 1
             New-Item -ItemType Directory -Force "$env:APPDATA\NCSOFT\WildStar\Addons" | Out-Null
+            # Tauri patches the bundle type into the packaged executable.
+            # Compare an upgrade with a clean install of this same NSIS file.
+            (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content -Encoding ascii target/installed.sha256
             $app = Start-Process $exe.FullName -PassThru
             Start-Sleep 15
             $app.Refresh()

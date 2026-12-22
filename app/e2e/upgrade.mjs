@@ -24,7 +24,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dred-upgrade-"));
 const installer = path.join(tmp, old);
 const file = path.resolve("target/release/bundle", win ? "nsis" : "appimage", name);
 const bytes = fs.readFileSync(file);
-const expected = hash(win ? fs.readFileSync("target/release/dred-app.exe") : bytes);
+const expected = win ? fs.readFileSync("target/installed.sha256", "ascii").trim() : hash(bytes);
 execFileSync(win ? "curl.exe" : "curl", ["-fsSL", "--retry", "3", "-o", installer, "https://dred.bezgelor.com/app/" + old]);
 assert.equal(hash(fs.readFileSync(installer)), pinned);
 
