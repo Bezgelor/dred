@@ -664,14 +664,13 @@ project's source, issues and CI, and where DRED's own build jobs run.
   `meson-mingw64` recipe, 1.4.2; runners labelled `forge.native_label`, default `dred-native`). The runners themselves (rootless
   Podman on the forge's host, and the native toolchain image) wait until the app runs (Kaihanga, 2026-12-18); until
   then the build path is tested with the job played by the test run.
-* **Native mods build on CircleCI instead** (Kaihanga, 2026-12-19), and an administrator starts each build for now:
-  `dred build-native` records it and prints the run's parameters, so DRED holds no CircleCI token. The recipes stay
-  DRED's and the exchange stays as it is: in a project that only its administrators can change, the job fetches the
-  tagged source from DRED with a token for that build alone, and sends the result back. The mod's code runs in a
-  container with no network and no sight of that token, from a toolchain image whose base and package date are pinned.
-  A build's token is a run parameter, which CircleCI does not mask, so the project is private while builds run there
-  and the token ends with the build (six hours at most). CircleCI joins those who could alter a binary before DRED
-  signs it. The signing key never reaches a build, and every native release is still reviewed by a person.
+* **Native mods build on CircleCI** (Kaihanga, 2026-12-19). For mirrored native mods,
+  DRED dispatches the job on main and records the pipeline run ID. The job presents a CircleCI
+  OIDC identity to DRED. After checking its signature, validity, project, sources, refs and run,
+  DRED issues a credential for that build alone. No credential travels as a pipeline parameter.
+  The job fetches tagged source and sends the result back. The mod runs in a container without
+  network access or credentials. The toolchain base and package date are pinned. CircleCI is trusted
+  to build the binary. The signing key stays off the runner and every native release requires human review.
 * **Operations:** 2-step verification as for DRED; daily backups on the same schedule as DRED's (on the shared instance, encrypted, to another machine: HOSTING.md);
   rate limits and the moderation queue for issues and comments; abandoned repositories archived, never deleted.
 
@@ -712,8 +711,8 @@ releases and download counts.
 
 Native client mods (section 1.4, decision 9): the DRED build job, signing and the native-mod review were built with
 phase 1b. The app's install, consent and uninstall came forward (Kaihanga,
-2026-12-19, for a first tester); the CircleCI recipe and the first published native mod are next. For now an
-administrator starts each native build by hand, so no CircleCI token is kept on DRED's host.
+2026-12-19, for a first tester). Mirrored native builds now start automatically when a dispatcher is
+configured. The DRED host holds the CircleCI API credential used for dispatch.
 
 Later, after phase 2 and not yet specified: the app helping a player run their own Bezgelor server for testing and
 development (with server modules from DRED, section 1.2), so that improving the server is as easy to start as

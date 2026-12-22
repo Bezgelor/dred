@@ -232,20 +232,42 @@ under `upstream`. The app compares them locally. No GitHub binary is served as a
 
 ### Dispatching mirrored native builds to CircleCI
 
-For a site using CircleCI, install `ci/native/dispatch.py` with Python 3 on the DRED host, make the script
-executable and set `forge.native_command` to
-`["/usr/local/bin/dred-dispatch", "gh/your-org/private-native-builds"]` with the trusted project that contains DRED's native
-job. Supply `DRED_CIRCLE_TOKEN` in the service environment. The command receives build parameters on stdin,
-including the short-lived build token. It submits the native workflow on the project's trusted main branch.
-The CircleCI credential stays on the host.
+DRED can start native builds on CircleCI from a linked GitHub project. The server sends
+the build ID, recipe, version and expected filenames as public pipeline parameters. The
+CircleCI API credential stays on the DRED host.
 
-**Use a private project for the native workflow.** CircleCI treats [pipeline parameters](https://circleci.com/docs/guides/orchestrate/pipeline-variables/)
-as non-secret. The temporary build token authorizes a job to submit a build result. Before making
-a repository public, move native dispatch to a private build project or disable the dispatcher
-and let active jobs finish. Windows and Linux desktop builds do not use this token.
+1. Install `ci/native/dispatch.py` with Python 3 on the host. Set `DRED_CIRCLE_TOKEN` in the
+   dispatcher's environment. It needs permission to trigger the project on `main`.
+2. In the server's `forge` settings, configure the command and trusted CircleCI identity.
+   Replace the example IDs with your CircleCI organization and project UUIDs.
 
-For mirrored native builds this command takes priority over Forgejo runners. Without either runner, pending
-tags stay visible for an administrator to build by hand.
+   ```json
+   {
+     "native_command": ["/usr/local/bin/dred-dispatch", "gh/your-org/dred"],
+     "circleci": {
+       "org_id": "00000000-0000-0000-0000-000000000001",
+       "project_id": "00000000-0000-0000-0000-000000000002",
+       "source": "github.com/your-org/dred"
+     }
+   }
+   ```
+
+3. Set the native job's fixed `DRED_URL` in `.circleci/config.yml` to the HTTPS origin of your DRED.
+   Protect `main` and keep the native job alone in its pipeline. A build of a fork, a different
+   branch or a different configuration repository must never represent the trusted builder.
+4. Trigger a pipeline on `main` with `native=true` and the string `build="0"` to test OIDC.
+   This verifies the job identity without issuing a build credential or creating a release.
+
+The dispatcher returns the pipeline run ID. DRED checks [CircleCI's V3 identity](https://circleci.com/docs/guides/permissions-authentication/openid-connect-tokens/),
+including the issuer, audience, project, checkout and configuration sources and refs.
+Only the matching run can exchange its identity for a credential for the queued build.
+SSH reruns are refused. Each attempt can be claimed once, and starting a new attempt
+invalidates the previous credential. The native job builds in an isolated container.
+A moderator reviews the result before DRED signs it.
+
+When upgrading, let current jobs finish and update the server, dispatcher, configuration and
+workflow together. Keep credentials out of [pipeline parameters](https://circleci.com/docs/guides/orchestrate/pipeline-variables/).
+The native command takes priority over Forgejo runners for mirrored mods.
 
 ### Importing a list of addons
 
@@ -273,12 +295,12 @@ its source is mirrored onto the forge, and nothing is released until a tag is bu
 
 ### Building a native mod by hand
 
-Without a build dispatcher, an administrator starts each build.
-`dred build-native -owner PROVIDER:SUBJECT PROJECT TAG` syncs the mirror, checks the tag, records the build and prints the
-run's parameters as JSON. Start a CircleCI pipeline with them and `native` set to true; `ci/native/build.sh` builds the tag in a
-container without a network and sends DRED the result, which waits in the review queue. The output holds the build's
-one-time token (it ends with the build, or after six hours), so do not paste it anywhere else. A build that failed can be
-started again the same way.
+An administrator can start or retry a build with
+`dred build-native -owner PROVIDER:SUBJECT PROJECT TAG`. This syncs the mirror and checks the tag.
+With CircleCI configured, run it with access to the same dispatcher credentials as the service.
+It submits the job and reports the build ID. Without CircleCI, it prints private runner inputs,
+including the build token. Keep those inputs private. The token expires after six hours or when
+the job finishes, whichever comes first.
 
 ### Projects on the forge
 
