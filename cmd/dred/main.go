@@ -58,7 +58,7 @@ const usage = `usage:
   dred role revoke    [-config FILE] PROVIDER:SUBJECT ROLE
   dred seed-fieldkit  [-config FILE] [-zip FILE] [-owner PROVIDER:SUBJECT]
   dred import         [-config FILE] -owner PROVIDER:SUBJECT [-yes] LIST.json    (check a list of addons; -yes lists and publishes them)
-  dred build-native   [-config FILE] -owner PROVIDER:SUBJECT PROJECT TAG    (record a build of a mirrored native mod; prints the run's parameters, a secret token among them)
+  dred build-native   [-config FILE] -owner PROVIDER:SUBJECT PROJECT TAG    (dispatch a CircleCI build or print private runner parameters including a secret token)
   dred sign-again     [-config FILE] [-yes]    (list published releases the signer's current key has not signed; -yes signs them)
   dred signer init    -key FILE                       (make the signing key; prints its id and public key)
   dred signer serve   -key FILE -socket FILE -log FILE (the signing service, a process of its own)

@@ -1,9 +1,6 @@
 # Builds and tries the desktop app on Windows and Linux, and builds native client mods (spec 1.4).
-# Nothing runs on a push: start a pipeline by hand in CircleCI with the parameter `windows`, `linux`
-# or `native` set to true. Windows time is dear. A native build takes the parameters that
-# `dred build-native` prints; its token is for that one build and ends with it.
-#
-# Native jobs require a private project. CircleCI treats pipeline parameters as non-secret.
+# DRED triggers a single native job per run. CircleCI parameters are public.
+# The native job exchanges its OIDC identity directly with the fixed DRED origin.
 # The desktop jobs need no credentials. App updates are signed elsewhere, with a key that
 # is never given to a build machine (docs/SIGNING.md). Do not add a key to this project.
 version: 2.1
@@ -19,9 +16,7 @@ parameters:
   native:
     type: boolean
     default: false
-  dred: {type: string, default: ""}
   build: {type: string, default: ""}
-  token: {type: string, default: ""}
   recipe: {type: string, default: ""}
   version: {type: string, default: ""}
   files: {type: string, default: ""}
@@ -31,15 +26,16 @@ jobs:
     machine: {image: "ubuntu-2404:current"}
     resource_class: medium
     environment:
-      DRED_URL: << pipeline.parameters.dred >>
+      # Never send the identity token to an address supplied by the caller.
+      DRED_URL: "https://dred.bezgelor.com"
+      DRED_RUN: << pipeline.id >>
       BUILD: << pipeline.parameters.build >>
-      TOKEN: << pipeline.parameters.token >>
       RECIPE: << pipeline.parameters.recipe >>
       VERSION: << pipeline.parameters.version >>
       FILES: << pipeline.parameters.files >>
     steps:
       - checkout
-      - run: {name: Build and send to DRED, command: ci/native/build.sh, no_output_timeout: 20m}
+      - run: {name: Build and send to DRED, command: ci/native/circleci.sh, no_output_timeout: 20m}
 
   windows-app:
     machine:
@@ -179,8 +175,14 @@ workflows:
     when: << pipeline.parameters.native >>
     jobs: [native-mod]
   linux:
-    when: << pipeline.parameters.linux >>
+    when:
+      and:
+        - << pipeline.parameters.linux >>
+        - not: << pipeline.parameters.native >>
     jobs: [linux-app]
   windows:
-    when: << pipeline.parameters.windows >>
+    when:
+      and:
+        - << pipeline.parameters.windows >>
+        - not: << pipeline.parameters.native >>
     jobs: [windows-app]

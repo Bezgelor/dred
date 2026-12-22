@@ -1092,6 +1092,18 @@ func testBuilds(t *testing.T, s catalog.Store) {
 		t.Errorf("the token of a restarted build still works: %v", err)
 	}
 	b = again
+	if err := s.SwapBuildCredential(ctx, b.ID, "hash-1", "stale", now); !errors.Is(err, catalog.ErrNotFound) {
+		t.Fatal("overwrote a retry", err)
+	}
+	if err := s.SwapBuildCredential(ctx, b.ID, "hash-3", "expired", now.Add(time.Minute)); !errors.Is(err, catalog.ErrNotFound) {
+		t.Fatal("authorized expired job", err)
+	}
+	if err := s.SwapBuildCredential(ctx, b.ID, "hash-3", "claimed", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SwapBuildCredential(ctx, b.ID, "hash-3", "twice", now); !errors.Is(err, catalog.ErrNotFound) {
+		t.Fatal("claimed twice", err)
+	}
 	if batch, err := s.ModerationAlerts(ctx, now.Add(time.Hour)); err != nil || len(batch.Failures) != 1 || batch.Failures[0].ID != b.ID {
 		t.Fatalf("expired build: %+v %v", batch, err)
 	}

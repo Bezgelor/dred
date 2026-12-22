@@ -724,6 +724,9 @@ type Store interface {
 	// has not succeeded. ErrConflict: it has.
 	RestartBuild(ctx context.Context, b Build, tokenHash string) (Build, error)
 	Build(ctx context.Context, id int64) (Build, error)
+	// SwapBuildCredential changes one queued attempt's credential atomically.
+	// ErrNotFound if already claimed, expired, finished or superseded.
+	SwapBuildCredential(ctx context.Context, id int64, old, next string, notBefore time.Time) error
 	// BuildByToken finds a build by its job token's hash. ErrNotFound: none.
 	BuildByToken(ctx context.Context, tokenHash string) (Build, error)
 	// UpdateBuild saves a build's progress; only a build that is not done

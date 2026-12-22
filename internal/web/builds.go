@@ -19,6 +19,7 @@ import (
 	"dred/internal/addonzip"
 	"dred/internal/auth"
 	"dred/internal/catalog"
+	"dred/internal/config"
 	"dred/internal/forge"
 )
 
@@ -248,12 +249,19 @@ func (s *Server) nativeRunner() bool {
 	return s.buildsOn() || (s.forge != nil && len(s.cfg.Forge.NativeCommand) > 0)
 }
 
-// The dispatcher only submits the job. Its input contains a one-time token,
-// so never put it on the command line or log the program's output.
+// CircleCI receives only public parameters. Other private dispatchers
+// retain the original token-on-stdin protocol.
 func (s *Server) dispatchNative(ctx context.Context, workflow string, inputs map[string]string) error {
 	command := s.cfg.Forge.NativeCommand
 	inputs["recipe"] = strings.TrimSuffix(strings.TrimPrefix(workflow, "native-"), ".yml")
-	data, err := json.Marshal(inputs)
+	payload := inputs
+	if s.cfg.Forge.CircleCI != nil {
+		payload = map[string]string{}
+		for _, k := range []string{"build", "recipe", "version", "files"} {
+			payload[k] = inputs[k]
+		}
+	}
+	data, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
@@ -262,7 +270,19 @@ func (s *Server) dispatchNative(ctx context.Context, workflow string, inputs map
 	cmd := exec.CommandContext(ctx, command[0], command[1:]...)
 	cmd.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin", "DRED_CIRCLE_TOKEN=" + os.Getenv("DRED_CIRCLE_TOKEN")}
 	cmd.Stdin = bytes.NewReader(data)
-	return cmd.Run()
+	if s.cfg.Forge.CircleCI == nil {
+		return cmd.Run()
+	}
+	out, err := cmd.Output()
+	if err != nil {
+		return errors.New("CircleCI dispatch failed")
+	}
+	run := strings.TrimSpace(string(out))
+	id, err := parseID(inputs["build"])
+	if err != nil || !config.CircleID(run) || inputs["token"] == "" {
+		return errors.New("invalid CircleCI dispatch response")
+	}
+	return s.store.SwapBuildCredential(ctx, id, auth.HashToken(inputs["token"]), circleRun(run), s.now().Add(-buildTTL))
 }
 
 // queueBuild records a build of a checked tag and starts the class's

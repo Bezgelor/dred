@@ -208,3 +208,33 @@ func TestModerationWebhook(t *testing.T) {
 		}
 	}
 }
+
+func TestCircleCIConfig(t *testing.T) {
+	const id = "12345678-1234-1234-1234-123456789abc"
+	for _, tc := range []struct {
+		name   string
+		change func(*Config)
+	}{
+		{"valid", nil},
+		{"no dispatcher", func(c *Config) { c.Forge.NativeCommand = nil }},
+		{"unsafe origin", func(c *Config) { c.BaseURL = "http://dred.example.org" }},
+		{"issuer path", func(c *Config) { c.Forge.CircleCI.Org = "../other" }},
+		{"no project", func(c *Config) { c.Forge.CircleCI.Project = "" }},
+		{"wrong origin", func(c *Config) { c.Forge.CircleCI.Source = "github.com.invalid/user/repo" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := Load("", env(nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.BaseURL = "https://dred.example.org"
+			c.Forge = Forge{URL: "https://git.example.org", Token: "test", NativeCommand: []string{"dispatch"}, CircleCI: &CircleCI{Org: id, Project: id, Source: "github.com/Example/dred"}}
+			if tc.change != nil {
+				tc.change(&c)
+			}
+			if err := c.validate(); (err != nil) != (tc.change != nil) {
+				t.Fatalf("validate: %v", err)
+			}
+		})
+	}
+}

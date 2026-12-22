@@ -4223,6 +4223,55 @@ func TestBuildByHand(t *testing.T) {
 	if len(ff.inputs) != 0 {
 		t.Errorf("the forge was asked to run something: %v", ff.inputs)
 	}
+	// A manual retry must go through the same OIDC path as automatic dispatch.
+	const run = "12345678-1234-1234-1234-123456789012"
+	a.srvr.cfg.Forge.CircleCI = &config.CircleCI{}
+	a.srvr.cfg.Forge.NativeCommand = []string{"sh", "-ec", `read -r data || :; test "$data" = '{"build":"` + in["build"] + `","files":"build/version.dll LICENSE","recipe":"meson-mingw64","version":"1.0.0"}'; echo ` + run}
+	a.srvr.circle = fakeCircle(run)
+	retry, err := a.srvr.BuildByHand(ctx, owner, "shadows", "v1.0.0")
+	if err != nil || retry["token"] != "" || retry["state"] != "dispatched" {
+		t.Fatalf("dispatch: %v %v", err, retry)
+	}
+	exchange := func(id, token, header string, want int) string {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodPost, a.srv.URL+"/forge/builds/"+id+"/circleci", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("X-DRED-Run", header)
+		resp, body := a.browser().do(req)
+		if resp.StatusCode != want || resp.Header.Get("Cache-Control") != "no-store" {
+			t.Fatalf("exchange: %d want %d", resp.StatusCode, want)
+		}
+		return body
+	}
+	if source(run) != 401 || source(circleRun(run)) != 401 || source(in["token"]) != 401 {
+		t.Fatal("public identifier or old token authorized")
+	}
+	exchange("0", run, run, 204)
+	exchange(in["build"], "invalid", run, 401)
+	exchange(in["build"], "other", run, 401)
+	exchange(in["build"], "other", "other", 403)
+	exchange("999", run, run, 403)
+	credential := exchange(in["build"], run, run, 200)
+	exchange(in["build"], run, run, 403)
+	if source(credential) != 200 {
+		t.Error("exchanged credential refused")
+	}
+	a.srvr.cfg.Forge.NativeCommand = []string{"echo", "invalid"}
+	if _, err := a.srvr.BuildByHand(ctx, owner, "shadows", "v1.0.0"); err == nil {
+		t.Fatal("dispatcher without a run ID succeeded")
+	}
+	if source(credential) != 401 {
+		t.Error("old credential survived retry")
+	}
+}
+
+type fakeCircle string
+
+func (c fakeCircle) Verify(_ context.Context, raw string) (string, error) {
+	if raw == string(c) || raw == "other" {
+		return raw, nil
+	}
+	return "", errors.New("bad test token")
 }
 
 // --- Fingerprints for the app (spec 6.1) ------------------------------------------

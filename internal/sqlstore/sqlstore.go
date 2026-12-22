@@ -1557,6 +1557,10 @@ func (s *Store) Build(ctx context.Context, id int64) (catalog.Build, error) {
 	return scanBuild(s.db.QueryRowContext(ctx, `SELECT `+buildCols+` FROM builds WHERE id = ?`, id))
 }
 
+func (s *Store) SwapBuildCredential(ctx context.Context, id int64, old, next string, notBefore time.Time) error {
+	return oneRow(s.db.ExecContext(ctx, `UPDATE builds SET token_hash=? WHERE id=? AND token_hash=? AND state='queued' AND created_at>=?`, next, id, old, unix(notBefore)))
+}
+
 func (s *Store) BuildByToken(ctx context.Context, tokenHash string) (catalog.Build, error) {
 	if tokenHash == "" {
 		return catalog.Build{}, catalog.ErrNotFound

@@ -88,11 +88,9 @@ func (s *Server) buildMirrored(ctx context.Context, p catalog.Project, tag strin
 	return b, status, msg
 }
 
-// BuildByHand records a build of a mirrored native mod's tag for someone to
-// start where DRED's runners are, and gives what that run needs: the build's id
-// and one-time token, the version and the files, with recipe naming the job. It
-// is for "dred build-native", whose user runs DRED's host. A tag whose build
-// failed, or whose run died, can be built again.
+// BuildByHand retries a mirrored tag for an administrator. With CircleCI it
+// dispatches the new run directly. Otherwise it returns private runner inputs
+// including the one-time build token.
 func (s *Server) BuildByHand(ctx context.Context, owner catalog.User, id, tag string) (map[string]string, error) {
 	if s.forge == nil {
 		return nil, errors.New("this DRED has no forge configured")
@@ -108,7 +106,7 @@ func (s *Server) BuildByHand(ctx context.Context, owner catalog.User, id, tag st
 	if msg != "" {
 		return nil, errors.New(msg)
 	}
-	b, _, in, _, msg := s.recordBuild(ctx, p, tag, commit, v, owner.ID, true)
+	b, workflow, in, _, msg := s.recordBuild(ctx, p, tag, commit, v, owner.ID, true)
 	if msg != "" {
 		return nil, errors.New(msg)
 	}
@@ -117,6 +115,16 @@ func (s *Server) BuildByHand(ctx context.Context, owner catalog.User, id, tag st
 		return nil, err
 	}
 	in["recipe"] = nb.Recipe
+	if s.cfg.Forge.CircleCI != nil {
+		if err := s.dispatchNative(ctx, workflow, in); err != nil {
+			b.State, b.Message, b.FinishedAt = catalog.BuildFailed, "the runner did not start the build", s.now()
+			if updateErr := s.store.UpdateBuild(ctx, b); updateErr != nil {
+				return nil, updateErr
+			}
+			return nil, err
+		}
+		in = map[string]string{"build": in["build"], "state": "dispatched"}
+	}
 	s.store.Audit(ctx, catalog.AuditEntry{At: s.now(), ActorID: owner.ID, Action: "build.start", Target: "project:" + p.ID + "@" + v.String(),
 		Detail: fmt.Sprintf("tag %s commit %s, build %d, by dred build-native", tag, commit, b.ID)})
 	return in, nil

@@ -44,6 +44,17 @@ type GitHub struct {
 	Token string `json:"token,omitempty"` // optional, read-only; raises GitHub's rate limit (DRED_GITHUB_TOKEN)
 }
 
+// CircleCI pins the trusted native builder. These are public identifiers.
+type CircleCI struct {
+	Org     string `json:"org_id"`
+	Project string `json:"project_id"`
+	Source  string `json:"source"` // github.com/owner/repository
+}
+
+var circleID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+func CircleID(id string) bool { return circleID.MatchString(id) }
+
 // Forge is DRED's own Forgejo (spec section 7), on its own origin.
 type Forge struct {
 	URL   string `json:"url,omitempty"`   // e.g. https://git.dred.example.org; empty: no forge
@@ -65,7 +76,8 @@ type Forge struct {
 	// image holds the pinned native toolchain (Meson, Ninja, MinGW-w64, Wine).
 	NativeLabel string `json:"native_label,omitempty"` // default "dred-native"
 	// NativeCommand dispatches a mirrored native build. Reads one JSON object on stdin.
-	NativeCommand []string `json:"native_command,omitempty"`
+	NativeCommand []string  `json:"native_command,omitempty"`
+	CircleCI      *CircleCI `json:"circleci,omitempty"`
 	// MirrorHosts are the hosts a native mod's source may be mirrored from (spec 7.1).
 	MirrorHosts []string `json:"mirror_hosts,omitempty"` // default github.com, codeberg.org
 	// UnsignedTags builds tags without a verified signature: for tests only.
@@ -348,6 +360,11 @@ func (c *Config) validate() error {
 		case "", "starttls", "implicit", "none":
 		default:
 			return errors.New("mail.tls: starttls, implicit or none")
+		}
+	}
+	if ci := c.Forge.CircleCI; ci != nil {
+		if c.Forge.URL == "" || len(c.Forge.NativeCommand) == 0 || !c.SecureCookies() || !CircleID(ci.Org) || !CircleID(ci.Project) || !regexp.MustCompile(`^github\.com/[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+$`).MatchString(ci.Source) {
+			return errors.New("forge.circleci: need HTTPS base URL, forge, native command, organization and project UUIDs and github.com/owner/repo source")
 		}
 	}
 	if c.Forge.URL != "" {
