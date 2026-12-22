@@ -15,7 +15,7 @@ updates, rolls back and removes addons from a DRED server, and native mods in th
 
 ## Building
 
-You need Rust, Node with npm, and Tauri's system libraries (on Linux, webkit2gtk-4.1, libsoup3, gtk3 and libayatana-appindicator3).
+You need Rust 1.93 or newer, Node with npm, and Tauri's system libraries (on Linux, webkit2gtk-4.1, libsoup3, gtk3 and libayatana-appindicator3).
 
 **Settings → Window → Minimize to tray** starts off. Turn it on to keep DRED running when minimized.
 Use Show DRED in the tray menu or open DRED again to restore it. Closing the window or choosing Quit exits.
@@ -45,9 +45,14 @@ The app can only update itself on Linux when it runs from the AppImage.
 The app trusts only the release keys built into it (`core/src/record.rs`). A debug build also takes one key from
 `DRED_APP_DEV_KEY` (`key_id:base64`, as `GET /api/v1/key` shows it), for working against a local DRED.
 
-The app updates itself with files signed by the key in `src-tauri/src/update.rs`. A debug build takes a key and a feed
-from `DRED_APP_DEV_UPDATE_KEY` and `DRED_APP_DEV_UPDATE_FEED` instead. `cargo test -p dred-app` checks what it
-refuses; it needs the GUI libraries.
+The Windows installer and Linux AppImage use Praeco to check stable releases of `Bezgelor/dred`
+on GitHub. The player chooses **Update and restart**. The app verifies the version and installer
+with the publisher key in `src-tauri/src/update.rs`. A package installed by a Linux distribution
+remains under the package manager's control.
+
+Run `cargo test -p dred-app` with the GUI libraries installed for the updater tests.
+`e2e/upgrade.mjs` runs separately in disposable CircleCI jobs because it replaces installed files.
+See [Signing](../docs/SIGNING.md#the-apps-own-updates) for the release procedure.
 
 ## Trying the whole app
 

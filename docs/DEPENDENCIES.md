@@ -44,3 +44,11 @@ These come with `modernc.org/sqlite`: `modernc.org/libc`, `modernc.org/mathutil`
 The example `ci/native/dispatch.py` uses only the Python 3 standard library to send the native build parameters
 to CircleCI. Only hosts using this example need Python for dispatch. The Go service and the Forgejo runner
 continue to run without it.
+
+## Desktop updates
+
+The Rust app pins [Praeco](https://github.com/jrimmer/praeco) to a commit with Windows NSIS
+support. It checks GitHub releases, verifies publisher signatures and handles replacement of the
+installer or AppImage. The default signed feature also verifies Packslip bundles when present.
+`tauri-plugin-updater` stays a test dependency to exercise the upgrade from 0.1.0.
+The tests use `sha2` for checksums and `blake2` to build minisign fixtures.
