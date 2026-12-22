@@ -243,12 +243,14 @@ async function nativeMod() {
   check(warning.includes("version.dll") && warning.includes("0.9.1") && !button(".consent", "Install"), warning);
   await picture("mod-conflict");
   close.click();
+  await until("manual conflict dismissed", () => !close.isConnected);
   await tell("newer github");
   within(offer, "Install").click();
   const newer = await until("newer GitHub release", () => button(".consent", "OK"));
   check(document.querySelector(".consent").textContent.includes("GitHub build of Soft Light 0.9.2"), "newer release not recognised");
   await picture("github-newer");
   newer.click();
+  await until("newer release dismissed", () => !newer.isConnected);
   await tell("current github");
   within(offer, "Install").click();
   const adopt = await until("GitHub consent", () => button(".consent", "Verify and manage"));
