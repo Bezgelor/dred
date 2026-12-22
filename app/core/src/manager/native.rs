@@ -378,11 +378,12 @@ impl Manager {
     /// the files it had as a backup when asked to. Settings the player changed stay.
     fn put(&mut self, client: &Path, mut next: InstalledMod, scratch: Scratch, backup: bool) -> Result<()> {
         let prev = self.state.native(&next.project).cloned();
+        let action = format!("{} {}", if backup { "update" } else { "restore" }, next.name);
         let (mut out, mut kept) = (Vec::new(), Vec::new());
         if let Some(prev) = &prev {
             for f in &prev.files {
                 let Some(at) = find(client, &on_disk(&f.name, prev.disabled))? else { continue };
-                if hash_file(&at)?.0 == f.sha256 {
+                if hash_file(&at).map_err(|e| mod_access(&action, &at, e))?.0 == f.sha256 {
                     out.push((f.name.clone(), at));
                 } else if is_settings(&f.name) {
                     kept.push(f.name.clone());
@@ -419,7 +420,7 @@ impl Manager {
                 place.push((from, target(client, &name)?));
             }
         }
-        free(out.iter().map(|(_, at)| at))?;
+        free(&action, out.iter().map(|(_, at)| at))?;
 
         let mut saved = None;
         if let Some(prev) = prev.filter(|p| backup && p.version != next.version) {
@@ -501,7 +502,7 @@ impl Manager {
                 None => {}
             }
         }
-        free(moves.iter().map(|(at, _)| at))?;
+        free(&format!("remove {}", m.name), moves.iter().map(|(at, _)| at))?;
         run_moves(&client, &moves, Some(scratch))?;
         for d in m.dirs.iter().rev() {
             let _ = fs::remove_dir(client.join(plain(d)?)); // only if empty
@@ -528,7 +529,10 @@ impl Manager {
             }
             moves.push((from, target(&client, &to)?));
         }
-        free(moves.iter().map(|(from, _)| from))?;
+        free(
+            &format!("switch {} {}", m.name, if disabled { "off" } else { "on" }),
+            moves.iter().map(|(from, _)| from),
+        )?;
         run_moves(&client, &moves, None)?;
         self.change_mod(id, |m| m.disabled = disabled)
     }
@@ -632,14 +636,24 @@ fn target(root: &Path, name: &str) -> Result<PathBuf> {
 
 /// Refuses while the game holds one of the files open: Windows does not let a
 /// loaded library be opened for writing.
-fn free<'a>(files: impl Iterator<Item = &'a PathBuf>) -> Result<()> {
+fn free<'a>(action: &str, files: impl Iterator<Item = &'a PathBuf>) -> Result<()> {
     for f in files {
-        fs::OpenOptions::new()
-            .write(true)
-            .open(f)
-            .map_err(|e| Error::Refused(format!("{} cannot be changed ({e}); close WildStar first", f.display())))?;
+        fs::OpenOptions::new().write(true).open(f).map_err(|e| mod_access(action, f, e))?;
     }
     Ok(())
+}
+
+fn mod_access(action: &str, file: &Path, e: std::io::Error) -> Error {
+    if state::in_use(&e) || e.kind() == std::io::ErrorKind::ExecutableFileBusy {
+        // Windows can also report access denied for a loaded DLL.
+        let hint = if e.kind() == std::io::ErrorKind::PermissionDenied {
+            " If the game is already closed, check your write permissions."
+        } else {
+            ""
+        };
+        return Error::Refused(format!("Close WildStar to {action}, then try again.{hint}"));
+    }
+    Error::Refused(format!("DRED couldn’t access {} ({e}).", file.display()))
 }
 
 fn no_write(e: Error, client: &Path) -> Error {
@@ -872,6 +886,32 @@ mod tests {
             std::os::unix::fs::symlink(outside, dll).unwrap();
             assert!(f.m.local_mod(&light(), &[r]).is_err());
         }
+    }
+
+    #[test]
+    fn busy_mod_names_the_mod_and_explains_how_to_retry() {
+        let file = Path::new("version.dll");
+        let busy = mod_access("update Light", file, std::io::ErrorKind::ExecutableFileBusy.into());
+        assert!(busy.to_string().contains("Close WildStar to update Light"));
+        let missing = mod_access("update Light", file, std::io::ErrorKind::NotFound.into());
+        assert!(!missing.to_string().contains("WildStar"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_loaded_dll_leaves_the_update_available_for_the_next_check() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (mut f, client) = game();
+        put(&mut f, "1.0.0", &[("version.dll", b"one")]).unwrap();
+        let dll = client.join("version.dll");
+        let lock = fs::OpenOptions::new().read(true).share_mode(1).open(&dll).unwrap();
+        let err = put(&mut f, "1.1.0", &[("version.dll", b"two")]).unwrap_err();
+        assert!(err.to_string().contains("Close WildStar to update Light"));
+        assert_eq!(fs::read(&dll).unwrap(), b"one");
+        assert_eq!(f.m.state.native("kit").unwrap().version, "1.0.0");
+        drop(lock);
+        put(&mut f, "1.1.0", &[("version.dll", b"two")]).unwrap();
+        assert_eq!(fs::read(&dll).unwrap(), b"two");
     }
 
     #[test]

@@ -1,6 +1,8 @@
 // The DRED app's UI. Every file operation is the core's: this only asks it and
 // shows the answers. Text from the server is always set as text, never as HTML.
 
+import { activityText, loadActivity, recentEntries, saveActivity, type Entry } from "./activity.js";
+
 interface TauriCore {
   invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T>;
 }
@@ -66,20 +68,58 @@ const chip = (text: string, cls = ""): HTMLElement => el("span", `chip ${cls}`.t
 
 const activityTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
 
-function log(text: string, kind: "" | "ok" | "err" = ""): void {
-  const box = $("log");
-  box.querySelector(".dim")?.remove();
-  const now = new Date();
-  const stamp = el("time", "", activityTime.format(now));
-  stamp.setAttribute("datetime", now.toISOString());
-  box.prepend(el("div", kind, stamp, el("span", "", text)));
-  $("last").textContent = text;
-  $("last").className = `last ${kind}`.trim();
-  while (box.childElementCount > 40) box.lastElementChild?.remove();
+let activity = loadActivity();
+
+function activityRow({ at, kind, text }: Entry): HTMLElement {
+  const date = new Date(at);
+  const stamp = el("time", "", activityTime.format(date));
+  stamp.setAttribute("datetime", date.toISOString());
+  return el("div", kind, stamp, el("span", "", text));
 }
 
-// Runs one action with its button disabled, logging the outcome.
-async function busy(b: HTMLButtonElement | null, run: () => Promise<unknown>): Promise<void> {
+const visibleEntries = 40;
+
+function renderActivity(): void {
+  const rows = activity.slice(-visibleEntries).reverse().map(activityRow);
+  $("log").replaceChildren(...(rows.length ? rows : [el("span", "dim", "Nothing yet.")]));
+  ($("export-log") as HTMLButtonElement).disabled = !activity.length;
+}
+
+function log(text: string, kind: Entry["kind"] = ""): void {
+  const entry = { at: Date.now(), text, kind };
+  activity = recentEntries(activity, entry.at);
+  activity.push(entry);
+  saveActivity(activity);
+  // Add just the new row so screen readers don't announce the whole list again.
+  const box = $("log");
+  box.querySelector(".dim")?.remove();
+  box.prepend(activityRow(entry));
+  while (box.childElementCount > Math.min(activity.length, visibleEntries)) box.lastElementChild?.remove();
+  if (activity.length === 1) ($("export-log") as HTMLButtonElement).disabled = false;
+}
+
+async function exportLog(): Promise<void> {
+  const saved = await call<boolean>("export_log", { contents: activityText(activity, Date.now()) });
+  if (saved) log("Activity log exported.", "ok");
+}
+
+function errorDialog(title: string, message: string): void {
+  const box = el("dialog", "consent") as HTMLDialogElement;
+  box.setAttribute("role", "alertdialog");
+  box.setAttribute("aria-label", title);
+  const description = el("div", "banner text", message);
+  description.id = `error-${document.querySelectorAll("dialog[role=alertdialog]").length}`;
+  box.setAttribute("aria-describedby", description.id);
+  const ok = button("OK", "btn", async () => box.close());
+  ok.autofocus = true;
+  box.append(el("div", "nm big text", title), description, el("div", "line end", ok));
+  box.addEventListener("close", () => box.remove());
+  document.body.append(box);
+  box.showModal();
+}
+
+// A failed player action needs acknowledgement. Background work only records the failure.
+async function busy(b: HTMLButtonElement | null, run: () => Promise<unknown>, quiet = false): Promise<void> {
   if (b) b.disabled = true;
   const inSetup = from === "setup";
   if (inSetup) $("view-setup").inert = true;
@@ -87,7 +127,8 @@ async function busy(b: HTMLButtonElement | null, run: () => Promise<unknown>): P
     await run();
   } catch (e) {
     log(String(e), "err");
-    if (from === "setup") $("setup-error").textContent = String(e);
+    if (!quiet) errorDialog("Action failed", String(e));
+    if (!quiet && from === "setup") $("setup-error").textContent = String(e);
     if (String(e).includes("could not reach the server")) setOnline(false);
   } finally {
     if (inSetup) $("view-setup").inert = false;
@@ -368,15 +409,16 @@ async function checkUpdates(): Promise<void> {
   const auto = updates.filter((u) => state.prefs.auto_update && (!u.native || (state.prefs.auto_native && !u.asks)));
   if (!auto.length) return;
   log(`Installing ${auto.length} update${auto.length === 1 ? "" : "s"} on its own, as set in Settings…`);
-  const out = await call<Updated>("update_all", { auto: true });
-  await refresh();
-  await lookForUpdates();
-  tell("Updated on its own", out);
+  await busy(null, () => updateAll(true), true);
 }
 
-function tell(what: string, { done, failed }: Updated): void {
-  if (done.length) log(`${what}: ${done.join(", ")}.`, "ok");
+async function updateAll(auto: boolean): Promise<void> {
+  const { done, failed } = await call<Updated>("update_all", { auto });
+  if (done.length) log(`${auto ? "Updated on its own" : "Updated"}: ${done.join(", ")}.`, "ok");
   for (const f of failed) log(`Could not update ${f}`, "err");
+  if (!auto && failed.length) errorDialog("Could not update", failed.join("\n\n"));
+  await refresh();
+  await lookForUpdates();
 }
 
 async function lookForUpdates(): Promise<void> {
@@ -479,14 +521,7 @@ function localNotice(p: Project, local: LocalMod): string {
 }
 
 function modProblem(name: string, message: string): void {
-  const box = el("dialog", "consent") as HTMLDialogElement;
-  const title = `Can’t install ${name}`;
-  box.setAttribute("aria-label", title);
-  box.append(el("div", "nm big", title), el("div", "banner", message),
-    el("div", "line end", button("Close", "btn", async () => box.close())));
-  box.addEventListener("close", () => box.remove());
-  document.body.append(box);
-  box.showModal();
+  errorDialog(`Can’t install ${name}`, message);
   log(message, "err");
 }
 
@@ -497,8 +532,7 @@ async function askMod(id: string, version: string | null, channel: string): Prom
     show("settings");
     const message = "Choose WildStar’s client folder first. Native mods go next to WildStar64.exe.";
     folderWarning("client", message);
-    log(message, "err");
-    return;
+    return modProblem(id, message);
   }
   // Files may have changed since the player opened the page.
   let current: Details;
@@ -988,20 +1022,18 @@ function folderWarning(kind: "addons" | "client", message: string | null): void 
   if (message) warning.scrollIntoView({ block: "nearest" });
 }
 
-async function chooseLocation(kind: "addons" | "client", path: string): Promise<boolean> {
+async function chooseLocation(kind: "addons" | "client", path: string): Promise<void> {
   try {
     await call(`set_${kind}_dir`, { path });
     folderWarning(kind, null);
-    return true;
   } catch (e) {
     folderWarning(kind, String(e));
-    log(String(e), "err");
-    return false;
+    throw e;
   }
 }
 
 async function useClient(path: string): Promise<void> {
-  if (!await chooseLocation("client", path)) return;
+  await chooseLocation("client", path);
   await refresh();
   log(`Native mods go into ${state.client_dir ?? path}.`, "ok");
   $("setup-error").textContent = "";
@@ -1011,7 +1043,7 @@ async function useClient(path: string): Promise<void> {
 async function useFolder(path: string): Promise<void> {
   const first = !state.addons_dir;
   const leaving = state.addons_dir && state.addons_dir !== path && state.installed.length;
-  if (!await chooseLocation("addons", path)) return;
+  await chooseLocation("addons", path);
   if (state.addons_dir !== path) folders = [];
   log(leaving ? `Using ${path}. The addons in the old folder are no longer tracked; their files are untouched.` : `Using ${path}.`, "ok");
   await refresh();
@@ -1040,7 +1072,7 @@ async function checkApp(): Promise<void> {
   try {
     found = await call<NewApp | null>("app_update");
   } catch (e) {
-    log(`Could not look for a new version of DRED: ${String(e)}`);
+    log(`Could not look for a new version of DRED: ${String(e)}`, "err");
   }
   box.hidden = !found;
   if (!found) return;
@@ -1117,9 +1149,9 @@ async function finishSetup(): Promise<void> {
 async function startSession(): Promise<void> {
   // Each on its own: a start without the network must not stop the later checks.
   void busy(null, openAsked);
-  await busy(null, scan);
+  await busy(null, scan, true);
   if (from === "installed") welcome();
-  await busy(null, checkUpdates);
+  await busy(null, checkUpdates, true);
 }
 
 function wire(): void {
@@ -1131,7 +1163,7 @@ function wire(): void {
   });
   for (const b of document.querySelectorAll<HTMLButtonElement>("#top .tabs button")) b.addEventListener("click", () => show(b.dataset.view ?? "installed"));
   for (const b of document.querySelectorAll<HTMLButtonElement>(".rail .ri")) b.addEventListener("click", () => show(b.dataset.rail === "addons" ? "installed" : (b.dataset.rail ?? "installed")));
-  $("last").addEventListener("click", () => show("activity"));
+  $("export-log").addEventListener("click", (e) => void busy(e.currentTarget as HTMLButtonElement, exportLog));
   $("licences").addEventListener("click", () =>
     void busy(null, async () => {
       $("licence-text").textContent = await call<string>("licences");
@@ -1147,14 +1179,7 @@ function wire(): void {
   $("scroll").addEventListener("scroll", () => closeMenu());
   $("back").addEventListener("click", () => show(from));
   $("check").addEventListener("click", (e) => void busy(e.currentTarget as HTMLButtonElement, checkUpdates));
-  $("update-all").addEventListener("click", (e) =>
-    void busy(e.currentTarget as HTMLButtonElement, async () => {
-      const out = await call<Updated>("update_all", { auto: false });
-      await refresh();
-      await lookForUpdates();
-      tell("Updated", out);
-    }),
-  );
+  $("update-all").addEventListener("click", (e) => void busy(e.currentTarget as HTMLButtonElement, () => updateAll(false)));
   // The search on top looks through everything, in Browse.
   $("search-form").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -1203,6 +1228,7 @@ async function openAsked(): Promise<void> {
 }
 
 window.addEventListener("DOMContentLoaded", () => {
+  renderActivity();
   wire();
   void window.__TAURI__.event.listen("open-project", () => void busy(null, openAsked));
   void busy(null, async () => {
@@ -1214,9 +1240,15 @@ window.addEventListener("DOMContentLoaded", () => {
   });
   void checkApp();
   setInterval(() => {
+    const recent = recentEntries(activity, Date.now());
+    if (recent.length !== activity.length) {
+      activity = recent;
+      saveActivity(activity);
+      renderActivity();
+    }
     const every = state.prefs.check_hours * 3_600_000;
     if (!every || !state.addons_dir || state.addons_warning || !checked || Date.now() - checked < every) return;
-    void busy(null, checkUpdates);
+    void busy(null, checkUpdates, true);
     void checkApp();
   }, 60_000);
 });

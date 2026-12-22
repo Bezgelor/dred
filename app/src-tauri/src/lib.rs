@@ -1,5 +1,5 @@
 //! The DRED app's shell: Tauri commands that hand the UI's requests to the
-//! core and its answers back. Nothing here touches files itself.
+//! core and its answers back. Only the native save dialog chooses where to export Activity.
 
 mod link;
 mod tray;
@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::async_runtime::Mutex;
 use tauri::{AppHandle, Emitter, Manager as _, State};
 use tauri_plugin_deep_link::DeepLinkExt;
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 /// The manager does one change at a time; browsing uses its own client and
@@ -260,6 +261,46 @@ async fn remove_unmanaged(app: State<'_, App>, addons: PathBuf, name: String) ->
     app.manager.lock().await.remove_unmanaged(&addons, &name).map_err(text)
 }
 
+/// The UI can ask for a save dialog, but cannot supply a destination.
+#[tauri::command]
+async fn export_log(window: tauri::WebviewWindow, contents: String) -> Answer<bool> {
+    let file = window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Export the last 24 hours of DRED activity")
+        .set_file_name("DRED-activity.txt")
+        .add_filter("Text file", &["txt"])
+        .blocking_save_file();
+    let Some(file) = file else { return Ok(false) };
+    let path = file.into_path().map_err(text)?;
+    save_log(&path, &contents)?;
+    Ok(true)
+}
+
+fn save_log(path: &std::path::Path, contents: &str) -> Answer<()> {
+    if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("txt")) {
+        return Err("Choose a filename ending in .txt for the activity log.".into());
+    }
+    let version = env!("CARGO_PKG_VERSION");
+    let os = std::env::consts::OS;
+    let log = format!("DRED {version} ({os}) — Activity\n{contents}");
+    std::fs::write(path, log).map_err(|e| format!("Could not save the activity log ({e})."))
+}
+
+#[test]
+fn activity_export_only_writes_text_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("activity.txt");
+    save_log(&file, "Closed WildStar").unwrap();
+    let saved = std::fs::read_to_string(file).unwrap();
+    assert!(saved.starts_with("DRED ") && saved.ends_with("Closed WildStar"));
+    let other = dir.path().join("state.json");
+    std::fs::write(&other, "{}").unwrap();
+    assert!(save_log(&other, "log").is_err());
+    assert_eq!(std::fs::read_to_string(other).unwrap(), "{}");
+}
+
 /// The licences of the code the app is built from (notices.mjs writes them).
 #[tauri::command]
 fn licences() -> &'static str {
@@ -344,6 +385,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             overview,
+            export_log,
             find_folders,
             open_link,
             open_folder,

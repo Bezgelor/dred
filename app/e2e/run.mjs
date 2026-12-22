@@ -337,6 +337,6 @@ try {
   if (fs.existsSync(log)) console.error(`The app's output:\n${fs.readFileSync(log, "utf8").slice(-3000)}`);
   process.exitCode = 1;
 } finally {
-  if (home) fs.rmSync(home, { recursive: true, force: true });
+  if (home) fs.rmSync(home, { recursive: true, force: true, maxRetries: 3 });
 }
 process.exit();

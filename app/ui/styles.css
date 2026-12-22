@@ -126,8 +126,6 @@ tr.over>td{border-bottom:0}
 .menu button.last{border-top:1px solid var(--line);margin-top:5px;padding-top:11px}
 .dots{background:none;border:1px solid transparent;border-radius:3px;font-size:18px;line-height:1;padding:6px 10px;color:var(--steel2);cursor:pointer}
 .dots:hover,.dots:focus-visible{border-color:#59616a}
-.status .last{background:none;border:0;color:var(--dim);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.status .last.err{color:var(--bad)}
 .search{display:flex;gap:10px;align-items:center}
 .search input{flex:1;background:#111314;border:1px solid var(--line);border-radius:3px;padding:9px 12px}
 .search input:focus{outline:1px solid var(--orange)}
@@ -203,7 +201,7 @@ code{font:12px ui-monospace,Consolas,monospace;color:var(--warn);user-select:all
 #back:hover,#back:focus-visible{color:var(--orange2)}
 .log{display:table;width:100%;border-collapse:collapse;font-size:13px}
 .log>div{display:table-row}
-.log time,.log>div>span{display:table-cell;padding:10px 14px;vertical-align:top;border-bottom:1px solid #292e31}
+.log time,.log>div>span{display:table-cell;padding:10px 14px;vertical-align:top}
 .log time{color:var(--steel2);font-variant-numeric:tabular-nums;white-space:nowrap;width:1%}
 .log>div>span{overflow-wrap:anywhere}
 .log>.dim{display:block;padding:12px}
@@ -225,7 +223,7 @@ code{font:12px ui-monospace,Consolas,monospace;color:var(--warn);user-select:all
 .path:before{content:"In use  ·  ";color:var(--ok);white-space:pre}
 #folder-form{flex:1;min-width:0}
 #folder-path{min-width:0}
-.setup .rail,.setup #last,.setup #app-update{display:none}
+.setup .rail,.setup #app-update{display:none}
 .setup .main{grid-column:1/-1}
 .setup #scroll{margin:0;padding:clamp(22px,5vh,72px) 24px 32px}
 #view-setup{max-width:min(730px,100vw - 260px);margin:auto;gap:20px;background:var(--iron2);border:1px solid var(--line);padding:26px 32px;box-shadow:0 10px 35px #0004}

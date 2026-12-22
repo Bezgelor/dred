@@ -606,7 +606,13 @@ styling is DRED's own.
 * **First launch** (Kaihanga, 2026-12-21) welcomes the player, asks for the Addons folder and optional client
   folder, offers the update interval and automatic installation choices, then points to Settings for more.
   A link from the website waits until setup is finished.
-* **Activity** puts the local date and time to the left of each entry, newest first.
+* **Activity** shows the 40 most recent entries with the local date and time on the left, newest first.
+  **Export log** saves the last 24 hours across launches as a text file with UTC timestamps, including automatic
+  failures. Players choose where to save it and can review any local paths before sharing it. The footer shows
+  the connection, server and app version only.
+* **Failures** of actions the player starts also appear in a dialog with an OK button. If WildStar has a native
+  mod open, the dialog asks the player to close the game and try again. Automatic updates log failures quietly
+  and check again at the next refresh. DRED does not queue the update or watch for the game to close.
 * **Discover** opens for players with nothing installed. Everyone else starts at My Addons. Its banner shows
   popular projects the player does not have. Below it are recently updated and most downloaded projects, each
   with "View all", and their categories. Discover and the default Browse filter include published addons for the

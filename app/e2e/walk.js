@@ -1,4 +1,5 @@
 // Walks every screen of the app against e2e/server.mjs. run.mjs adds it to a copy of the UI.
+import { activityText, loadActivity, saveActivity } from "./activity.js";
 import { all, button, byId, check, go, line, menu, said, set, sleep, until, within } from "./page.js";
 
 const call = window.__TAURI__.core.invoke;
@@ -10,6 +11,15 @@ const picture = async (name) => {
 };
 const installed = (name) => line("#installed-rows", name);
 const browsed = (name) => line("#browse-rows", name);
+
+async function dismissError(text) {
+  const box = await until("error popup", () => document.querySelector("dialog[open][role=alertdialog]"));
+  const ok = within(box, "OK");
+  check(ok && document.activeElement === ok && box.querySelectorAll("button").length === 1, "expected only a focused OK");
+  check(box.textContent.includes(text) && said(text), "expected the error in both the popup and Activity");
+  ok.click();
+  await until("error dismissed", () => !box.isConnected);
+}
 
 async function firstStart() {
   if (!(await call("overview")).addons_dir) {
@@ -23,11 +33,13 @@ async function firstStart() {
     set(byId("folder-path"), "relative", "input");
     byId("folder-form").requestSubmit();
     await until("bad path", () => byId("addons-warning").textContent.includes("full folder path"));
+    await dismissError("full folder path");
     check(byId("pick").textContent !== byId("pick-client").textContent, "folder pickers look the same");
     const game = (await call("find_clients"))[0].path;
     set(byId("folder-path"), game, "input");
     byId("folder-form").requestSubmit();
     await until("game picked for addons", () => byId("addons-warning").textContent.includes("game folder"));
+    await dismissError("game folder");
     check(next.disabled && !(await call("overview")).addons_dir, "accepted the client for addons");
     await picture("wrong-folder");
     (await until("addons folder found", () => button("#folder-rows", "Use"))).click();
@@ -42,7 +54,8 @@ async function firstStart() {
     const auto = () => document.querySelector("#prefs-updates .toggle");
     check(!auto().checked, "automatic installation should be opt-in");
     set(interval(), "6", "change");
-    await until("saved frequency", () => said("Settings saved"));
+    await until("saved frequency", () => !byId("view-setup").inert && interval().value === "6");
+    check((await call("overview")).prefs.check_hours === 6, "frequency was not saved");
     auto().click();
     await until("saved auto updates", () => !all("#prefs-updates .toggle")[1].disabled);
     await picture("updates");
@@ -167,6 +180,7 @@ async function mine() {
   await picture("manual-remove");
   confirm.click();
   await until("manual folder moved", () => !installed("ManualKit") && said("Removed ManualKit. Backup saved in "));
+  check(!byId("last"), "activity messages in footer");
   const version = document.querySelector("footer #app-version");
   check(version?.textContent === `App ${(await call("overview")).version}`, "missing app version in the footer");
   const footer = version.parentElement;
@@ -187,7 +201,7 @@ async function foundInPlace() {
 async function secondLink() {
   await tell("link"); // run.mjs starts the app again with a link
   await until("the link's page in this window", () => byId("page-body").textContent.includes("Report bugs"));
-  check(!byId("last").textContent.startsWith("Installing"), "a link installed something by itself");
+  check(!document.querySelector("#log > div > span").textContent.startsWith("Installing"), "a link installed something by itself");
   const refused = await call("open_link", { url: "file:///etc/passwd" }).then(() => false, () => true);
   check(refused, "a link to a file was opened");
 }
@@ -216,6 +230,7 @@ async function nativeMod() {
   await until("labelled native mod on Discover", () => card()?.querySelector(".t-nat"));
   within(card(), "Install").click();
   await until("asks for the client folder first", () => said("client folder first") && button("#client-rows", "Use"));
+  await dismissError("client folder first");
   button("#client-rows", "Use").click();
   await until("client folder", () => byId("client-dir").textContent.endsWith("Client64"));
   await tell("unknown mod");
@@ -223,14 +238,14 @@ async function nativeMod() {
   button("#category", "Crafting ✕").click();
   const offer = await until("native mod in Browse", () => browsed("Soft Light"));
   within(offer, "Install").click();
-  const close = await until("manual conflict", () => button(".consent", "Close"));
+  const close = await until("manual conflict", () => button(".consent", "OK"));
   const warning = document.querySelector(".consent .banner").textContent;
   check(warning.includes("version.dll") && warning.includes("0.9.1") && !button(".consent", "Install"), warning);
   await picture("mod-conflict");
   close.click();
   await tell("newer github");
   within(offer, "Install").click();
-  const newer = await until("newer GitHub release", () => button(".consent", "Close"));
+  const newer = await until("newer GitHub release", () => button(".consent", "OK"));
   check(document.querySelector(".consent").textContent.includes("GitHub build of Soft Light 0.9.2"), "newer release not recognised");
   await picture("github-newer");
   newer.click();
@@ -313,8 +328,12 @@ async function removeAndBringBack() {
   await menu(installed("Field Kit"), "Get updates again");
   await until("its update", () => byId("update-count").textContent === "1");
   await tell("break files");
+  within(installed("Field Kit"), "Update").click();
+  await until("single update failed", () => byId("log").firstElementChild.classList.contains("err"));
+  await dismissError(document.querySelector("#log > div > span").textContent);
   byId("update-all").click();
   await until("a failed update said as one", () => [...byId("log").querySelectorAll(".err > span")].some((e) => e.textContent.startsWith("Could not update Field Kit")));
+  await dismissError("Field Kit");
   check(byId("update-count").textContent === "1", "a failed update no longer waits");
   await tell("mend files");
 }
@@ -332,6 +351,25 @@ async function shelves() {
   check(cards().scrollLeft === at, `the cards went from ${at} to ${cards().scrollLeft}`);
 }
 
+function checkExport() {
+  const actual = loadActivity();
+  const now = Date.now();
+  const cutoff = now - 24 * 60 * 60 * 1000;
+  const entry = (at, text) => ({ at, text, kind: "err" });
+  const rows = [entry(cutoff - 1, "expired"), entry(cutoff, "boundary"), entry(cutoff + 10000, "restart")];
+  for (let i = 0; i < 50; i++) rows.push(entry(now - 100 + i, "attempt " + i));
+  const report = activityText(rows, now);
+  check(!report.includes("expired") && report.includes("boundary"), "24-hour cutoff");
+  check(report.includes("[ERROR] attempt 0") && report.includes("attempt 49"), "log truncated at screen limit");
+  try {
+    saveActivity(rows);
+    const restored = loadActivity();
+    check(!restored.some((r) => r.text === "expired") && restored.some((r) => r.text === "restart"), "activity across launches");
+  } finally {
+    saveActivity(actual);
+  }
+}
+
 async function settings() {
   check(!document.querySelector(".title #back"), "stray back arrow in the title bar");
   const flag = document.querySelector(".title .beta-flag");
@@ -339,7 +377,10 @@ async function settings() {
   document.querySelector("[data-rail=activity]").click();
   check(document.querySelector("#view-activity h1")?.textContent === "Activity", "missing Activity heading");
   const entries = all("#log > div");
+  check(getComputedStyle(entries[0].firstChild).borderBottomWidth === "0px", "activity row dividers");
   check(entries.length && entries.every((e) => e.firstChild.matches("time") && Date.parse(e.firstChild.dateTime) && e.firstChild.textContent), "activity timestamps");
+  check(button("#view-activity", "Export log"), "missing Activity export");
+  checkExport();
   await picture("activity");
   const toggles = () => all("#prefs-updates .toggle");
   document.querySelector("[data-rail=settings]").click();
@@ -355,6 +396,14 @@ async function settings() {
   toggles()[0].click();
   await until("saved", () => toggles()[0].checked && !toggles()[1].disabled && said("Settings saved"));
   go("installed");
+  await tell("break files");
+  const failures = () => all("#log .err").filter((e) => e.textContent.includes("Could not update Field Kit")).length;
+  const old = failures();
+  byId("check").click();
+  await until("automatic failure logged", () => failures() > old && !byId("check").disabled);
+  check(activityText(loadActivity(), Date.now()).includes("[ERROR] Could not update Field Kit"), "missing failed update in export");
+  check(!document.querySelector("dialog[open]") && !byId("update-count").hidden, "automatic error interrupted play or discarded the update");
+  await tell("mend files");
   byId("check").click();
   await until("updated on its own", () => said("Updated on its own: ") && byId("update-count").hidden);
   document.querySelector("[data-rail=settings]").click();
