@@ -104,7 +104,7 @@ export async function serve(told) {
     { id: "mini-map", name: "Mini Map Pro", icon: "data:image/png;base64,AAAA", author: "Someone else", categories: ["Map and travel"], summary: "Zoom, pins and a cleaner ring.", downloads: 9400, latest: { release: "1.4.0" } },
     { id: "nameplates", name: "Nameplates", categories: ["Raid and party"], summary: "Readable names and casts over targets.", downloads: 5200, latest: { release: "2.0.1" } },
     { id: "quest-log", name: "Quest Log Plus", author: "Someone else", categories: ["Map and travel"], summary: "Sorts quests by zone.", downloads: 700, latest: { beta: "0.9.0" } },
-    { id: "soft-light", kind: "native", name: "Soft Light", license: "MIT", links: { source: "https://example.org/soft-light" }, summary: "Optional lighting for the game client.", downloads: 31, latest: { release: "0.9.1" } },
+    { id: "soft-light", upstream: ["0.9.1", "0.9.2"].map((version) => ({ version, name: "version.dll", sha256: sha256("github " + version), size: 12, client_build: 16042 })), kind: "native", name: "Soft Light", license: "MIT", links: { source: "https://example.org/soft-light" }, summary: "Optional lighting for the game client.", downloads: 31, latest: { release: "0.9.1" } },
   ].map((p) => ({ kind: "addon", author: "Test author", categories: [], updated_at: `2026-12-1${p.name.length % 9}T10:00:00Z`, ...p }));
 
   function list(q) {

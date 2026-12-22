@@ -105,6 +105,8 @@ pub struct Backup {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct InstalledMod {
+    /// An existing GitHub binary managed in place.
+    pub upstream: bool,
     pub project: String,
     pub name: String,
     pub version: String,
@@ -123,6 +125,7 @@ pub struct InstalledMod {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct ModBackup {
+    pub upstream: bool,
     pub version: String,
     pub files: Vec<ReleaseFile>,
     pub path: PathBuf,

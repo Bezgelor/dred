@@ -186,6 +186,13 @@ that exact version with the player's consent. It verifies the file list against 
 the selected client and local files before recording ownership. Adoption changes no game files. Unrecognised or
 partial copies stay untouched, with the conflict shown in the app. An ordinary update cannot downgrade a mod.
 
+For a single-DLL project DRED also compares a hand-installed DLL to the fingerprint of the GitHub release.
+The server verifies GitHub’s zip digest before recording this fingerprint and keeps the original checksum
+if an asset is replaced. The app identifies a newer GitHub copy even while DRED’s build is pending. Management
+requires a signed, published DRED release of that same version and client build, with the DLL at the same path
+inside its verified archive. The consent screen identifies the GitHub build and its separate checksum.
+DRED records only the existing DLL. Future updates come from DRED, and additional files require consent.
+
 #### 1.4.1 Discovery-only listings (decision 9, amended 2026-12-17)
 
 An author who ships a native mod through their own channels (Discord, a GitHub release) can still be found on
@@ -218,12 +225,14 @@ whole source for a first release, and lists the files with their hashes.
 **Built (2026-12-18)** for native projects kept on the forge, with the scan queue applying as for uploads, and for
 mirrors (7.1): on a discovery listing's build settings a moderator gives its source repository (public, on a host in
 `forge.mirror_hosts`, by default github.com and codeberg.org), and DRED makes a read-only pull mirror on the forge;
-the listing stops being a discovery listing and keeps its id. A mirror's tag is built when a release is published
-on the source repository (a webhook set up from the same page) or when a moderator presses "Build tag": DRED syncs
-the mirror, waits for the tag, checks it is on the default branch and starts the native workflow as the person who
-set up the webhook or pressed the button. A mirror's tags are not held to the signed-tag rule, which the forge can
+the listing stops being a discovery listing and keeps its id. The hourly GitHub check, a release webhook or
+a moderator’s "Build tag" can request a build. The hourly check queues the newest stable version and reports
+failures to staff. DRED syncs the mirror, waits for the tag and checks it is on the default branch. The build
+runs as the person who saved the recipe, set up the webhook or pressed the button, respectively.
+A mirror's tags are not held to the signed-tag rule, which the forge can
 only check for keys on its own accounts; the moderator's link and the review of every release stand in for it.
-Still to come, after the first release (which is addons only, section 8): the app's install, consent and uninstall.
+An optional native dispatcher accepts a job on stdin for a separate runner such as CircleCI. Without a runner,
+staff see the pending tag in the review queue and an administrator starts the job by hand.
 
 ---
 

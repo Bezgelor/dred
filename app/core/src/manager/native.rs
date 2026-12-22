@@ -3,6 +3,7 @@
 //! is replaced, and removing a mod takes away what DRED placed and no more.
 
 use super::*;
+use crate::api::ReleaseFile;
 use crate::fingerprint::hash_file;
 use crate::folders;
 use crate::state::{InstalledMod, ModBackup};
@@ -23,11 +24,13 @@ pub struct ModMatch {
     version: String,
     sha256: String,
     files: Vec<String>,
+    upstream: Option<ReleaseFile>,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub enum LocalMod {
     Match(ModMatch),
+    Upstream(String),
     Conflict(String),
     Unavailable(String),
 }
@@ -136,15 +139,75 @@ impl Manager {
                             client: client.clone(),
                             version: r.version.clone(),
                             sha256: file.sha256.clone(),
+                            upstream: None,
                             files: r.files.iter().map(|f| f.name.clone()).collect(),
                         },
                     ));
                 }
             }
         }
+        // The author's build can differ byte for byte from ours. The GitHub
+        // fingerprint identifies only that DLL, never the rest of the folder.
+        let mut known = None;
+        for f in &p.upstream {
+            let Some(v) = Version::parse(&f.version) else { continue };
+            if f.client_build != CLIENT_BUILD
+                || !f.name.to_ascii_lowercase().ends_with(".dll")
+                || f.size == 0
+                || f.size > archive::MAX_EXPANDED
+                || self.state.mods.iter().any(|m| owns(m, &f.name))
+            {
+                continue;
+            }
+            let Some(path) = find(&client, plain(&f.name)?)? else { continue };
+            if !fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() == f.size)
+                || hashes
+                    .entry(path.clone())
+                    .or_insert_with(|| hash_file(&path).ok())
+                    .as_ref()
+                    .is_none_or(|(hash, size)| *size != f.size || *hash != f.sha256)
+            {
+                continue;
+            }
+            if known.is_none_or(|prev| v > prev) {
+                known = Some(v)
+            }
+            if let Some(r) = releases.iter().find(|r| {
+                r.version == f.version
+                    && r.project == p.id
+                    && r.state == "published"
+                    && r.channel == "release"
+                    && r.client_build == CLIENT_BUILD
+                    && r.files.iter().any(|g| g.name == f.name)
+                    && self.keys.check(r).is_ok()
+            }) {
+                if let Some(file) = &r.file {
+                    matches.push((
+                        v,
+                        ModMatch {
+                            project: p.id.clone(),
+                            client: client.clone(),
+                            version: f.version.clone(),
+                            sha256: file.sha256.clone(),
+                            files: vec![f.name.clone()],
+                            upstream: Some(ReleaseFile {
+                                name: f.name.clone(),
+                                sha256: f.sha256.clone(),
+                                size: f.size,
+                            }),
+                        },
+                    ));
+                }
+            }
+        }
+        if let Some(v) = known {
+            if !matches.iter().any(|(m, _)| *m >= v) {
+                return Ok(Some(LocalMod::Upstream(v.to_string())));
+            }
+        }
         Ok(matches
             .into_iter()
-            .max_by_key(|(v, _)| *v)
+            .max_by_key(|(v, m)| (*v, m.upstream.is_none()))
             .map(|(_, m)| LocalMod::Match(m))
             .or_else(|| conflict.map(LocalMod::Conflict)))
     }
@@ -204,7 +267,9 @@ impl Manager {
         if r.version != version {
             return Err(Error::Unsafe(format!("the server answered {} {version} with version {}", p.name, r.version)));
         }
-        if !self.accepted(id, &r, agreed) {
+        // Adoption never places release files. Its exact, possibly smaller,
+        // set is checked against the verified archive and local copy below.
+        if adoption.is_none() && !self.accepted(id, &r, agreed) {
             return Err(Error::Refused(format!(
                 "{} {version} places files you have not agreed to; open its page to see them",
                 p.name
@@ -254,7 +319,8 @@ impl Manager {
             name: p.name.clone(),
             version: r.version.clone(),
             channel: r.channel.clone(),
-            files: r.files.clone(),
+            upstream: offer.upstream.is_some(),
+            files: offer.upstream.clone().map_or_else(|| r.files.clone(), |f| vec![f]),
             at: state::now(),
             ..Default::default()
         });
@@ -302,6 +368,7 @@ impl Manager {
             files: r.files.clone(),
             at: state::now(),
             held: false,
+            upstream: false,
             ..prev
         };
         self.put(&client, next, scratch, true)
@@ -362,7 +429,13 @@ impl Manager {
                     let _ = fs::remove_dir_all(&path);
                     return Err(e);
                 }
-                saved = Some(ModBackup { version: prev.version, files: prev.files, path, at: state::now() });
+                saved = Some(ModBackup {
+                    upstream: prev.upstream,
+                    version: prev.version,
+                    files: prev.files,
+                    path,
+                    at: state::now(),
+                });
             }
         }
         let aside = scratch.0.join("old");
@@ -403,6 +476,7 @@ impl Manager {
             }
             copy_file(&from, &scratch.0.join("new").join(&f.name))?;
         }
+        next.upstream = b.upstream;
         next.version = b.version.clone();
         next.files = b.files;
         next.held = true;
@@ -708,6 +782,39 @@ mod tests {
         assert!(f.m.addons_warning().is_some());
     }
 
+    #[test]
+    fn github_dll_needs_the_same_reviewed_version_and_explicit_consent() {
+        let (mut f, client) = game();
+        let (old, _) = native(&f, "0.1.10", &[("version.dll", b"old")]);
+        let (r, data) = native(&f, "0.2.0", &[("version.dll", b"dred"), ("mod/LICENSE.txt", b"notice")]);
+        let mut p = light();
+        p.upstream.push(crate::api::UpstreamDLL {
+            version: "0.2.0".into(),
+            name: "version.dll".into(),
+            sha256: sha256_hex(b"github"),
+            size: 6,
+            client_build: CLIENT_BUILD,
+        });
+        let dll = client.join("version.dll");
+        fs::write(&dll, "github").unwrap();
+        let before = tree(&client);
+        assert_eq!(f.m.local_mod(&p, &[old]).unwrap(), Some(LocalMod::Upstream("0.2.0".into())));
+        let inspect = |m: &Manager, p: &Project| m.local_mod(p, std::slice::from_ref(&r)).unwrap();
+        let Some(LocalMod::Match(offer)) = inspect(&f.m, &p) else { panic!() };
+        assert!(offer.upstream.is_some());
+        assert_eq!(offer.files, ["version.dll"]);
+        fs::write(&dll, "changed").unwrap();
+        assert!(f.m.adopt_verified(&p, &r, &data, &offer).is_err());
+        fs::write(&dll, "github").unwrap();
+        assert!(f.m.adopt_verified(&light(), &r, &data, &offer).is_err());
+        f.m.adopt_verified(&p, &r, &data, &offer).unwrap();
+        assert_eq!(tree(&client), before);
+        let managed = f.m.native("kit").unwrap();
+        assert_eq!(managed.version, "0.2.0");
+        assert_eq!(managed.files.len(), 1);
+        assert_eq!(managed.files[0].sha256, sha256_hex(b"github"));
+        assert!(!f.m.accepted("kit", &r, None));
+    }
     #[test]
     fn manual_mod_keeps_the_exact_version_and_files() {
         let (mut f, client) = game();

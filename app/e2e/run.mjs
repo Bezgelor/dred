@@ -191,8 +191,17 @@ async function walk() {
       return;
     }
     if (m === "unknown mod") return write(manual, "my newer copy");
-    if (m === "matching mod") {
+    if (m === "newer github") {
       assert.equal(fs.readFileSync(manual, "utf8"), "my newer copy");
+      return write(manual, "github 0.9.2");
+    }
+    if (m === "current github") {
+      assert.equal(fs.readFileSync(manual, "utf8"), "github 0.9.2");
+      return write(manual, "github 0.9.1");
+    }
+    if (m === "github managed") return assert.equal(fs.readFileSync(manual, "utf8"), "github 0.9.1");
+    if (m === "matching mod") {
+      assert(!fs.existsSync(manual));
       write(manual, "x".repeat(420000));
       fs.utimesSync(manual, 1000000000, 1000000000);
       modified = fs.statSync(manual).mtimeMs;

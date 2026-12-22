@@ -28,7 +28,18 @@ pub struct Project {
     pub external_url: String,
     pub links: Links,
     pub screenshots: Vec<Screenshot>,
+    pub upstream: Vec<UpstreamDLL>,
     pub updated_at: String,
+}
+
+/// A fingerprint of the author's binary, separate from DRED's signed files.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UpstreamDLL {
+    pub version: String,
+    pub name: String,
+    pub sha256: String,
+    pub size: u64,
+    pub client_build: i64,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

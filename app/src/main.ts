@@ -18,7 +18,7 @@ type InstallResult = { Ask: Takeover[] } | { Done: string[] };
 interface Backup { folders: string[]; version: string; settings: number; at: number }
 interface Installed { project: string; name: string; version: string; channel: string; folders: string[]; how: string; at: number; held: boolean; backups: Backup[] }
 interface ModFile { name: string; sha256: string; size: number }
-interface Mod { project: string; name: string; version: string; channel: string; files: ModFile[]; disabled: boolean; at: number; held: boolean; backups: { version: string; at: number }[] }
+interface Mod { upstream: boolean; project: string; name: string; version: string; channel: string; files: ModFile[]; disabled: boolean; at: number; held: boolean; backups: { version: string; at: number }[] }
 interface Prefs { minimize_to_tray: boolean; check_hours: number; auto_update: boolean; auto_native: boolean; channel: string; keep_backups: number; delete_saves: boolean }
 interface Trouble { project: string; missing: string[]; changed: string[] }
 interface Withdrawn { project: string; name: string; version: string; reason: string }
@@ -33,8 +33,8 @@ interface Updated { done: string[]; failed: string[] }
 interface Checked { updates: Update[]; listings: Listing[]; withdrawn: Withdrawn[] }
 interface Project { id: string; kind: string; name: string; author: string; icon: string; summary: string; description: string; license: string; categories: string[]; downloads: number; latest: Record<string, string>; discovery: boolean; external_url: string; updated_at: string; links: { page: string; source: string; issues: string; discord: string }; screenshots: { url: string; caption: string }[] }
 interface Release { version: string; channel: string; state: string; api_versions: number[]; client_build: number; changelog: string; withdrawn_reason: string; bezgelor: string; published_at: string; dependencies: { id: string; type: string }[]; file: { size: number } | null; build: { tag: string; commit: string; commit_url: string; log_url: string } | null; files: ModFile[]; trusted: boolean }
-interface ModMatch { project: string; client: string; version: string; sha256: string; files: string[] }
-type LocalMod = { Match: ModMatch } | { Conflict: string } | { Unavailable: string };
+interface ModMatch { upstream: ModFile | null; project: string; client: string; version: string; sha256: string; files: string[] }
+type LocalMod = { Match: ModMatch } | { Upstream: string } | { Conflict: string } | { Unavailable: string };
 interface Details { project: Project; releases: Release[]; local: LocalMod | null }
 interface ProjectList { projects: Project[]; total: number; page: number; per_page: number }
 
@@ -471,6 +471,8 @@ const kv = (name: string, ...value: Child[]): HTMLElement => el("div", "kv", nam
 
 function localNotice(p: Project, local: LocalMod): string {
   if ("Unavailable" in local) return local.Unavailable;
+  if ("Upstream" in local) return `You have the GitHub build of ${p.name} ${local.Upstream}. DRED has no signed release available for this version and client. Your files are unchanged.`;
+  if ("Match" in local && local.Match.upstream) return `Your DLL matches the GitHub release of ${p.name} ${local.Match.version}. DRED can manage it in place.`;
   if ("Match" in local) return `Your files match the listing for ${p.name} ${local.Match.version}. DRED can verify and manage this copy without replacing it.`;
   const latest = newest(p, channelFor(p) ?? "release");
   return `${local.Conflict} is already in your game folder. DRED can’t verify this copy. It could be newer than ${p.name}${latest ? ` ${latest}` : ""} or belong to another mod. DRED left your files alone. If you installed a newer version, check again when DRED lists it.`;
@@ -540,15 +542,19 @@ async function askMod(id: string, version: string | null, channel: string): Prom
   go.disabled = true;
   tick.addEventListener("change", () => (go.disabled = !tick.checked));
   const b = r.build;
-  const hint = wineHint(r.files);
+  const github = offer?.upstream;
+  const files = github ? [github] : r.files;
+  const hint = wineHint(files);
   const had = new Set(modOf(id)?.files.map((f) => f.name));
   box.append(
-    el("div", "line", tile(p.id, p.name, p.icon), el("div", "", el("div", "nm big", title, chip("Native mod", "t-nat")), el("div", "by", [r.version, p.author && `by ${p.author}`, r.file && size(r.file.size)].filter((x) => x).join("  ·  ")))),
+    el("div", "line", tile(p.id, p.name, p.icon), el("div", "", el("div", "nm big", title, chip("Native mod", "t-nat")), el("div", "by", [r.version, p.author && `by ${p.author}`, github ? size(github.size) : r.file && size(r.file.size)].filter((x) => x).join("  ·  ")))),
     el("div", "card hot", el("b", "", "This runs outside the game's sandbox. "), "Addons are limited game Lua. A native mod is a program file placed next to the game, and it runs with everything your user account may do. Install it only if you trust where it comes from."),
+    github ? el("div", "card", kv("Your copy", "GitHub release"), kv("SHA-256", el("code", "", github.sha256)),
+      el("div", "dim", "DRED verified the source version for its own build. The GitHub DLL has a separate checksum and carries no DRED signature.")) :
     el("div", "pair",
       el("div", "card", kv("Built by", "DRED, from source"), kv("Source", p.links.source ? button("read it ↗", "name", () => openLink(p.links.source)) : "–"), kv("Tag and commit", b ? button(`${b.tag} · ${b.commit.slice(0, 7)}`, "name", () => openLink(b.commit_url || p.links.source)) : "–")),
       el("div", "card", kv("Signature", "valid"), kv("Read by a person", "yes, every version"), kv("Licence", p.license || "–"))),
-    el("div", "card", el("div", "dim", offer ? "Files to manage in " : "Files it places in ", el("b", "", offer?.client ?? state.client_dir), ":"), ...r.files.map((f) => kv(f.name, `${had.size && !had.has(f.name) ? "new · " : ""}${size(f.size)}`)), el("div", "dim", offer ? "DRED will download the signed release to verify your files. It will keep this version in place. Future updates follow your settings. Removing the mod removes the listed files." : "If a file of that name is already there, DRED stops and changes nothing. Removing the mod takes these files away again.")),
+    el("div", "card", el("div", "dim", offer ? "Files to manage in " : "Files it places in ", el("b", "", offer?.client ?? state.client_dir), ":"), ...files.map((f) => kv(f.name, `${had.size && !had.has(f.name) ? "new · " : ""}${size(f.size)}`)), el("div", "dim", github ? "DRED will check its signed release and recheck your DLL without replacing it. Future updates use DRED builds. Removing the mod removes only the listed file." : offer ? "DRED will download the signed release to verify your files. It will keep this version in place. Future updates follow your settings. Removing the mod removes the listed files." : "If a file of that name is already there, DRED stops and changes nothing. Removing the mod takes these files away again.")),
     ...(hint ? [el("div", "card", el("div", "dim", "The game runs under Wine or Proton here, which needs this setting to load the mod. In Steam, put it in the launch options before %command%."), el("code", "", hint))] : []),
     el("label", "fits", tick, "I understand this runs outside the sandbox, and I trust this mod"),
     el("div", "line end", button("Cancel", "btn ghost", async () => box.close()), go),
@@ -833,6 +839,7 @@ function renderPage(): void {
       el("div", "line under", el("div", "chips", ...p.categories.map(categoryChip)), el("span", "grow"), el("span", "num", facts)))),
   );
   if (!have && details.local) body.append(el("div", "banner", localNotice(p, details.local)));
+  if (modOf(p.id)?.upstream) body.append(el("div", "banner", "Managing your original GitHub DLL. Future updates use DRED builds."));
   const mine = releases.find((r) => r.version === have?.version);
   if (mine && mine.state !== "published") body.append(el("div", "banner", `The version you have, ${mine.version}, was withdrawn${mine.withdrawn_reason ? `: ${mine.withdrawn_reason}` : "."}`));
   const parts: Record<string, () => Child[]> = {
