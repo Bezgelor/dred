@@ -1,22 +1,16 @@
 # DRED
 
-DRED is a catalogue and update service for WildStar addons. It is one Go binary with its own accounts and roles,
-SQLite or PostgreSQL storage, and release files stored on disk by content hash. It runs on its own, with no Bezgelor
-server.
-The specification is in [docs/SPEC.md](docs/SPEC.md), and the dependencies and the reasons for each are in
-[docs/DEPENDENCIES.md](docs/DEPENDENCIES.md).
+DRED is a catalogue and update service for WildStar addons and native client mods. The
+[desktop app](app/README.md) runs on Windows and Linux. Players can browse the catalogue,
+install addons, update them and roll back a version.
 
-This is **phase 1a** (spec section 8), which includes:
+The standalone Go server includes a website, a public read API, accounts and moderation.
+It uses SQLite by default, supports PostgreSQL and stores files on disk by content hash.
+It runs independently of Bezgelor. Operators can enable scanning, release signing and
+integration with GitHub and Forgejo.
 
-- the server, its schema and migrations
-- sign-in with OpenID Connect against any configured provider, with GitHub and local passwords as well
-- DRED's own roles and audit log
-- project, release and author pages, plus search
-- the open read API
-- upload by web form, project tokens and an upload API; staff only until `open_uploads` is turned on, then any account with 2-step verification, with a moderator review queue
-- the Bezgelor Field Kit as the first listing
-
-The scanner, signed records, reports, the forge and the desktop app come in later phases.
+See the [specification](docs/SPEC.md), [dependencies](docs/DEPENDENCIES.md),
+[hosting guide](docs/HOSTING.md) and [signing guide](docs/SIGNING.md).
 
 ## Build and test
 
@@ -132,7 +126,7 @@ providers make two accounts, and the only way to join them is an explicit link f
 signed in. The roles are:
 
 - `dred.publish`
-- `dred.moderate`: in phase 1a, this role or `dred.admin` is required to create projects and upload
+- `dred.moderate`: this role or `dred.admin` is required to create projects and upload when open uploads are off
 - `dred.admin`
 
 Staff need 2-step verification (TOTP, `/account/2fa`) for every staff page: creating projects, uploading and the
@@ -240,10 +234,15 @@ under `upstream`. The app compares them locally. No GitHub binary is served as a
 
 For a site using CircleCI, install `ci/native/dispatch.py` with Python 3 on the DRED host, make the script
 executable and set `forge.native_command` to
-`["/usr/local/bin/dred-dispatch", "gh/Bezgelor/dred"]` with the trusted project that contains DRED's native
+`["/usr/local/bin/dred-dispatch", "gh/your-org/private-native-builds"]` with the trusted project that contains DRED's native
 job. Supply `DRED_CIRCLE_TOKEN` in the service environment. The command receives build parameters on stdin,
 including the short-lived build token. It submits the native workflow on the project's trusted main branch.
-Only use a project where access to job parameters is restricted. The CircleCI credential stays on the host.
+The CircleCI credential stays on the host.
+
+**Use a private project for the native workflow.** CircleCI treats [pipeline parameters](https://circleci.com/docs/guides/orchestrate/pipeline-variables/)
+as non-secret. The temporary build token authorizes a job to submit a build result. Before making
+a repository public, move native dispatch to a private build project or disable the dispatcher
+and let active jobs finish. Windows and Linux desktop builds do not use this token.
 
 For mirrored native builds this command takes priority over Forgejo runners. Without either runner, pending
 tags stay visible for an administrator to build by hand.

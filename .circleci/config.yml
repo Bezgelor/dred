@@ -3,7 +3,8 @@
 # or `native` set to true. Windows time is dear. A native build takes the parameters that
 # `dred build-native` prints; its token is for that one build and ends with it.
 #
-# No secrets, no contexts, no orbs. The app's updates are signed elsewhere, with a key that
+# Native jobs require a private project. CircleCI treats pipeline parameters as non-secret.
+# The desktop jobs need no credentials. App updates are signed elsewhere, with a key that
 # is never given to a build machine (docs/SIGNING.md). Do not add a key to this project.
 version: 2.1
 

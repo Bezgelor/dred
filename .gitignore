@@ -4,3 +4,17 @@
 *.db
 *.db-wal
 *.db-shm
+
+# Local operator configuration, credentials, signing keys and backups
+/dred.json
+/deploy/env
+.env
+.env.*
+!.env.example
+*.env
+*.key
+*.key.age
+*.pem
+*.p12
+*.pfx
+*.dump
