@@ -1,0 +1,30 @@
+{{define "content"}}<div class="narrow">
+<h1>Privacy</h1>
+<p class="by" style="margin-top:4px">Updated 22 December 2026</p>
+<div class="prose" style="margin-top:14px">
+<p><strong>You can browse and download WildStar addons without an account.</strong> DRED has no advertising, analytics scripts or tracking cookies.</p>
+<p>Kaihanga runs DRED with the Bezgelor project and is responsible for the information DRED keeps. You can reach Kaihanga at <a href="mailto:help@bezgelor.com">help@bezgelor.com</a>.</p>
+<h2>Browsing and downloads</h2>
+<p>DRED briefly holds your internet address in memory to limit requests from any one address. Ordinary browsing and downloading do not create a DRED log of your address. DRED counts downloads by version and day. Those counts do not identify you.</p>
+<p>A session cookie protects forms. A temporary cookie lets you complete sign-in within 10 minutes. Another cookie keeps you signed in for up to 30 days. These cookies work only on this site.</p>
+<h2>Your account</h2>
+<p>When you sign in with Bezgelor, you enter your password on Bezgelor’s site. DRED receives an account identifier and, if supplied, an email address. DRED keeps your email private and uses verified addresses for project notices.</p>
+<p>DRED stores your display name and any handle you choose. Both are public. If you use a local password, DRED stores a salted hash. If you turn on two-step sign-in, DRED stores the secret shared with your authenticator and a one-way hash of each recovery code.</p>
+<h2>Publishing and reports</h2>
+<p>DRED keeps your uploads and a staff log of sign-ins and changes to accounts, projects and releases. Staff use these records to investigate misuse and flag unfamiliar uploads for review. They include the time and your internet address.</p>
+<p><strong>After 90 days, DRED clears the address from these records at the next hourly cleanup.</strong> Cleanup also runs when the server starts. The release and the rest of the log entry remain.</p>
+<p>If you report a problem, DRED keeps your report and any contact details you include so staff can investigate and reply.</p>
+<p>For native mods, DRED uses CircleCI to build releases. DRED sends review and build alerts to staff through Discord. Alerts can include the project name, version, source link and reason for review.</p>
+<h2>The forge</h2>
+<p>The <a href="https://git.dred.bezgelor.com">DRED forge</a> hosts source code. It keeps a linked account with your DRED account number, display name, handle and a no-reply email address.</p>
+<p>The forge stores repositories, issues and Git history. Anyone who can read a repository can see the names and email addresses recorded in its commits. Copies of that history can remain with others after you delete your account.</p>
+<h2>The desktop app</h2>
+<p>The app asks DRED for the catalogue, updates and files you install. These requests carry no unique app identifier. From version 0.1.1, the app also contacts GitHub to check for new versions of DRED and download updates you choose. GitHub receives your internet address when the app connects.</p>
+<p>To recognise addons installed by hand, the app sends DRED a fingerprint calculated from each unmanaged addon folder. The files, their names and your settings stay on your computer. DRED does not keep the submitted fingerprints.</p>
+<p>When you ask DRED to take over an unrecognised addon, it backs up that copy and its matching saved settings on your computer. Activity also stays on your computer. Export saves the last 24 hours to a file you choose. Check the file for personal details such as folder paths before sharing it.</p>
+<h2>Hosting and backups</h2>
+<p>DRED runs on a rented Hetzner server in Germany. Encrypted backups at Hetzner can contain older records, including addresses cleared from the live database. DRED keeps seven daily, five weekly and twelve monthly backups. DRED never sells your information or shares it with advertisers.</p>
+<h2>Your rights and account deletion</h2>
+<p>Email <a href="mailto:help@bezgelor.com">help@bezgelor.com</a> to request a copy of your information, correct it or ask us to delete it. Staff handle account deletion by hand. Versions you published may remain available under their licence. If you live in the EU or UK, you can also complain to your data protection authority.</p>
+</div>
+</div>{{end}}

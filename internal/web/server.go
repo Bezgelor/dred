@@ -239,6 +239,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /staff/queue", s.staff(s.queue))
 	mux.HandleFunc("POST /staff/queue/{id}", s.staff(s.decide))
 	mux.HandleFunc("GET /terms", s.termsPage)
+	mux.HandleFunc("GET /privacy", func(w http.ResponseWriter, r *http.Request) {
+		s.render(w, r, http.StatusOK, "privacy", "Privacy", nil)
+	})
 	mux.HandleFunc("GET /p/{id}/report", s.reportForm(false))
 	mux.HandleFunc("POST /p/{id}/report", s.reportSubmit(false))
 	mux.HandleFunc("GET /p/{id}/claim", s.reportForm(true))

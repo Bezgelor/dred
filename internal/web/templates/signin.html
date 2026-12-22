@@ -1,6 +1,7 @@
 {{define "content"}}<div class="narrow">
 <h1>Sign in</h1>
 <p class="by" style="margin-top:4px">Reading and downloading need no account. Sign in to publish: any account with 2-step verification can once uploads are open, and staff always can.</p>
+<p class="by"><a href="/privacy">How DRED uses your account information</a></p>
 {{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
 {{if .Providers}}<div class="providers">{{range .Providers}}<a class="btn big" href="/auth/{{.Name}}/login?return={{$.D.Return}}">Sign in with {{.Label}}</a>{{end}}</div>{{end}}
 {{if .D.Local}}<h2>DRED password</h2>
@@ -12,4 +13,5 @@
 </form>{{end}}
 {{if not (or .Providers .D.Local)}}<p class="empty">No sign-in provider is configured on this DRED.</p>{{end}}
 <p class="by" style="margin-top:14px">Each provider gives you its own DRED account. To use two, sign in with one and link the other from your account page: accounts are never joined by email.</p>
+<p class="by"><a href="/privacy">How DRED uses your account information</a></p>
 </div>{{end}}
