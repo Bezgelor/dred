@@ -6,12 +6,31 @@ use super::*;
 use crate::fingerprint::hash_file;
 use crate::folders;
 use crate::state::{InstalledMod, ModBackup};
+use std::collections::HashMap;
 
 /// The WildStar client build native mods are made for.
 pub const CLIENT_BUILD: i64 = 16042;
 
 /// What a disabled mod's program files end with.
 const OFF: &str = ".dred-off";
+
+/// A potential match from the catalogue. The signed zip must corroborate the
+/// file list before we can manage any of the player's existing files.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModMatch {
+    project: String,
+    client: PathBuf,
+    version: String,
+    sha256: String,
+    files: Vec<String>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub enum LocalMod {
+    Match(ModMatch),
+    Conflict(String),
+    Unavailable(String),
+}
 
 /// What is wrong with a mod's files on disk: an antivirus may have taken one,
 /// or the player replaced it.
@@ -66,6 +85,76 @@ impl Manager {
         self.state.native(id).map(|_| self.client())
     }
 
+    /// Check for a manual installation without uploading any local file information.
+    pub fn local_mod(&self, p: &Project, releases: &[Release]) -> Result<Option<LocalMod>> {
+        if p.kind != "native" || p.discovery || self.state.client_dir.is_none() || self.state.native(&p.id).is_some() {
+            return Ok(None);
+        }
+        let client = self.client()?;
+        let mut conflict = None;
+        let mut matches = Vec::new();
+        // Many releases use the same paths. Hash each local file once per check.
+        let mut hashes = HashMap::new();
+        for r in releases {
+            if r.project != p.id
+                || r.state != "published"
+                || r.client_build != CLIENT_BUILD
+                || self.keys.check(r).is_err()
+            {
+                continue;
+            }
+            let mut complete = true;
+            let mut program = false;
+            for f in &r.files {
+                let Some(path) = find(&client, plain(&f.name)?)? else {
+                    complete = false;
+                    continue;
+                };
+                if !is_settings(&f.name) {
+                    conflict.get_or_insert_with(|| f.name.clone());
+                    program |= f.name.to_ascii_lowercase().ends_with(".dll");
+                }
+                if self.state.mods.iter().any(|m| owns(m, &f.name))
+                    || f.name.eq_ignore_ascii_case("WildStar64.exe")
+                    || !fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() == f.size)
+                    || f.size > archive::MAX_EXPANDED
+                    || hashes
+                        .entry(path.clone())
+                        .or_insert_with(|| hash_file(&path).ok())
+                        .as_ref()
+                        .is_none_or(|(hash, size)| *size != f.size || *hash != f.sha256)
+                {
+                    complete = false;
+                }
+            }
+            if complete && program {
+                if let (Some(v), Some(file)) = (Version::parse(&r.version), &r.file) {
+                    matches.push((
+                        v,
+                        ModMatch {
+                            project: p.id.clone(),
+                            client: client.clone(),
+                            version: r.version.clone(),
+                            sha256: file.sha256.clone(),
+                            files: r.files.iter().map(|f| f.name.clone()).collect(),
+                        },
+                    ));
+                }
+            }
+        }
+        Ok(matches
+            .into_iter()
+            .max_by_key(|(v, _)| *v)
+            .map(|(_, m)| LocalMod::Match(m))
+            .or_else(|| conflict.map(LocalMod::Conflict)))
+    }
+
+    /// Adoption records ownership only. Never fall through to a normal install,
+    /// even if the game folder or its contents changed during confirmation.
+    pub async fn adopt_mod(&mut self, id: &str, offer: &ModMatch) -> Result<String> {
+        self.apply_mod(id, "release", Some(&offer.version), Some(&offer.files), Some(offer)).await
+    }
+
     /// Installs or updates a native mod; with no version, the newest on the
     /// channel. `agreed` is the file list the player was shown and accepted. An
     /// update may go without it only while it adds no file.
@@ -76,7 +165,21 @@ impl Manager {
         version: Option<&str>,
         agreed: Option<&[String]>,
     ) -> Result<String> {
+        self.apply_mod(id, channel, version, agreed, None).await
+    }
+
+    async fn apply_mod(
+        &mut self,
+        id: &str,
+        channel: &str,
+        version: Option<&str>,
+        agreed: Option<&[String]>,
+        adoption: Option<&ModMatch>,
+    ) -> Result<String> {
         let p = self.api.project(id).await?;
+        if p.id != id {
+            return Err(Error::Unsafe("The server returned a different project.".into()));
+        }
         if p.discovery {
             return Err(Error::Refused(format!("{} is only listed on DRED; get it from its own page", p.name)));
         }
@@ -85,6 +188,14 @@ impl Manager {
         }
         let channel = self.state.native(id).map_or(channel, |m| m.channel.as_str()).to_string();
         let newest = best(&p, &channel);
+        if let (None, Some(current), Some(latest)) = (version, self.state.native(id), newest.as_deref()) {
+            if Version::parse(latest) < Version::parse(&current.version) {
+                return Err(Error::Refused(format!(
+                    "{} {} is newer than {latest}. Keeping your version.",
+                    p.name, current.version
+                )));
+            }
+        }
         let version = match version {
             Some(v) => v.to_string(),
             None => newest.clone().ok_or_else(|| Error::Refused(format!("{} has no {channel} release", p.name)))?,
@@ -115,6 +226,10 @@ impl Manager {
         }
         let file = r.file.clone().ok_or_else(|| Error::Refused(format!("{} {version} has no file", p.name)))?;
         let data = self.api.download(&file).await?;
+        if let Some(offer) = adoption {
+            self.adopt_verified(&p, &r, &data, offer)?;
+            return Ok(format!("{} {version}", p.name));
+        }
         self.install_mod_verified(&p, &r, &channel, &data)?;
         let older = match (newest.as_deref().and_then(Version::parse), Version::parse(&version)) {
             (Some(n), Some(v)) => v < n,
@@ -124,6 +239,30 @@ impl Manager {
             self.change_mod(id, |m| m.held = true)?;
         }
         Ok(format!("{} {version}", p.name))
+    }
+
+    fn adopt_verified(&mut self, p: &Project, r: &Release, data: &[u8], offer: &ModMatch) -> Result<()> {
+        self.verified(p, r, data)?;
+        // Only the archive digest is signed, not the API's individual file hashes.
+        let scratch = Scratch::new(&std::env::temp_dir(), "verify")?;
+        archive::extract_declared(data, &scratch.0, &r.files)?;
+        if self.local_mod(p, std::slice::from_ref(r))? != Some(LocalMod::Match(offer.clone())) {
+            return Err(Error::Refused("The installed files or release changed. Check the mod again.".into()));
+        }
+        self.state.mods.push(InstalledMod {
+            project: p.id.clone(),
+            name: p.name.clone(),
+            version: r.version.clone(),
+            channel: r.channel.clone(),
+            files: r.files.clone(),
+            at: state::now(),
+            ..Default::default()
+        });
+        if let Err(e) = self.save() {
+            self.state.mods.pop();
+            return Err(e);
+        }
+        Ok(())
     }
 
     /// Whether the player has agreed to every file the release places.
@@ -390,6 +529,17 @@ fn entry(dir: &Path, name: &str) -> Result<Option<PathBuf>> {
     for e in fs::read_dir(dir)? {
         let e = e?;
         if e.file_name().to_str().is_some_and(|n| n.eq_ignore_ascii_case(name)) {
+            let meta = fs::symlink_metadata(e.path())?;
+            #[cfg(windows)]
+            let linked = {
+                use std::os::windows::fs::MetadataExt;
+                meta.file_attributes() & 0x400 != 0 // FILE_ATTRIBUTE_REPARSE_POINT, including junctions
+            };
+            #[cfg(not(windows))]
+            let linked = meta.is_symlink();
+            if linked {
+                return Err(Error::Refused(format!("{} is a link. DRED will leave it alone.", e.path().display())));
+            }
             return Ok(Some(e.path()));
         }
     }
@@ -544,6 +694,77 @@ mod tests {
         let mut v: Vec<String> = GAME.iter().chain(more).map(|s| s.to_string()).collect();
         v.sort();
         v
+    }
+
+    #[test]
+    fn game_folders_cannot_be_used_for_addons() {
+        let (mut f, client) = game();
+        for path in [&*client, client.parent().unwrap()] {
+            assert!(f.m.set_addons_dir(path.to_owned()).unwrap_err().to_string().contains("game folder"));
+            assert_eq!(f.m.addons().unwrap(), f.addons);
+        }
+        f.m.state.addons_dir = Some(client);
+        assert!(f.m.addons().is_err(), "a saved game path must be blocked too");
+        assert!(f.m.addons_warning().is_some());
+    }
+
+    #[test]
+    fn manual_mod_keeps_the_exact_version_and_files() {
+        let (mut f, client) = game();
+        let (old, _) = native(&f, "0.1.10", &[("version.dll", b"old")]);
+        let (new, data) = native(&f, "0.2.0", &[("version.dll", b"new")]);
+        fs::write(client.join("Version.DLL"), "new").unwrap();
+        let before = tree(&client);
+        assert!(matches!(f.m.local_mod(&light(), std::slice::from_ref(&old)).unwrap(), Some(LocalMod::Conflict(_))));
+        let Some(LocalMod::Match(offer)) = f.m.local_mod(&light(), &[old, new.clone()]).unwrap() else { panic!() };
+        assert_eq!(offer.version, "0.2.0");
+        f.m.adopt_verified(&light(), &new, &data, &offer).unwrap();
+        assert_eq!(tree(&client), before);
+        assert_eq!(f.m.native("kit").unwrap().version, "0.2.0");
+        assert!(f.m.local_mod(&light(), &[new]).unwrap().is_none());
+    }
+
+    #[test]
+    fn manual_mod_consent_is_bound_to_the_game_and_verified_files() {
+        let (mut f, client) = game();
+        let (r, data) = native(&f, "1.0.0", &[("version.dll", b"mod"), ("notice.txt", b"text")]);
+        let dll = client.join("version.dll");
+        fs::write(&dll, "mod").unwrap();
+        let inspect = |m: &Manager, r: &Release| m.local_mod(&light(), std::slice::from_ref(r)).unwrap();
+        assert!(matches!(inspect(&f.m, &r), Some(LocalMod::Conflict(_))));
+        fs::write(client.join("notice.txt"), "text").unwrap();
+        let Some(LocalMod::Match(offer)) = inspect(&f.m, &r) else { panic!() };
+        for bad in [
+            Release { state: "withdrawn".into(), ..r.clone() },
+            Release { signed: None, ..r.clone() },
+            Release { client_build: 1, ..r.clone() },
+        ] {
+            assert!(!matches!(inspect(&f.m, &bad), Some(LocalMod::Match(_))));
+        }
+        let mut stale = offer.clone();
+        stale.client = f.addons.clone();
+        assert!(f.m.adopt_verified(&light(), &r, &data, &stale).is_err());
+        let mut forged = r.clone();
+        forged.files.pop();
+        let Some(LocalMod::Match(wrong)) = inspect(&f.m, &forged) else { panic!() };
+        assert!(f.m.adopt_verified(&light(), &forged, &data, &wrong).is_err());
+        fs::write(&dll, "changed").unwrap();
+        assert!(f.m.adopt_verified(&light(), &r, &data, &offer).is_err());
+        assert_eq!(fs::read(&dll).unwrap(), b"changed");
+        assert!(f.m.state.mods.is_empty());
+        fs::write(&dll, "mod").unwrap();
+        fs::create_dir_all(f.m.state_path.with_extension("json.tmp")).unwrap();
+        assert!(f.m.adopt_verified(&light(), &r, &data, &offer).is_err());
+        assert!(f.m.state.mods.is_empty());
+        assert_eq!(fs::read(&dll).unwrap(), b"mod");
+        #[cfg(unix)]
+        {
+            fs::remove_file(&dll).unwrap();
+            let outside = f.addons.join("original");
+            fs::write(&outside, "mod").unwrap();
+            std::os::unix::fs::symlink(outside, dll).unwrap();
+            assert!(f.m.local_mod(&light(), &[r]).is_err());
+        }
     }
 
     #[test]

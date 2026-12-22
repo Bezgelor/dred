@@ -179,6 +179,8 @@ const untouched = () => {
 
 async function walk() {
   const exe = build("walk.js");
+  const manual = path.join(client, "version.dll");
+  let modified;
   let tell;
   const server = await serve((m) => tell(m));
   const start = async (t) => void (tell = t);
@@ -188,6 +190,15 @@ async function walk() {
       if (m === "cancelled") assert(!has(addons, "CarbineLib"), "cancel installed a dependency");
       return;
     }
+    if (m === "unknown mod") return write(manual, "my newer copy");
+    if (m === "matching mod") {
+      assert.equal(fs.readFileSync(manual, "utf8"), "my newer copy");
+      write(manual, "x".repeat(420000));
+      fs.utimesSync(manual, 1000000000, 1000000000);
+      modified = fs.statSync(manual).mtimeMs;
+      return;
+    }
+    if (m === "mod adopted") return assert.equal(fs.statSync(manual).mtimeMs, modified, "adoption replaced the DLL");
     if (m === "mod on") return assert.equal(fs.statSync(path.join(client, "version.dll")).size, 420000);
     if (m === "mod off") return assert(!has(client, "version.dll"), "a mod that is off is still in place");
     if (m === "withdraw") return server.withdraw();

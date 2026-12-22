@@ -7,7 +7,7 @@ mod update;
 
 use dred_core::api::{Client, Project, ProjectList, Release, Search};
 use dred_core::folders::{self, Candidate};
-use dred_core::manager::{Checked, Folder, InstallResult, Manager, ModTrouble, Outdated, Takeover};
+use dred_core::manager::{Checked, Folder, InstallResult, LocalMod, Manager, ModMatch, ModTrouble, Outdated, Takeover};
 use dred_core::record::Keys;
 use dred_core::state::{self, Installed, InstalledMod, Prefs};
 use dred_core::toc::CLIENT_API;
@@ -41,6 +41,7 @@ fn text<E: std::fmt::Display>(e: E) -> String {
 struct Overview {
     server: String,
     addons_dir: Option<PathBuf>,
+    addons_warning: Option<String>,
     installed: Vec<Installed>,
     outdated: Vec<Outdated>,
     /// Where native mods go, the ones there, and those whose files are not as they were placed.
@@ -62,6 +63,7 @@ async fn overview(app: State<'_, App>) -> Answer<Overview> {
     Ok(Overview {
         server: m.state.server.clone(),
         addons_dir: m.state.addons_dir.clone(),
+        addons_warning: m.addons_warning(),
         installed: m.state.installed.clone(),
         outdated: m.outdated(),
         client_dir: m.state.client_dir.clone(),
@@ -110,6 +112,7 @@ async fn search(app: State<'_, App>, search: Search) -> Answer<ProjectList> {
 struct Details {
     project: Project,
     releases: Vec<Listed>,
+    local: Option<LocalMod>,
 }
 
 #[derive(Serialize)]
@@ -124,8 +127,18 @@ struct Listed {
 async fn details(app: State<'_, App>, id: String) -> Answer<Details> {
     let project = app.api.project(&id).await.map_err(text)?;
     let releases = app.api.releases(&id).await.map_err(text)?;
+    let local = if project.kind == "native" {
+        app.manager.lock().await.local_mod(&project, &releases).unwrap_or_else(|e| Some(LocalMod::Unavailable(text(e))))
+    } else {
+        None
+    };
     let releases = releases.into_iter().map(|r| Listed { trusted: app.keys.check(&r).is_ok(), release: r }).collect();
-    Ok(Details { project, releases })
+    Ok(Details { project, releases, local })
+}
+
+#[tauri::command]
+async fn adopt_mod(app: State<'_, App>, id: String, offer: ModMatch) -> Answer<String> {
+    app.manager.lock().await.adopt_mod(&id, &offer).await.map_err(text)
 }
 
 #[tauri::command]
@@ -346,6 +359,7 @@ pub fn run() {
             find_clients,
             set_client_dir,
             install_mod,
+            adopt_mod,
             set_disabled,
             remove_mod,
             set_held,

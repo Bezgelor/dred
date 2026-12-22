@@ -71,6 +71,14 @@ pub fn client_dir(picked: &Path) -> Option<PathBuf> {
 
 /// Every client folder found on this machine, best first.
 pub fn clients() -> Vec<Candidate> {
+    let mut out = standard_clients();
+    if let Some(path) = dirs::desktop_dir() {
+        desktop_clients(&mut out, &path);
+    }
+    out
+}
+
+fn standard_clients() -> Vec<Candidate> {
     let mut out = Vec::new();
     if cfg!(windows) {
         for var in ["ProgramFiles(x86)", "ProgramFiles"] {
@@ -98,6 +106,15 @@ pub fn clients() -> Vec<Candidate> {
         }
     }
     out
+}
+
+// A portable install can have any name. Only inspect immediate directories
+// and their Client64 child, without walking the player's other files.
+fn desktop_clients(out: &mut Vec<Candidate>, desktop: &Path) {
+    let Ok(entries) = fs::read_dir(desktop) else { return };
+    for entry in entries.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())) {
+        push_client(out, &entry.path(), "Desktop");
+    }
 }
 
 /// Adds an install's client folder, unless it is there under another path (a
@@ -220,6 +237,22 @@ mod tests {
         push_client(&mut out, &d.path().join("WildStar"), "One");
         push_client(&mut out, &exe, "Two");
         assert_eq!(out, vec![Candidate { path: exe, source: "One".into(), exists: true }]);
+    }
+
+    #[test]
+    fn desktop_clients_are_shallow_and_unique() {
+        let desktop = tempfile::tempdir().unwrap();
+        for name in ["My game/Client64", "Another copy", "Downloads/unrelated/game"] {
+            let dir = desktop.path().join(name);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join(CLIENT_EXE), "game").unwrap();
+        }
+        let mut found = Vec::new();
+        desktop_clients(&mut found, desktop.path());
+        desktop_clients(&mut found, desktop.path());
+        assert_eq!(found.len(), 2);
+        assert!(found.iter().any(|c| c.path == desktop.path().join("My game/Client64")));
+        assert!(found.iter().any(|c| c.path == desktop.path().join("Another copy")));
     }
 
     #[test]

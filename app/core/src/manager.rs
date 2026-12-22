@@ -17,7 +17,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 mod native;
-pub use native::{ModTrouble, CLIENT_BUILD};
+pub use native::{LocalMod, ModMatch, ModTrouble, CLIENT_BUILD};
 
 /// The most backups the player can have kept per addon. At least one is.
 pub const MAX_BACKUPS: usize = 10;
@@ -173,12 +173,27 @@ impl Manager {
         self.state.save(&self.state_path)
     }
 
+    fn check_addons_location(dir: &Path) -> Result<()> {
+        if crate::folders::client_dir(dir).is_some() {
+            return Err(Error::Refused(
+                "That’s your game folder. Select it under Client folder below. Choose your Addons folder here.".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// A previous version could save the game folder as the addons folder.
+    pub fn addons_warning(&self) -> Option<String> {
+        Self::check_addons_location(self.state.addons_dir.as_deref()?).err().map(|e| e.to_string())
+    }
+
     /// Sets the addons folder. It must exist, or its parent must (WildStar
     /// makes the Addons folder only when it is first needed).
     pub fn set_addons_dir(&mut self, dir: PathBuf) -> Result<()> {
         if !dir.is_absolute() {
             return Err(Error::Refused("choose a full folder path".into()));
         }
+        Self::check_addons_location(&dir)?;
         if !dir.is_dir() {
             match dir.parent() {
                 Some(p) if p.is_dir() => fs::create_dir(&dir)?,
@@ -195,6 +210,7 @@ impl Manager {
 
     fn addons(&self) -> Result<PathBuf> {
         let d = self.state.addons_dir.clone().ok_or_else(|| Error::Refused("choose the addons folder first".into()))?;
+        Self::check_addons_location(&d)?;
         if !d.is_dir() {
             return Err(Error::Refused(format!("the addons folder {} is gone", d.display())));
         }

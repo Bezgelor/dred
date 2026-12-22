@@ -22,7 +22,14 @@ async function firstStart() {
     await picture("found-folders");
     set(byId("folder-path"), "relative", "input");
     byId("folder-form").requestSubmit();
-    await until("bad path", () => byId("setup-error").textContent.includes("full folder path"));
+    await until("bad path", () => byId("addons-warning").textContent.includes("full folder path"));
+    check(byId("pick").textContent !== byId("pick-client").textContent, "folder pickers look the same");
+    const game = (await call("find_clients"))[0].path;
+    set(byId("folder-path"), game, "input");
+    byId("folder-form").requestSubmit();
+    await until("game picked for addons", () => byId("addons-warning").textContent.includes("game folder"));
+    check(next.disabled && !(await call("overview")).addons_dir, "accepted the client for addons");
+    await picture("wrong-folder");
     (await until("addons folder found", () => button("#folder-rows", "Use"))).click();
     await until("optional client", () => !next.disabled && !byId("setup-error").textContent);
     button("#client-rows", "Use").click();
@@ -211,10 +218,29 @@ async function nativeMod() {
   await until("asks for the client folder first", () => said("client folder first") && button("#client-rows", "Use"));
   button("#client-rows", "Use").click();
   await until("client folder", () => byId("client-dir").textContent.endsWith("Client64"));
+  await tell("unknown mod");
   go("browse");
   button("#category", "Crafting ✕").click();
   const offer = await until("native mod in Browse", () => browsed("Soft Light"));
+  within(offer, "Install").click();
+  const close = await until("manual conflict", () => button(".consent", "Close"));
+  const warning = document.querySelector(".consent .banner").textContent;
+  check(warning.includes("version.dll") && warning.includes("0.9.1") && !button(".consent", "Install"), warning);
+  await picture("mod-conflict");
+  close.click();
+  await tell("matching mod");
   offer.querySelector(".name").click();
+  (await until("recognised local copy", () => button("#page-body", "Manage"))).click();
+  const manage = await until("native adoption", () => button(".consent", "Verify and manage"));
+  check(manage.disabled && !button(".consent", "Install"), "consent missing for takeover");
+  await picture("mod-match");
+  document.querySelector(".consent input").click();
+  manage.click();
+  await until("managed in place", () => said("Managing Soft Light 0.9.1"));
+  await tell("mod adopted");
+  await menu(byId("page-body"), "Remove");
+  (await until("confirm mod removal", () => button(".menu", "Sure? Remove it"))).click();
+  await until("ready for fresh install", () => button("#page-body", "Install"));
   (await until("native versions", () => button("#page-body .tabs", "Versions"))).click();
   check(!button("#page-body .tabs", "Gallery"), "empty Gallery tab");
   check(byId("page-body").textContent.includes("Client build") && byId("page-body").textContent.includes("16042"), "native build not shown");
@@ -244,7 +270,7 @@ async function nativeMod() {
   await until("withdrawn", () => byId("mods-count").textContent === "1" && !byId("mods-count").hidden);
   await picture("withdrawn");
   button("#withdrawn .banner", "Remove").click();
-  await until("mod removed", () => said("Removed Soft Light"));
+  await until("mod removed", () => !mod() && said("Removed Soft Light"));
 }
 
 // What a check found does not outlive the addon it was found for.

@@ -65,20 +65,22 @@
           <div id="folders">
             <section class="group">
               <h2>Addons folder</h2>
-              <p class="note">Choose where DRED should install your WildStar addons.</p>
+              <p class="note">Use the Addons folder under AppData → Roaming → NCSOFT → WildStar.</p>
               <b class="path" id="addons-dir"></b>
+              <div class="banner" id="addons-warning" role="alert" hidden></div>
               <div class="rows" id="folder-rows"></div>
               <div class="bar">
-                <button class="btn ghost" type="button" id="pick">Choose folder…</button>
-                <form class="search" id="folder-form"><input id="folder-path" placeholder="Or enter the full path" aria-label="Full path of an Addons folder" autocomplete="off"><button class="btn ghost" type="submit">Use this folder</button></form>
+                <button class="btn ghost" type="button" id="pick">Choose Addons folder…</button>
+                <form class="search" id="folder-form"><input id="folder-path" placeholder="Or type a path" aria-label="Full path of an Addons folder" autocomplete="off"><button class="btn ghost" type="submit">Use path</button></form>
               </div>
             </section>
             <section class="group">
               <h2>Client folder <span>Optional</span></h2>
               <p class="note">Only native mods need this folder. Look for WildStar64.exe, usually in Client64.</p>
               <b class="path" id="client-dir"></b>
+              <div class="banner" id="client-warning" role="alert" hidden></div>
               <div class="rows" id="client-rows"></div>
-              <div class="bar"><button class="btn ghost" type="button" id="pick-client">Choose folder…</button></div>
+              <div class="bar"><button class="btn ghost" type="button" id="pick-client">Choose game folder…</button></div>
             </section>
           </div>
           <section class="group" id="updates">

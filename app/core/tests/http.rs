@@ -382,6 +382,12 @@ async fn native_mods() {
     assert_eq!(mgr.update(&u).await.unwrap(), vec!["LIGHT 1.1.0"]);
     assert_eq!(read(&client, "version.dll"), "two");
 
+    // A stale update or a catalogue that has fallen behind must never downgrade the copy on disk.
+    d.project("light", "native", &[("release", "1.0.0")]);
+    assert!(mgr.updates().await.unwrap().is_empty());
+    assert!(mgr.update(&u).await.is_err());
+    assert_eq!(read(&client, "version.dll"), "two");
+
     // One file more: the player is asked again.
     publish("1.2.0", &[("version.dll", "three"), ("extra.dll", "e")]);
     let u = mgr.updates().await.unwrap().remove(0);

@@ -168,14 +168,23 @@ Rules for the class:
 
 **In the app** (amended by Kaihanga, 2026-12-21), native mods share Browse, Discover and My Addons with
 addons. My Addons also shows withdrawals, even when a search hides the affected mod.
-The app finds the folder holding `WildStar64.exe` or the player picks it. The
-consent screen names every file, and the core refuses any file the player did not agree to, so an update that adds
-one asks again. A file that is already there and is not DRED's stops the install: nothing is moved aside, which
-keeps rule 6 exact. Settings files (`.ini`, `.cfg`, `.conf`, `.json`, `.toml`) the player changed stay through
+The app finds the folder holding `WildStar64.exe` or the player picks it. Discovery includes folders directly on
+the Desktop and their `Client64` subfolders. DRED rejects either game location as an Addons folder, including
+locations saved by earlier app versions.
+
+The consent screen names every file, and the core refuses any file the player did not agree to, so an update
+that adds one asks again. An existing file outside DRED's control stops installation. DRED leaves it in place
+as required by rule 6. Settings files (`.ini`, `.cfg`, `.conf`, `.json`, `.toml`) the player changed stay through
 updates, rollback and removal. Switching a mod off renames its other files to `NAME.dred-off`. A file that is missing or
 changed is shown, as an antivirus may take one. A withdrawn version is flagged on the next check, with buttons to switch
 it off, roll back or remove it. Under Wine and Proton the game loads a mod's `version.dll` only with
 `WINEDLLOVERRIDES="version=n,b"`; the app shows that line and does not set it.
+
+Opening a native mod's page or choosing Install checks for an existing copy. A DLL name alone cannot identify a
+mod. When all declared files including a DLL match a published release for this client, DRED offers to manage
+that exact version with the player's consent. It verifies the file list against the signed archive and rechecks
+the selected client and local files before recording ownership. Adoption changes no game files. Unrecognised or
+partial copies stay untouched, with the conflict shown in the app. An ordinary update cannot downgrade a mod.
 
 #### 1.4.1 Discovery-only listings (decision 9, amended 2026-12-17)
 

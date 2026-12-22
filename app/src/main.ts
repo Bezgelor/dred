@@ -22,7 +22,7 @@ interface Mod { project: string; name: string; version: string; channel: string;
 interface Prefs { minimize_to_tray: boolean; check_hours: number; auto_update: boolean; auto_native: boolean; channel: string; keep_backups: number; delete_saves: boolean }
 interface Trouble { project: string; missing: string[]; changed: string[] }
 interface Withdrawn { project: string; name: string; version: string; reason: string }
-interface Overview { server: string; addons_dir: string | null; client_dir: string | null; mods: Mod[]; mod_trouble: Trouble[]; wine: boolean; prefs: Prefs; installed: Installed[]; outdated: Outdated[]; client_api: number; version: string; self_update: boolean }
+interface Overview { server: string; addons_dir: string | null; addons_warning: string | null; client_dir: string | null; mods: Mod[]; mod_trouble: Trouble[]; wine: boolean; prefs: Prefs; installed: Installed[]; outdated: Outdated[]; client_api: number; version: string; self_update: boolean }
 interface Outdated { folder: string; api: number }
 interface NewApp { version: string; notes: string }
 interface Candidate { path: string; source: string; exists: boolean }
@@ -33,7 +33,9 @@ interface Updated { done: string[]; failed: string[] }
 interface Checked { updates: Update[]; listings: Listing[]; withdrawn: Withdrawn[] }
 interface Project { id: string; kind: string; name: string; author: string; icon: string; summary: string; description: string; license: string; categories: string[]; downloads: number; latest: Record<string, string>; discovery: boolean; external_url: string; updated_at: string; links: { page: string; source: string; issues: string; discord: string }; screenshots: { url: string; caption: string }[] }
 interface Release { version: string; channel: string; state: string; api_versions: number[]; client_build: number; changelog: string; withdrawn_reason: string; bezgelor: string; published_at: string; dependencies: { id: string; type: string }[]; file: { size: number } | null; build: { tag: string; commit: string; commit_url: string; log_url: string } | null; files: ModFile[]; trusted: boolean }
-interface Details { project: Project; releases: Release[] }
+interface ModMatch { project: string; client: string; version: string; sha256: string; files: string[] }
+type LocalMod = { Match: ModMatch } | { Conflict: string } | { Unavailable: string };
+interface Details { project: Project; releases: Release[]; local: LocalMod | null }
 interface ProjectList { projects: Project[]; total: number; page: number; per_page: number }
 
 const call = <T>(cmd: string, args?: Record<string, unknown>): Promise<T> => window.__TAURI__.core.invoke<T>(cmd, args);
@@ -93,7 +95,7 @@ async function busy(b: HTMLButtonElement | null, run: () => Promise<unknown>): P
   }
 }
 
-let state: Overview = { server: "", addons_dir: null, client_dir: null, mods: [], mod_trouble: [], wine: false, prefs: { minimize_to_tray: false, check_hours: 1, auto_update: false, auto_native: false, channel: "release", keep_backups: 3, delete_saves: false }, installed: [], outdated: [], client_api: 0, version: "", self_update: false };
+let state: Overview = { server: "", addons_dir: null, addons_warning: null, client_dir: null, mods: [], mod_trouble: [], wine: false, prefs: { minimize_to_tray: false, check_hours: 1, auto_update: false, auto_native: false, channel: "release", keep_backups: 3, delete_saves: false }, installed: [], outdated: [], client_api: 0, version: "", self_update: false };
 let updates: Update[] = [];
 let listings: Listing[] = []; // what the server lists for the installed addons
 let withdrawn: Withdrawn[] = []; // installed native mods whose version DRED pulled
@@ -126,7 +128,7 @@ async function refresh(): Promise<void> {
   $("server").textContent = state.server;
   $("self-update").hidden = state.self_update;
   $("client-dir").textContent = state.client_dir;
-  $("addons-dir").textContent = state.addons_dir;
+  $("addons-dir").textContent = state.addons_warning ? "" : state.addons_dir;
   render();
 }
 
@@ -467,26 +469,73 @@ function wineHint(files: ModFile[]): string {
 
 const kv = (name: string, ...value: Child[]): HTMLElement => el("div", "kv", name, el("b", "", ...value));
 
+function localNotice(p: Project, local: LocalMod): string {
+  if ("Unavailable" in local) return local.Unavailable;
+  if ("Match" in local) return `Your files match the listing for ${p.name} ${local.Match.version}. DRED can verify and manage this copy without replacing it.`;
+  const latest = newest(p, channelFor(p) ?? "release");
+  return `${local.Conflict} is already in your game folder. DRED can’t verify this copy. It could be newer than ${p.name}${latest ? ` ${latest}` : ""} or belong to another mod. DRED left your files alone. If you installed a newer version, check again when DRED lists it.`;
+}
+
+function modProblem(name: string, message: string): void {
+  const box = el("dialog", "consent") as HTMLDialogElement;
+  const title = `Can’t install ${name}`;
+  box.setAttribute("aria-label", title);
+  box.append(el("div", "nm big", title), el("div", "banner", message),
+    el("div", "line end", button("Close", "btn", async () => box.close())));
+  box.addEventListener("close", () => box.remove());
+  document.body.append(box);
+  box.showModal();
+  log(message, "err");
+}
+
 // The consent screen (spec 6.5): what a native mod is, how it was built and every
 // file it places. Install waits for the tick.
 async function askMod(id: string, version: string | null, channel: string): Promise<void> {
   if (!state.client_dir) {
     show("settings");
-    throw new Error("Native mods go next to the game itself: choose WildStar's client folder first.");
+    const message = "Choose WildStar’s client folder first. Native mods go next to WildStar64.exe.";
+    folderWarning("client", message);
+    log(message, "err");
+    return;
   }
-  const { project: p, releases } = details?.project.id === id ? details : await call<Details>("details", { id });
-  const want = version ?? newest(p, channel);
+  // Files may have changed since the player opened the page.
+  let current: Details;
+  try {
+    current = await call<Details>("details", { id });
+  } catch (e) {
+    return modProblem(id, String(e));
+  }
+  const { project: p, releases, local } = current;
+  if (details?.project.id === id) {
+    details = current;
+    renderPage();
+  }
+  if (local && !("Match" in local)) return modProblem(p.name, localNotice(p, local));
+  const offer = local?.Match;
+  const want = offer?.version ?? version ?? newest(p, channel);
   const r = releases.find((x) => x.version === want && x.state === "published");
-  if (!r) throw new Error(`${p.name} ${want ?? ""} is not on offer.`);
-  if (!r.trusted) throw new Error(`${p.name} ${r.version} is not signed by a key this app trusts.`);
+  if (!r) return modProblem(p.name, `${p.name} ${want ?? ""} is not on offer.`);
+  if (!r.trusted) return modProblem(p.name, `${p.name} ${r.version} is not signed by a key this app trusts.`);
   const box = el("dialog", "consent") as HTMLDialogElement;
-  box.setAttribute("aria-label", `Install ${p.name}?`);
+  const title = offer ? `Manage ${p.name} ${r.version}?` : `Install ${p.name}?`;
+  box.setAttribute("aria-label", title);
   const tick = el("input") as HTMLInputElement;
   tick.type = "checkbox";
   tick.autofocus = true;
-  const go = button("Install", "btn", async () => {
+  const go = button(offer ? "Verify and manage" : "Install", "btn", async () => {
     box.close();
-    await installMod(id, r.version, channel, r.files.map((f) => f.name));
+    try {
+      if (offer) {
+        const managed = await call<string>("adopt_mod", { id, offer });
+        if (details?.project.id === id) details.local = null;
+        await refresh();
+        log(`Managing ${managed}. Your files are unchanged.`, "ok");
+      } else {
+        await installMod(id, r.version, channel, r.files.map((f) => f.name));
+      }
+    } catch (e) {
+      modProblem(p.name, String(e));
+    }
   });
   go.disabled = true;
   tick.addEventListener("change", () => (go.disabled = !tick.checked));
@@ -494,12 +543,12 @@ async function askMod(id: string, version: string | null, channel: string): Prom
   const hint = wineHint(r.files);
   const had = new Set(modOf(id)?.files.map((f) => f.name));
   box.append(
-    el("div", "line", tile(p.id, p.name, p.icon), el("div", "", el("div", "nm big", `Install ${p.name}?`, chip("Native mod", "t-nat")), el("div", "by", [r.version, p.author && `by ${p.author}`, r.file && size(r.file.size)].filter((x) => x).join("  ·  ")))),
+    el("div", "line", tile(p.id, p.name, p.icon), el("div", "", el("div", "nm big", title, chip("Native mod", "t-nat")), el("div", "by", [r.version, p.author && `by ${p.author}`, r.file && size(r.file.size)].filter((x) => x).join("  ·  ")))),
     el("div", "card hot", el("b", "", "This runs outside the game's sandbox. "), "Addons are limited game Lua. A native mod is a program file placed next to the game, and it runs with everything your user account may do. Install it only if you trust where it comes from."),
     el("div", "pair",
       el("div", "card", kv("Built by", "DRED, from source"), kv("Source", p.links.source ? button("read it ↗", "name", () => openLink(p.links.source)) : "–"), kv("Tag and commit", b ? button(`${b.tag} · ${b.commit.slice(0, 7)}`, "name", () => openLink(b.commit_url || p.links.source)) : "–")),
       el("div", "card", kv("Signature", "valid"), kv("Read by a person", "yes, every version"), kv("Licence", p.license || "–"))),
-    el("div", "card", el("div", "dim", "Files it places in ", el("b", "", state.client_dir), ":"), ...r.files.map((f) => kv(f.name, `${had.size && !had.has(f.name) ? "new · " : ""}${size(f.size)}`)), el("div", "dim", "If a file of that name is already there, DRED stops and changes nothing. Removing the mod takes these files away again.")),
+    el("div", "card", el("div", "dim", offer ? "Files to manage in " : "Files it places in ", el("b", "", offer?.client ?? state.client_dir), ":"), ...r.files.map((f) => kv(f.name, `${had.size && !had.has(f.name) ? "new · " : ""}${size(f.size)}`)), el("div", "dim", offer ? "DRED will download the signed release to verify your files. It will keep this version in place. Future updates follow your settings. Removing the mod removes the listed files." : "If a file of that name is already there, DRED stops and changes nothing. Removing the mod takes these files away again.")),
     ...(hint ? [el("div", "card", el("div", "dim", "The game runs under Wine or Proton here, which needs this setting to load the mod. In Steam, put it in the launch options before %command%."), el("code", "", hint))] : []),
     el("label", "fits", tick, "I understand this runs outside the sandbox, and I trust this mod"),
     el("div", "line end", button("Cancel", "btn ghost", async () => box.close()), go),
@@ -624,7 +673,9 @@ function offer(p: Project): HTMLElement {
   const have = haveOf(p.id);
   const channels = ["release", "beta", "alpha"].filter((c) => p.latest[c]);
   const act = el("div", "act");
+  const local = details?.local;
   if (have) act.append(moreFor(have, p), channelPick(have), action(p, "btn"));
+  else if (local) act.append(button("Match" in local ? "Manage" : "Check files", "btn", () => askMod(p.id, null, channelFor(p) ?? "release")));
   else if (!p.discovery && channels.length > 1) {
     const pick = el("select") as HTMLSelectElement;
     pick.setAttribute("aria-label", "Channel");
@@ -708,7 +759,7 @@ function banner(list: Project[]): HTMLElement {
     d.className = n === slide ? "mark on" : "mark";
     return d;
   }));
-  return el("div", "hero", arrow("‹", "Previous addon", () => turn(slide - 1)), tile(p.id, p.name, p.icon, "mid"), el("div", "about", el("div", "nm big", named(p.id, p.name), nativeMark(p)), el("div", "by", "Popular, and not in your folder yet"), el("div", "desc", p.summary), marks), button("View", "btn ghost", () => openPage(p.id)), action(p, "btn"), arrow("›", "Next addon", () => turn(slide + 1)));
+  return el("div", "hero", arrow("‹", "Previous addon", () => turn(slide - 1)), tile(p.id, p.name, p.icon, "mid"), el("div", "about", el("div", "nm big", named(p.id, p.name), nativeMark(p)), el("div", "by", "Popular on DRED"), el("div", "desc", p.summary), marks), button("View", "btn ghost", () => openPage(p.id)), action(p, "btn"), arrow("›", "Next addon", () => turn(slide + 1)));
 }
 
 function renderDiscover(): void {
@@ -781,6 +832,7 @@ function renderPage(): void {
       el("div", "by", have ? `Installed: ${have.version}${have.held ? ", kept at this version" : ""}` : newest ? `Newest: ${newest.version}${newest.channel === "release" ? "" : ` (${newest.channel})`}` : "No version published yet"),
       el("div", "line under", el("div", "chips", ...p.categories.map(categoryChip)), el("span", "grow"), el("span", "num", facts)))),
   );
+  if (!have && details.local) body.append(el("div", "banner", localNotice(p, details.local)));
   const mine = releases.find((r) => r.version === have?.version);
   if (mine && mine.state !== "published") body.append(el("div", "banner", `The version you have, ${mine.version}, was withdrawn${mine.withdrawn_reason ? `: ${mine.withdrawn_reason}` : "."}`));
   const parts: Record<string, () => Child[]> = {
@@ -846,7 +898,9 @@ function versionRow(p: Project, r: Release, have: Installed | Mod | undefined): 
   }
   let act: Child = null;
   if (r.version === have?.version) act = "Installed";
-  else if (!gone && r.trusted && r.file && !p.discovery) act = button("Install", "btn ghost", () => (p.kind === "native" ? askMod(p.id, r.version, r.channel) : installVersion(p, r.version)));
+  else if (!have && details?.local) {
+    if ("Match" in details.local && details.local.Match.version === r.version) act = button("Manage", "btn ghost", () => askMod(p.id, r.version, r.channel));
+  } else if (!gone && r.trusted && r.file && !p.discovery) act = button("Install", "btn ghost", () => (p.kind === "native" ? askMod(p.id, r.version, r.channel) : installVersion(p, r.version)));
   return row(el("td", "", chip(r.channel, r.channel === "release" ? "t-ok" : "t-warn")), el("td", "", el("div", "nm", r.version), marks), el("td", "", day(r.published_at)), el("td", "", p.kind === "native" ? String(r.client_build) : r.api_versions.join(", ") || "–"), el("td", "", r.file ? size(r.file.size) : "–"), el("td", "", act));
 }
 
@@ -920,8 +974,27 @@ async function showClients(): Promise<void> {
   if (!found.length && !state.client_dir) rows.append(el("p", "note", "No WildStar client found. You can choose it later in Settings."));
 }
 
+function folderWarning(kind: "addons" | "client", message: string | null): void {
+  const warning = $(`${kind}-warning`);
+  warning.textContent = message;
+  warning.hidden = !message;
+  if (message) warning.scrollIntoView({ block: "nearest" });
+}
+
+async function chooseLocation(kind: "addons" | "client", path: string): Promise<boolean> {
+  try {
+    await call(`set_${kind}_dir`, { path });
+    folderWarning(kind, null);
+    return true;
+  } catch (e) {
+    folderWarning(kind, String(e));
+    log(String(e), "err");
+    return false;
+  }
+}
+
 async function useClient(path: string): Promise<void> {
-  await call("set_client_dir", { path });
+  if (!await chooseLocation("client", path)) return;
   await refresh();
   log(`Native mods go into ${state.client_dir ?? path}.`, "ok");
   $("setup-error").textContent = "";
@@ -931,7 +1004,7 @@ async function useClient(path: string): Promise<void> {
 async function useFolder(path: string): Promise<void> {
   const first = !state.addons_dir;
   const leaving = state.addons_dir && state.addons_dir !== path && state.installed.length;
-  await call("set_addons_dir", { path });
+  if (!await chooseLocation("addons", path)) return;
   if (state.addons_dir !== path) folders = [];
   log(leaving ? `Using ${path}. The addons in the old folder are no longer tracked; their files are untouched.` : `Using ${path}.`, "ok");
   await refresh();
@@ -1017,7 +1090,8 @@ function setup(at: number): void {
   $("setup-back").hidden = step === 0;
   const next = $("setup-next") as HTMLButtonElement;
   next.textContent = ["Get started", "Next", "Next", "Finish"][step];
-  next.disabled = step === 1 && !state.addons_dir;
+  next.disabled = step === 1 && (!state.addons_dir || !!state.addons_warning);
+  if (step === 1) folderWarning("addons", state.addons_warning);
   document.querySelectorAll(".steps li").forEach((item, i) => item.setAttribute("aria-current", i === step ? "step" : "false"));
   $("setup-title").focus();
   $("scroll").scrollTop = 0;
@@ -1126,14 +1200,15 @@ window.addEventListener("DOMContentLoaded", () => {
   void window.__TAURI__.event.listen("open-project", () => void busy(null, openAsked));
   void busy(null, async () => {
     await refresh();
-    if (!state.addons_dir) setup(0);
+    if (state.addons_warning) setup(1);
+    else if (!state.addons_dir) setup(0);
     else if (localStorage.getItem("setup-pending")) setup(1);
     else await startSession();
   });
   void checkApp();
   setInterval(() => {
     const every = state.prefs.check_hours * 3_600_000;
-    if (!every || !state.addons_dir || !checked || Date.now() - checked < every) return;
+    if (!every || !state.addons_dir || state.addons_warning || !checked || Date.now() - checked < every) return;
     void busy(null, checkUpdates);
     void checkApp();
   }, 60_000);
