@@ -109,6 +109,7 @@ jobs:
             Start-Process "$dir\uninstall.exe" -ArgumentList "/S" -Wait
             Start-Sleep 5
             if (Test-Path $exe.FullName) { throw "the app is still there" }
+      - run: {name: Signed upgrade from 0.1.0, command: node e2e/upgrade.mjs, working_directory: app, no_output_timeout: 10m}
       - store_artifacts: {path: app/target/release/bundle/nsis, destination: installer}
       - run:
           name: Keep the pictures
@@ -130,7 +131,7 @@ jobs:
           name: System packages
           command: |
             apt-get update -qq
-            apt-get install -y -qq --no-install-recommends build-essential binutils ca-certificates curl dbus dbus-x11 \
+            apt-get install -y -qq --no-install-recommends build-essential binutils ca-certificates cmake curl dbus dbus-x11 \
               desktop-file-utils file fonts-dejavu-core git imagemagick libayatana-appindicator3-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev libssl-dev \
               libwebkit2gtk-4.1-dev openssh-client patchelf pkg-config wget xdg-utils xvfb xz-utils >/dev/null
       - checkout
@@ -167,6 +168,7 @@ jobs:
             xvfb-run -a -s "-screen 0 1180x760x24" dbus-run-session -- sh -c '
               app/target/release/bundle/appimage/DRED_*_amd64.AppImage & p=$!; sleep 25
               import -window root shots/window.png; kill $p'
+      - run: {name: Signed upgrade from 0.1.0, command: node e2e/upgrade.mjs, working_directory: app, no_output_timeout: 10m}
       - store_artifacts: {path: app/target/release/bundle/appimage, destination: installer}
       - store_artifacts: {path: shots, destination: shots}
 

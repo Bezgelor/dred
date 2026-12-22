@@ -74,7 +74,7 @@ async fn overview(app: State<'_, App>) -> Answer<Overview> {
         prefs: m.state.prefs.clone(),
         client_api: CLIENT_API,
         version: env!("CARGO_PKG_VERSION"),
-        self_update: update::Source::built_in().is_some(),
+        self_update: update::supported(),
     })
 }
 
@@ -333,21 +333,26 @@ struct NewApp {
 }
 
 #[tauri::command]
-async fn app_update(handle: AppHandle) -> Answer<Option<NewApp>> {
-    let found = update::find(&handle).await.map_err(text)?;
-    Ok(found.map(|u| NewApp { version: u.version, notes: u.body.unwrap_or_default() }))
+async fn app_update() -> Answer<Option<NewApp>> {
+    tauri::async_runtime::spawn_blocking(update::find).await.map_err(text)?
 }
 
-/// Installs the version the player was shown, and starts it.
+/// Keep the manager locked until exit so no addon is left half changed.
 #[tauri::command]
 async fn install_app_update(handle: AppHandle, app: State<'_, App>, version: String) -> Answer<()> {
-    let found = update::find(&handle).await.map_err(text)?.filter(|u| u.version == version);
-    let u = found.ok_or("that version is no longer on offer; check again")?;
-    let bytes = u.download(|_, _| {}, || {}).await.map_err(|e| format!("the app was not updated: {e}"))?;
-    // Held until the app is gone, so that no addon is left half changed.
     let _busy = app.manager.lock().await;
-    u.install(bytes).map_err(|e| format!("the app was not updated: {e}"))?;
-    handle.restart()
+    tauri::async_runtime::spawn_blocking(move || update::install(&version))
+        .await
+        .map_err(text)?
+        .map_err(|e| format!("DRED was not updated. {e}"))?;
+    #[cfg(windows)]
+    handle.exit(0); // The NSIS installer relaunches DRED after replacing it.
+    #[cfg(not(windows))]
+    {
+        handle.restart()
+    }
+    #[cfg(windows)]
+    Ok(())
 }
 
 pub fn run() {
@@ -366,7 +371,6 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(App { manager: Mutex::new(manager), minimize_to_tray, api, keys, asked: Default::default() })
         .on_window_event(tray::window_event)
         .setup(|app| {
