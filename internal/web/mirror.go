@@ -17,8 +17,8 @@ import (
 
 // Mirrors (spec 7.1): a native mod whose source lives on GitHub or another
 // outside forge is mirrored read-only onto DRED's forge, and its tags are built
-// there like a forge project's. A tag reaches DRED as a release webhook from
-// the outside repository, or a moderator's "Build tag"; DRED syncs the mirror,
+// there like a forge project's. A tag reaches DRED through the hourly GitHub
+// check, a release webhook or a moderator's "Build tag". DRED syncs the mirror,
 // waits for the tag, checks it is on the default branch, and starts the native
 // workflow. The forge cannot verify a signature made on another host, so a
 // mirror's tags are not held to the signed-tag rule: the project was linked by
@@ -215,7 +215,7 @@ func (s *Server) buildTag(w http.ResponseWriter, r *http.Request) {
 		s.errorPage(w, r, http.StatusUnprocessableEntity, "Not a version tag", "Give a tag such as v1.2.3.")
 		return
 	}
-	if !s.buildsOn() {
+	if !s.nativeRunner() {
 		s.errorPage(w, r, http.StatusConflict, "Builds are started by hand", "This DRED starts builds by hand for now. An administrator runs: dred build-native")
 		return
 	}

@@ -113,11 +113,12 @@ type queueItem struct {
 }
 
 type queueData struct {
-	Items   []queueItem
-	Total   int
-	Reports []reportItem
-	NReport int
-	Error   string
+	Upstream []upstreamItem
+	Items    []queueItem
+	Total    int
+	Reports  []reportItem
+	NReport  int
+	Error    string
 	// Scans: approving scans the file first. Approved: the release just approved.
 	Scans    bool
 	Approved *catalog.Release
@@ -135,6 +136,27 @@ func (s *Server) queueItems(ctx context.Context) (queueData, error) {
 		return queueData{}, err
 	}
 	d := queueData{Total: total, Scans: s.scanner != nil}
+	ids, err := s.store.LinkedProjects(ctx)
+	if err != nil {
+		return queueData{}, err
+	}
+	for _, id := range ids {
+		p, err := s.store.Project(ctx, id)
+		if err != nil {
+			return queueData{}, err
+		}
+		c, err := s.store.Upstream(ctx, p)
+		if err != nil {
+			return queueData{}, err
+		}
+		item, err := s.upstreamStatus(ctx, p, c)
+		if err != nil {
+			return queueData{}, err
+		}
+		if item.Status != "" || c.Problem != "" {
+			d.Upstream = append(d.Upstream, item)
+		}
+	}
 	reps, nrep, err := s.store.OpenReports(ctx, queueLimit, 0)
 	if err != nil {
 		return queueData{}, err

@@ -211,6 +211,35 @@ secret, content type `application/json`, the Releases event. A release published
 imported at once, as the account that set the webhook up (which must still own the project, or be staff, with 2-step
 verification on). GitHub shows DRED's answer under the webhook's recent deliveries.
 
+### Checking GitHub for new releases
+
+At startup and every hour, DRED checks listed GitHub projects. It compares stable version tags numerically among
+the latest 30 releases, skipping drafts, prereleases and test tags. The staff review queue shows the newest
+outstanding version, failed checks, failed builds and jobs past their six-hour deadline. Addons link to the
+existing import page. A webhook can still import an addon immediately.
+
+For mirrored native mods the check queues the latest stable tag. A configured runner starts the build as the
+account that saved the build settings, subject to the same permissions and two-step check as a webhook.
+A build already recorded for that tag stays put. An administrator can retry failed builds with
+`dred build-native`. The resulting release still waits for a person to read the changes and approve it.
+
+DRED can also identify a manually installed GitHub DLL. For a single-DLL recipe and one release zip with a
+GitHub SHA-256 digest, it checks the archive in memory and stores the DLL checksum and size. It downloads at
+most three new archives per project per pass, each at most 32 MiB. The project API exposes those fingerprints
+under `upstream`. The app compares them locally. No GitHub binary is served as a DRED release.
+
+### Dispatching mirrored native builds to CircleCI
+
+For a site using CircleCI, install `ci/native/dispatch.py` with Python 3 on the DRED host, make the script
+executable and set `forge.native_command` to
+`["/usr/local/bin/dred-dispatch", "gh/Bezgelor/dred"]` with the trusted project that contains DRED's native
+job. Supply `DRED_CIRCLE_TOKEN` in the service environment. The command receives build parameters on stdin,
+including the short-lived build token. It submits the native workflow on the project's trusted main branch.
+Only use a project where access to job parameters is restricted. The CircleCI credential stays on the host.
+
+For mirrored native builds this command takes priority over Forgejo runners. Without either runner, pending
+tags stay visible for an administrator to build by hand.
+
 ### Importing a list of addons
 
 `dred import -owner PROVIDER:SUBJECT LIST.json` checks a list of addons, each with its zip, and with `-yes` lists them
@@ -237,7 +266,7 @@ its source is mirrored onto the forge, and nothing is released until a tag is bu
 
 ### Building a native mod by hand
 
-Without runners on the forge (no `forge.hook_secret`), an administrator starts each build.
+Without a build dispatcher, an administrator starts each build.
 `dred build-native -owner PROVIDER:SUBJECT PROJECT TAG` syncs the mirror, checks the tag, records the build and prints the
 run's parameters as JSON. Start a CircleCI pipeline with them and `native` set to true; `ci/native/build.sh` builds the tag in a
 container without a network and sends DRED the result, which waits in the review queue. The output holds the build's

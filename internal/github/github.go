@@ -57,6 +57,7 @@ type Asset struct {
 	ID          int64  `json:"id"`
 	Name        string `json:"name"`
 	Size        int64  `json:"size"`
+	Digest      string `json:"digest"`
 	DownloadURL string `json:"browser_download_url"`
 }
 

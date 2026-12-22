@@ -36,6 +36,7 @@ func Run(t *testing.T, open func(t *testing.T) catalog.Store) {
 		{"PendingSessions", testPendingSessions},
 		{"TwoStep", testTwoStep},
 		{"LinkedRepos", testLinkedRepos},
+		{"Upstream", testUpstream},
 		{"DiscoveryListings", testDiscoveryListings},
 		{"Moderation", testModeration},
 		{"ProjectTokens", testProjectTokens},
@@ -1327,5 +1328,42 @@ func testFingerprints(t *testing.T, s catalog.Store) {
 	}
 	if got, _ := s.ReleasesByFolder(ctx, nil); got != nil {
 		t.Errorf("no folders asked: %+v", got)
+	}
+}
+
+func testUpstream(t *testing.T, s catalog.Store) {
+	seedCatalogue(t, s)
+	const id = "gemini-lib"
+	if err := s.SetProjectRepo(ctx, id, "https://github.com/owner/project"); err != nil {
+		t.Fatal(err)
+	}
+	ids, err := s.LinkedProjects(ctx)
+	if err != nil || !reflect.DeepEqual(ids, []string{id}) {
+		t.Fatalf("linked projects: %v %v", ids, err)
+	}
+	p, err := s.Project(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := catalog.UpstreamCheck{Tag: "v1.0.0", CheckedAt: time.Unix(1800300000, 0).UTC(), Fingerprints: []catalog.UpstreamDLL{{Name: "version.dll", SHA256: "abc", Archive: "123", Version: "1.0.0", Size: 100, ClientBuild: 16042}}}
+	for _, msg := range []string{"", "check failed"} {
+		c.Problem = msg
+		if err := s.SaveUpstream(ctx, p, c); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.Upstream(ctx, p)
+		if err != nil || !reflect.DeepEqual(c, got) {
+			t.Fatalf("stored observation: %+v %v", got, err)
+		}
+	}
+	p.Repo = "https://github.com/other/project"
+	if got, err := s.Upstream(ctx, p); err != nil || got.Tag != "" || len(got.Fingerprints) > 0 {
+		t.Fatal("stale fingerprints after relink")
+	}
+	if err := s.SetProjectState(ctx, id, catalog.StateArchived); err != nil {
+		t.Fatal(err)
+	}
+	if ids, err := s.LinkedProjects(ctx); err != nil || len(ids) > 0 {
+		t.Fatalf("archived: %v %v", ids, err)
 	}
 }

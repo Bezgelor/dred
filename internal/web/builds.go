@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,6 +10,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -241,29 +244,61 @@ func (s *Server) startBuild(r *http.Request, fullName, repo, branch, tag, pusher
 // byHand is why a build does not start by itself on a DRED without runners.
 const byHand = "this DRED starts builds by hand for now: ask an administrator to build the tag"
 
+func (s *Server) nativeRunner() bool {
+	return s.buildsOn() || (s.forge != nil && len(s.cfg.Forge.NativeCommand) > 0)
+}
+
+// The dispatcher only submits the job. Its input contains a one-time token,
+// so never put it on the command line or log the program's output.
+func (s *Server) dispatchNative(ctx context.Context, workflow string, inputs map[string]string) error {
+	command := s.cfg.Forge.NativeCommand
+	inputs["recipe"] = strings.TrimSuffix(strings.TrimPrefix(workflow, "native-"), ".yml")
+	data, err := json.Marshal(inputs)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, command[0], command[1:]...)
+	cmd.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin", "DRED_CIRCLE_TOKEN=" + os.Getenv("DRED_CIRCLE_TOKEN")}
+	cmd.Stdin = bytes.NewReader(data)
+	return cmd.Run()
+}
+
 // queueBuild records a build of a checked tag and starts the class's
 // workflow on the forge.
 func (s *Server) queueBuild(ctx context.Context, p catalog.Project, tag, commit string, v catalog.Version, actorID int64, addr string) (catalog.Build, int, string) {
-	if !s.buildsOn() {
+	external := mirrored(p) && len(s.cfg.Forge.NativeCommand) > 0
+	if !external && !s.buildsOn() {
 		return catalog.Build{}, http.StatusConflict, byHand
 	}
 	b, workflow, inputs, status, msg := s.recordBuild(ctx, p, tag, commit, v, actorID, false)
 	if msg != "" {
 		return b, status, msg
 	}
-	run, err := s.forge.Dispatch(ctx, s.cfg.Forge.BuildOrg, workflow, inputs)
+	var run int64
+	var err error
+	if external {
+		err = s.dispatchNative(ctx, workflow, inputs)
+	} else {
+		run, err = s.forge.Dispatch(ctx, s.cfg.Forge.BuildOrg, workflow, inputs)
+	}
 	if err != nil {
-		s.log.Error("forge dispatch", "project", p.ID, "build", b.ID, "err", err)
-		b.State, b.Message, b.FinishedAt = catalog.BuildFailed, "the forge did not start the build", s.now()
+		s.log.Error("build dispatch", "project", p.ID, "build", b.ID, "err", err)
+		b.State, b.Message, b.FinishedAt = catalog.BuildFailed, "the runner did not start the build", s.now()
 		s.store.UpdateBuild(ctx, b)
 		return b, http.StatusBadGateway, b.Message
 	}
-	b.RunID = run
-	if err := s.store.UpdateBuild(ctx, b); err != nil {
-		s.log.Error("build", "build", b.ID, "err", err)
+	detail := fmt.Sprintf("tag %s commit %s, native command", tag, commit)
+	if !external {
+		detail = fmt.Sprintf("tag %s commit %s, forge run %d", tag, commit, run)
+		b.RunID = run
+		if err := s.store.UpdateBuild(ctx, b); err != nil {
+			s.log.Error("build", "build", b.ID, "err", err)
+		}
 	}
 	s.store.Audit(ctx, catalog.AuditEntry{At: s.now(), ActorID: actorID, Action: "build.start",
-		Target: "project:" + p.ID + "@" + v.String(), Detail: fmt.Sprintf("tag %s commit %s, forge run %d", tag, commit, run), Addr: addr})
+		Target: "project:" + p.ID + "@" + v.String(), Detail: detail, Addr: addr})
 	return b, http.StatusCreated, ""
 }
 

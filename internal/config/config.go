@@ -64,6 +64,8 @@ type Forge struct {
 	// NativeLabel names the runners of native mod builds (spec 1.4), whose
 	// image holds the pinned native toolchain (Meson, Ninja, MinGW-w64, Wine).
 	NativeLabel string `json:"native_label,omitempty"` // default "dred-native"
+	// NativeCommand dispatches a mirrored native build. Reads one JSON object on stdin.
+	NativeCommand []string `json:"native_command,omitempty"`
 	// MirrorHosts are the hosts a native mod's source may be mirrored from (spec 7.1).
 	MirrorHosts []string `json:"mirror_hosts,omitempty"` // default github.com, codeberg.org
 	// UnsignedTags builds tags without a verified signature: for tests only.
@@ -379,6 +381,9 @@ func (c *Config) validate() error {
 		}
 		if !nameRe.MatchString(c.Forge.BuildLabel) {
 			return fmt.Errorf("forge.build_label %q: lower case letters, digits and dashes", c.Forge.BuildLabel)
+		}
+		if len(c.Forge.NativeCommand) > 0 && strings.TrimSpace(c.Forge.NativeCommand[0]) == "" {
+			return errors.New("forge.native_command: missing executable")
 		}
 		if len(c.Forge.MirrorHosts) == 0 {
 			c.Forge.MirrorHosts = []string{"github.com", "codeberg.org"}

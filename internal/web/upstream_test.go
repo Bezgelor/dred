@@ -1,0 +1,122 @@
+package web
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"dred/internal/catalog"
+	"dred/internal/config"
+	"dred/internal/github"
+)
+
+func TestUpstreamCheck(t *testing.T) {
+	ctx := context.Background()
+	ff := &buildForge{fakeForge: &fakeForge{private: map[string]bool{}}, onMain: true, missing: map[string]bool{}}
+	forge := httptest.NewServer(ff)
+	defer forge.Close()
+	data := addonZip(t, zipEntry{"Mod/version.dll", "github dll"})
+	downloads := 0
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/file" {
+			downloads++
+			w.Write(data)
+			return
+		}
+		fmt.Fprintf(w, `[{"tag_name":"v0.1.9"},{"tag_name":"v1.0.0","assets":[{"name":"mod.zip","size":%d,"digest":"sha256:%s","browser_download_url":"http://%s/file"}]},{"tag_name":"v2.0.0","draft":true},{"tag_name":"test-issue1"},{"tag_name":"v1.1.0","prerelease":true}]`, len(data), sha256Hex(string(data)), r.Host)
+	}))
+	defer gh.Close()
+	a := newApp(t, func(c *config.Config) {
+		c.GitHub.API = gh.URL
+		c.Forge = config.Forge{URL: forge.URL, Token: "forge-admin", Org: "projects", BuildOrg: "dred-ci", MirrorHosts: []string{"github.com"}}
+	})
+	staff := a.browser()
+	staff.signInStaff()
+	owner, err := a.store.UserByIdentity(ctx, "stub", "staff-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := Listing{ID: "shadows", Name: "Shadows", Author: "Maker", License: "MIT", Native: &ListedNative{Source: "https://github.com/Maker/shadows", Recipe: "meson-mingw64", ClientBuild: 16042, Files: []string{"build/version.dll -> version.dll"}}}
+	if _, err := a.srvr.ImportListing(ctx, owner, l, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	a.srvr.checkUpstreams(ctx)
+	if _, body := staff.get("/staff/queue"); !strings.Contains(body, "v1.0.0") || !strings.Contains(body, "build-native") {
+		t.Fatal("missing queued build")
+	}
+	var p apiProject
+	apiGet(t, a.browser(), "/api/v1/projects/shadows", 200, &p)
+	if len(p.Upstream) != 1 || p.Upstream[0].SHA256 != sha256Hex("github dll") || p.Upstream[0].Version != "1.0.0" || len(p.Latest) != 0 {
+		t.Fatalf("wrong upstream data %+v", p)
+	}
+	a.srvr.cfg.Forge.HookSecret = strings.Repeat("s", 40)
+	a.srvr.checkUpstreams(ctx)
+	a.srvr.checkUpstreams(ctx)
+	bs, err := a.store.Builds(ctx, "shadows", 5)
+	if err != nil || len(bs) != 1 || bs[0].Tag != "v1.0.0" || downloads != 1 {
+		t.Fatalf("builds %+v, downloads %d: %v", bs, downloads, err)
+	}
+	bs[0].State = "failed"
+	bs[0].Message = "test build error"
+	if err := a.store.UpdateBuild(ctx, bs[0]); err != nil {
+		t.Fatal(err)
+	}
+	a.srvr.checkUpstreams(ctx)
+	if _, body := staff.get("/staff/queue"); !strings.Contains(body, "test build error") {
+		t.Error("failure missing")
+	}
+	if ff.syncs != 1 {
+		t.Fatal("repeated failed build")
+	}
+}
+
+func TestUpstreamArchive(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		entries []zipEntry
+		want    bool
+	}{
+		{"one", []zipEntry{{"mod/version.dll", "dll"}, {"README", "text"}}, true},
+		{"duplicate", []zipEntry{{"version.dll", "dll"}, {"nested/Version.dll", "dll"}}, false},
+		{"missing", []zipEntry{{"other.dll", "dll"}}, false},
+		{"unsafe", []zipEntry{{"../version.dll", "dll"}}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			data := addonZip(t, tt.entries...)
+			asset := github.Asset{Digest: "sha256:" + sha256Hex(string(data)), Size: int64(len(data))}
+			_, err := upstreamDLL(data, asset, "version.dll")
+			if (err == nil) != tt.want {
+				t.Fatal(err)
+			}
+			asset.Digest = "sha256:" + strings.Repeat("0", 64)
+			if _, err := upstreamDLL(data, asset, "version.dll"); err == nil {
+				t.Fatal("bad digest accepted")
+			}
+		})
+	}
+}
+
+func TestNativeCommand(t *testing.T) {
+	s := Server{}
+	s.cfg.Forge.NativeCommand = []string{"sh", "-c", `test "$#" -eq 0 && grep -q '"recipe":"meson-mingw64".*"token":"one-time"'`}
+	if err := s.dispatchNative(context.Background(), "native-meson-mingw64.yml", map[string]string{"token": "one-time"}); err != nil {
+		t.Fatal(err)
+	}
+	s.cfg.Forge.NativeCommand = []string{"false"}
+	if err := s.dispatchNative(context.Background(), "native-meson-mingw64.yml", map[string]string{}); err == nil {
+		t.Fatal("dispatcher failure lost")
+	}
+}
+
+func TestUpstreamPin(t *testing.T) {
+	old := catalog.UpstreamDLL{Version: "0.2.0", ClientBuild: 16042, Name: "version.dll", Archive: strings.Repeat("1", 64)}
+	releases := []github.Release{{Tag: "v0.2.0", Assets: []github.Asset{{Name: "mod.zip", Digest: "sha256:" + strings.Repeat("2", 64)}}}}
+	nb := catalog.NativeBuild{ClientBuild: 16042, Files: []catalog.NativeFile{{To: old.Name}}}
+	files, msg := new(Server).upstreamFingerprints(context.Background(), github.Repo{}, nb, releases, []catalog.UpstreamDLL{old})
+	if len(files) != 1 || files[0] != old || !strings.Contains(msg, "changed") {
+		t.Fatalf("replaced archive: %+v %q", files, msg)
+	}
+}

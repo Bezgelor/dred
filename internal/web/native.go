@@ -206,7 +206,7 @@ func (s *Server) loadNativeForm(ctx context.Context, p catalog.Project) *nativeF
 
 // fillNativeForm adds what the form shows but does not post.
 func (s *Server) fillNativeForm(ctx context.Context, p catalog.Project, f *nativeForm) {
-	f.OnForge, f.ByHand, f.Hosts = p.ForgeRepo != "", !s.buildsOn(), s.cfg.Forge.MirrorHosts
+	f.OnForge, f.ByHand, f.Hosts = p.ForgeRepo != "", !s.nativeRunner(), s.cfg.Forge.MirrorHosts
 	if p.ForgeRepo != "" && p.Repo != "" {
 		f.Mirrored, f.HookURL = p.Repo, s.hookURL(p.ID)
 		if h, err := s.store.ProjectHook(ctx, p.ID); err == nil {

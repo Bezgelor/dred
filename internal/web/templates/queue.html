@@ -14,7 +14,13 @@
     <input name="reason" maxlength="500" placeholder="Reason, needed to reject" aria-label="Reason">
     <button class="btn" name="action" value="approve" type="submit" formnovalidate>Approve</button>
     <button class="btn ghost" name="action" value="reject" type="submit">Reject</button> <span class="status" role="status"></span></form>
-</div>{{else}}<p class="empty">Nothing is waiting.</p>{{end}}
+</div>{{else}}<p class="empty">No releases await review.</p>{{end}}
+{{with .D.Upstream}}<h2 id="upstream">GitHub releases</h2>
+{{range .}}<div class="card">
+  <div class="nm"><a href="/p/{{.Project.ID}}/{{if eq .Project.Kind "addon"}}import{{else}}edit#native{{end}}">{{.Project.Name}}</a> {{.Check.Tag}}</div>
+  <p>{{.Status}}</p>{{with .Check.Problem}}<p class="banner bad">{{.}}</p>{{end}}
+  <div class="by">Checked {{datetime .Check.CheckedAt}}</div>
+</div>{{end}}{{end}}
 <h2 id="reports">Reports and claims</h2>
 {{range .D.Reports}}<div class="card" style="margin-top:14px" id="report-{{.R.ID}}">
   <div class="nm"><span class="chip {{if eq .R.Kind "copyright"}}t-bad{{else}}t-warn{{end}}">{{.R.Kind}}</span> <a href="/p/{{.P.ID}}">{{.P.Name}}</a>{{if .R.Version}} <a href="/p/{{.P.ID}}/v/{{.R.Version}}">{{.R.Version}}</a>{{end}}</div>

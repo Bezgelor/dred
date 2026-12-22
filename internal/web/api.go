@@ -48,9 +48,10 @@ type apiProject struct {
 	// Discovery: listed for discovery only (spec 1.4.1), not built, hosted or
 	// installed by DRED; ExternalURL is its author's page. Left out of lists
 	// unless ?discovery=1.
-	Discovery   bool            `json:"discovery,omitempty"`
-	ExternalURL string          `json:"external_url,omitempty"`
-	Screenshots []apiScreenshot `json:"screenshots,omitempty"`
+	Discovery   bool                  `json:"discovery,omitempty"`
+	ExternalURL string                `json:"external_url,omitempty"`
+	Upstream    []catalog.UpstreamDLL `json:"upstream,omitempty"`
+	Screenshots []apiScreenshot       `json:"screenshots,omitempty"`
 }
 
 type apiScreenshot struct {
@@ -265,6 +266,15 @@ func (s *Server) apiProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a := s.toAPIProject(p, true)
+	if mirrored(p) {
+		check, err := s.store.Upstream(r.Context(), p)
+		if err != nil {
+			s.log.Error("api upstream", "err", err)
+			writeJSONError(w, 500, "server error")
+			return
+		}
+		a.Upstream = check.Fingerprints
+	}
 	shots, err := s.store.Screenshots(r.Context(), p.ID)
 	if err != nil {
 		s.log.Error("api screenshots", "err", err)

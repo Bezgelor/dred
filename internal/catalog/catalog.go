@@ -361,6 +361,23 @@ type Release struct {
 	Downloads       int64
 }
 
+// UpstreamCheck records what the hourly GitHub check saw, even without a runner.
+type UpstreamCheck struct {
+	Tag, Problem string
+	CheckedAt    time.Time
+	Fingerprints []UpstreamDLL
+}
+
+// UpstreamDLL identifies a hand-installed file. It is never an install source.
+type UpstreamDLL struct {
+	Version     string `json:"version"`
+	ClientBuild int    `json:"client_build"`
+	Name        string `json:"name"`
+	Size        int64  `json:"size"`
+	SHA256      string `json:"sha256"`
+	Archive     string `json:"archive_sha256"`
+}
+
 // ProjectHook is a linked project's GitHub webhook: the secret GitHub signs
 // deliveries with, and the account its imports are published as.
 type ProjectHook struct {
@@ -583,6 +600,9 @@ type Store interface {
 	// source repository (repo): a discovery listing becomes a project DRED
 	// builds, keeping its id (spec 1.4.1). ErrNotFound: no such project.
 	MirrorProject(ctx context.Context, id, repo, forgeRepo string) error
+	LinkedProjects(ctx context.Context) ([]string, error)
+	Upstream(ctx context.Context, p Project) (UpstreamCheck, error)
+	SaveUpstream(ctx context.Context, p Project, check UpstreamCheck) error
 	// SetProjectHook creates or replaces a project's webhook.
 	SetProjectHook(ctx context.Context, h ProjectHook) error
 	// ProjectHook returns ErrNotFound when the project has none.
