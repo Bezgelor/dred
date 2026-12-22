@@ -64,6 +64,10 @@ jobs:
             $profileFile = $PROFILE.CurrentUserAllHosts
             New-Item -ItemType Directory -Force (Split-Path $profileFile) | Out-Null
             Add-Content $profileFile '$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"'
+            # CircleCI rewrites public GitHub HTTPS URLs to its repository-only SSH key.
+            # Keep the checkout configuration separate from public Cargo downloads.
+            Add-Content $profileFile '$env:GIT_CONFIG_GLOBAL = "$env:TEMP\dred-cargo.gitconfig"'
+            Add-Content $profileFile '$env:CARGO_NET_GIT_FETCH_WITH_CLI = "true"'
             . $profileFile
             rustup toolchain install $rust --profile minimal --component clippy
             rustup default $rust
@@ -138,6 +142,7 @@ jobs:
       - run:
           name: Tools
           command: |
+            echo 'export GIT_CONFIG_GLOBAL=/dev/null CARGO_NET_GIT_FETCH_WITH_CLI=true' >> "$BASH_ENV"
             get() { curl -sSfL -o "$2" "$1"; echo "$3  $2" | sha256sum -c -; }
             get https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz /tmp/node.tar.xz fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
             tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1
