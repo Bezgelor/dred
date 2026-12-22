@@ -206,6 +206,7 @@ func serve(ctx context.Context, cfg config.Config, st catalog.Store) error {
 		ReadTimeout: 5 * time.Minute, WriteTimeout: 5 * time.Minute, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
 	go expireAddresses(ctx, st, log)
 	go s.RunUpstreams(ctx)
+	go s.RunModerationAlerts(ctx)
 	go s.RunScans(ctx) // does nothing when no scan command is configured
 	go s.Backfill(ctx) // fingerprints of releases stored before they were kept
 	errc := make(chan error, 1)

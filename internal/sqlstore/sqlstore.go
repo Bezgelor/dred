@@ -1193,6 +1193,9 @@ func (s *Store) ReleasesInState(ctx context.Context, state catalog.ReleaseState,
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM releases WHERE state = ?`, string(state)).Scan(&total); err != nil {
 		return nil, 0, err
 	}
+	if limit == 0 {
+		return nil, total, nil
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT `+releaseCols+` FROM releases r WHERE r.state = ? ORDER BY r.created_at, r.id LIMIT ? OFFSET ?`, string(state), limit, offset)
 	if err != nil {
 		return nil, 0, err
@@ -1541,7 +1544,7 @@ func (s *Store) CreateBuild(ctx context.Context, b catalog.Build, tokenHash stri
 
 func (s *Store) RestartBuild(ctx context.Context, b catalog.Build, tokenHash string) (catalog.Build, error) {
 	out, err := scanBuild(s.db.QueryRowContext(ctx, `UPDATE builds SET commit_sha = ?, version = ?, actor_id = ?, token_hash = ?, state = ?, message = '', run_id = 0,
-		source_sha256 = '', log_sha256 = '', created_at = ?, finished_at = 0
+		source_sha256 = '', log_sha256 = '', failure_alert_at = 0, created_at = ?, finished_at = 0
 		WHERE project_id = ? AND tag = ? AND state <> 'succeeded' RETURNING `+buildCols,
 		b.CommitSHA, b.Version, b.ActorID, tokenHash, string(b.State), unix(b.CreatedAt), b.ProjectID, b.Tag))
 	if errors.Is(err, catalog.ErrNotFound) {

@@ -89,6 +89,7 @@ secrets in the environment.
 | `max_upload_mb` | `DRED_MAX_UPLOAD_MB` | `20` | Largest upload |
 | `github.api` | `DRED_GITHUB_API` | `https://api.github.com` | Where linked GitHub repositories are read |
 | `github.token` | `DRED_GITHUB_TOKEN` | none | Optional read-only token, for GitHub's higher rate limit |
+| `announce.moderation_webhook` | `DRED_MODERATION_WEBHOOK` | none | Discord webhook for a private staff channel. Keep the URL in the service environment. |
 | `announce.discord_webhook` | `DRED_DISCORD_WEBHOOK` | none | A Discord channel webhook; each release of a public project is announced there |
 
 A provider looks like this:
@@ -144,8 +145,15 @@ audit log (`/staff/audit`).
 
 ### Open uploads, the review queue and the upload API
 
-With `open_uploads` on, any account with 2-step verification creates projects and uploads to its own. Staff publish
-at once. Everyone else is held for the moderators (`/staff/queue`) when the release is a project's first, when the
+The **Queue** badge counts releases waiting for staff review. Every native build that becomes a release needs a
+moderator's approval. With `DRED_MODERATION_WEBHOOK` configured, DRED checks the queue once a minute and at
+startup. It sends the project, version, reason, review link and available source comparison to a private Discord
+channel. Failed builds and six-hour timeouts also trigger an alert. While releases are waiting, staff get one
+daily reminder. DRED records successful posts in the database and retries failed requests on the next check.
+Use a separate channel and webhook for public announcements. Keep both webhook URLs private.
+
+With `open_uploads` on, any account with 2-step verification can create projects and upload to its own.
+For ordinary addon uploads, staff bypass the author history checks. Everyone else is held for the moderators (`/staff/queue`) when the release is a project's first, when the
 author has fewer than three approved releases, or when an established author uploads from a new address. A
 moderator approves it or rejects it with a reason the author sees, and can later withdraw a published release with
 a public reason. Authors accept the upload terms (`/terms`) once.

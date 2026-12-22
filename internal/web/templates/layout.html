@@ -21,7 +21,7 @@
   <nav>
     <a href="/projects">Browse</a>
     <a class="get" href="/get">Get the app</a>
-    {{with .Viewer}}{{if .Publisher}}<a href="/projects/new">New project</a>{{end}}{{if .Staff}}<a href="/staff/queue">Queue</a><a href="/staff/audit">Audit</a>{{end}}{{with .User.DisplayName}}<a class="me" href="/account" title="{{.}}" aria-label="Your account: {{.}}">{{initial .}}</a>{{end}}
+    {{with .Viewer}}{{if .Publisher}}<a href="/projects/new">New project</a>{{end}}{{if .Staff}}<a href="/staff/queue">Queue{{with $.PendingReviews}} <span class="queue-count" title="Pending release reviews" aria-label="{{.}} pending release reviews">{{.}}</span>{{end}}</a><a href="/staff/audit">Audit</a>{{end}}{{with .User.DisplayName}}<a class="me" href="/account" title="{{.}}" aria-label="Your account: {{.}}">{{initial .}}</a>{{end}}
     {{else}}<a href="/signin">Sign in</a>{{end}}
   </nav>
   <a class="maker" href="https://bezgelor.com" title="A Bezgelor concoction"><img class="g" src="/static/bezgelor-gear.png" alt=""><img class="art" src="/static/bezgelor.png" alt="by Bezgelor" width="200" height="177"><img class="smoke" src="/static/bezgelor-smoke.png" alt=""><img class="smoke late" src="/static/bezgelor-smoke.png" alt=""><span class="b"></span><span class="b b2"></span><span class="b b3"></span></a>

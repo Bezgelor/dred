@@ -130,10 +130,18 @@ func parseID(s string) (int64, error) { return strconv.ParseInt(s, 10, 64) }
 
 const queueLimit = 50
 
-func (s *Server) queueItems(ctx context.Context) (queueData, error) {
+func (s *Server) queueItems(ctx context.Context, project, version string) (queueData, error) {
 	rels, total, err := s.store.ReleasesInState(ctx, catalog.ReleaseHeld, queueLimit, 0)
 	if err != nil {
 		return queueData{}, err
+	}
+	// A direct link from Discord must work even beyond the first queue page.
+	if total > len(rels) && project != "" {
+		if v, err := catalog.ParseVersion(version); err == nil {
+			if rel, err := s.store.Release(ctx, project, v); err == nil && rel.State == catalog.ReleaseHeld {
+				rels = []catalog.Release{rel}
+			}
+		}
 	}
 	d := queueData{Total: total, Scans: s.scanner != nil}
 	ids, err := s.store.LinkedProjects(ctx)
@@ -185,7 +193,7 @@ func (s *Server) queueItems(ctx context.Context) (queueData, error) {
 
 // queue lists the releases waiting for a moderator, oldest first.
 func (s *Server) queue(w http.ResponseWriter, r *http.Request) {
-	d, err := s.queueItems(r.Context())
+	d, err := s.queueItems(r.Context(), r.URL.Query().Get("project"), r.URL.Query().Get("version"))
 	if err != nil {
 		s.serverError(w, r, err)
 		return
@@ -287,7 +295,7 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 	case "reject":
 		reason, msg := reasonFrom(r)
 		if msg != "" {
-			d, derr := s.queueItems(r.Context())
+			d, derr := s.queueItems(r.Context(), "", "")
 			if derr != nil {
 				s.serverError(w, r, derr)
 				return

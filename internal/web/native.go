@@ -418,6 +418,10 @@ func (s *Server) reviewOf(ctx context.Context, p catalog.Project, rel catalog.Re
 	if !ok {
 		return nil
 	}
+	return s.reviewBuild(ctx, p, b, rel.Version)
+}
+
+func (s *Server) reviewBuild(ctx context.Context, p catalog.Project, b catalog.Build, v catalog.Version) *nativeReview {
 	rv := &nativeReview{Tag: b.Tag, Source: s.commitURL(p.ID, b.CommitSHA)}
 	builds, err := s.store.Builds(ctx, p.ID, 200)
 	if err != nil {
@@ -427,7 +431,7 @@ func (s *Server) reviewOf(ctx context.Context, p catalog.Project, rel catalog.Re
 	var best catalog.Version
 	for _, o := range builds {
 		ov, err := catalog.ParseVersion(o.Version)
-		if err != nil || o.ReleaseID == 0 || o.ID == b.ID || ov.Compare(rel.Version) >= 0 || (rv.Since != "" && best.Compare(ov) >= 0) {
+		if err != nil || o.ReleaseID == 0 || o.ID == b.ID || ov.Compare(v) >= 0 || (rv.Since != "" && best.Compare(ov) >= 0) {
 			continue
 		}
 		if or, err := s.store.Release(ctx, p.ID, ov); err != nil || or.PublishedAt.IsZero() {

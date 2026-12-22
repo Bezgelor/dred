@@ -470,17 +470,18 @@ func (s *Server) checkPost(r *http.Request) bool {
 // --- Rendering -----------------------------------------------------------------
 
 type page struct {
-	Site      string
-	Title     string
-	Viewer    *viewer
-	CSRF      string
-	Query     string
-	Bezgelor  bool
-	ForgeURL  string // DRED's forge, when there is one
-	Open      bool   // uploads are open to every account with 2-step verification
-	Providers []auth.Provider
-	App       bool // this DRED offers the desktop app
-	D         any
+	PendingReviews int
+	Site           string
+	Title          string
+	Viewer         *viewer
+	CSRF           string
+	Query          string
+	Bezgelor       bool
+	ForgeURL       string // DRED's forge, when there is one
+	Open           bool   // uploads are open to every account with 2-step verification
+	Providers      []auth.Provider
+	App            bool // this DRED offers the desktop app
+	D              any
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name, title string, data any) {
@@ -492,6 +493,13 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 		Bezgelor: s.cfg.Bezgelor.Enabled, ForgeURL: s.cfg.Forge.URL, Open: s.cfg.OpenUploads, Providers: s.providers, D: data}
 	_, files := s.appDownloads()
 	p.App = len(files) > 0
+	if p.Viewer != nil && p.Viewer.Staff {
+		n, err := s.store.PendingReviews(r.Context())
+		if err != nil {
+			s.log.Error("count pending reviews", "err", err)
+		}
+		p.PendingReviews = n
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(status)

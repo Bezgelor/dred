@@ -747,6 +747,18 @@ func testModeration(t *testing.T, s catalog.Store) {
 	if page, total, _ := s.ReleasesInState(ctx, catalog.ReleaseHeld, 1, 1); total != 2 || len(page) != 1 || page[0].ID != b.ID {
 		t.Fatalf("second page: %+v %d", page, total)
 	}
+	if n, err := s.PendingReviews(ctx); err != nil || n != 2 {
+		t.Fatalf("pending reviews: %d %v", n, err)
+	}
+	if err := s.MarkReviewAlert(ctx, a.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkReviewReminder(ctx, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if batch, err := s.ModerationAlerts(ctx, now); err != nil || len(batch.Reviews) != 1 || batch.Reviews[0].ID != b.ID || !batch.OldestAlert.Equal(now.Add(time.Hour)) {
+		t.Fatalf("pending alerts: %+v %v", batch, err)
+	}
 	// A held release is not public and has not touched the project.
 	if n, _ := s.PublishedBy(ctx, owner.ID); n != 3 {
 		t.Errorf("held counted as published: %d", n)
@@ -1080,6 +1092,15 @@ func testBuilds(t *testing.T, s catalog.Store) {
 		t.Errorf("the token of a restarted build still works: %v", err)
 	}
 	b = again
+	if batch, err := s.ModerationAlerts(ctx, now.Add(time.Hour)); err != nil || len(batch.Failures) != 1 || batch.Failures[0].ID != b.ID {
+		t.Fatalf("expired build: %+v %v", batch, err)
+	}
+	if err := s.MarkBuildAlert(ctx, b, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if batch, err := s.ModerationAlerts(ctx, now.Add(time.Hour)); err != nil || len(batch.Failures) != 0 {
+		t.Fatalf("repeated expired build: %+v %v", batch, err)
+	}
 	b.State, b.RunID, b.SourceSHA256 = catalog.BuildRunning, 7, "src"
 	if err := s.UpdateBuild(ctx, b); err != nil {
 		t.Fatal(err)

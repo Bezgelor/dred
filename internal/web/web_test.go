@@ -3980,6 +3980,28 @@ func TestNativeBuilds(t *testing.T) {
 	if code, body := build("v0.3.0", zipEntry{"build/version.dll", dll}); code != http.StatusUnprocessableEntity || !strings.Contains(body, "did not produce build/settings.ini") {
 		t.Errorf("a build missing a file: %d %s", code, body)
 	}
+	// Both private alerts point back to the right change, even after a failure.
+	var alerts []string
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload struct{ Content string }
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Error(err)
+		}
+		alerts = append(alerts, payload.Content)
+		w.WriteHeader(204)
+	}))
+	a.srvr.cfg.Announce.ModerationWebhook = hook.URL
+	err = a.srvr.deliverAlerts(ctx)
+	hook.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Join(alerts, "\n")
+	for _, part := range []string{nativeHold, "compare/v0.1.0...v0.2.0", "/staff/queue?project=shades&version=0.2.0#held-", "Build failed", "compare/v0.1.0...v0.3.0", "/p/shades/edit#native"} {
+		if !strings.Contains(text, part) {
+			t.Errorf("private alerts missing %q: %s", part, text)
+		}
+	}
 	// Never uploaded by hand.
 	if resp, _ := player.get("/p/shades/upload"); resp.StatusCode != http.StatusConflict {
 		t.Errorf("upload page of a native mod: %d", resp.StatusCode)

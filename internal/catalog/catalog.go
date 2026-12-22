@@ -485,6 +485,13 @@ type Build struct {
 	FinishedAt   time.Time
 }
 
+// ModerationAlerts is one batch for the private staff webhook.
+type ModerationAlerts struct {
+	Reviews     []Release
+	Failures    []Build
+	OldestAlert time.Time
+}
+
 // AuditEntry is one line of DRED's own audit log. ActorID 0 is the system.
 type AuditEntry struct {
 	ID      int64
@@ -629,6 +636,12 @@ type Store interface {
 	CountDownload(ctx context.Context, releaseID int64, day time.Time) error
 
 	// Moderation (spec 3.4, 3.7).
+	PendingReviews(ctx context.Context) (int, error)
+	// ModerationAlerts returns undelivered holds, failures and expired jobs.
+	ModerationAlerts(ctx context.Context, expiredBefore time.Time) (ModerationAlerts, error)
+	MarkReviewAlert(ctx context.Context, id int64, at time.Time) error
+	MarkBuildAlert(ctx context.Context, b Build, at time.Time) error
+	MarkReviewReminder(ctx context.Context, at time.Time) error
 	// ReleasesInState lists releases in a state, oldest first, with the total.
 	ReleasesInState(ctx context.Context, state ReleaseState, limit, offset int) ([]Release, int, error)
 	// ApproveRelease publishes a held release at the given time with its signed

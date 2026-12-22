@@ -190,3 +190,21 @@ func TestDeployedConfig(t *testing.T) {
 		t.Errorf("deploy/dred.json: %+v", c)
 	}
 }
+
+func TestModerationWebhook(t *testing.T) {
+	const private = "https://discord.com/api/webhooks/456/privateValue"
+	for _, tc := range []struct {
+		hook string
+		ok   bool
+	}{
+		{private, true}, {"", true}, {"http://discord.com/api/webhooks/456/privateValue", false}, {"https://example.com/api/webhooks/123/privateValue", false}, {"https://discord.com/api/webhooks/123/privateValue?wait=true", false},
+	} {
+		c, err := Load("", env(map[string]string{"DRED_MODERATION_WEBHOOK": tc.hook, "DRED_DISCORD_WEBHOOK": "https://discord.com/api/webhooks/123/publicValue"}))
+		if tc.ok && (err != nil || c.Announce.ModerationWebhook != tc.hook) {
+			t.Errorf("private webhook config: %v", err)
+		}
+		if !tc.ok && (err == nil || strings.Contains(err.Error(), "privateValue")) {
+			t.Error("invalid or shared webhook must fail without disclosing the URL")
+		}
+	}
+}

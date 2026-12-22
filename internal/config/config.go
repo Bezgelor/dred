@@ -78,9 +78,12 @@ const ForgeClientID = "forge"
 // RedirectURI is where DRED sends a forge sign-in back to.
 func (f Forge) RedirectURI() string { return f.URL + "/user/oauth2/" + f.SourceName + "/callback" }
 
-// Announce sends a line about each published release of a public project.
+var discordHook = regexp.MustCompile(`(?i)^https://(?:(?:canary|ptb)\.)?discord(?:app)?\.com/api/(?:v[0-9]+/)?webhooks/([0-9]+)/[a-z0-9_-]+/?(?:\?[^#\s]*)?$`)
+
+// Announce keeps public announcements and private moderation alerts separate.
 type Announce struct {
-	DiscordWebhook string `json:"discord_webhook,omitempty"` // a Discord channel webhook URL (DRED_DISCORD_WEBHOOK)
+	ModerationWebhook string `json:"moderation_webhook,omitempty"`
+	DiscordWebhook    string `json:"discord_webhook,omitempty"` // a Discord channel webhook URL (DRED_DISCORD_WEBHOOK)
 }
 
 // Mail is the SMTP server DRED sends its notices through (spec 3.1). Empty
@@ -173,6 +176,7 @@ func (c *Config) applyEnv(getenv func(string) string) error {
 		"DRED_SITE_NAME":           &c.SiteName,
 		"DRED_GITHUB_API":          &c.GitHub.API,
 		"DRED_GITHUB_TOKEN":        &c.GitHub.Token,
+		"DRED_MODERATION_WEBHOOK":  &c.Announce.ModerationWebhook,
 		"DRED_DISCORD_WEBHOOK":     &c.Announce.DiscordWebhook,
 		"DRED_SIGNER_SOCKET":       &c.SignerSocket,
 		"DRED_FORGE_URL":           &c.Forge.URL,
@@ -287,6 +291,16 @@ func (c *Config) validate() error {
 		// The webhook URL is a secret: errors name the setting, never the value.
 		if wu, err := url.Parse(c.Announce.DiscordWebhook); err != nil || wu.Scheme != "https" || wu.Host == "" {
 			return errors.New("announce.discord_webhook: want an https URL")
+		}
+	}
+	if hook := c.Announce.ModerationWebhook; hook != "" {
+		// Only a Discord webhook may receive details of unpublished releases.
+		private := discordHook.FindStringSubmatch(hook)
+		if private == nil {
+			return errors.New("announce.moderation_webhook: want a private Discord webhook URL")
+		}
+		if public := discordHook.FindStringSubmatch(c.Announce.DiscordWebhook); public != nil && public[1] == private[1] {
+			return errors.New("announce.moderation_webhook: use a separate private webhook")
 		}
 	}
 	seen := map[string]bool{}
