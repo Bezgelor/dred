@@ -2510,6 +2510,22 @@ func TestEditProject(t *testing.T) {
 	if resp, body := player.get("/p/mine/edit"); resp.StatusCode != http.StatusOK || !strings.Contains(body, `value="Name mine"`) || !strings.Contains(body, `id="id" value="mine" disabled`) {
 		t.Fatalf("edit form: %d\n%s", resp.StatusCode, body)
 	}
+	// The owner can edit a private draft, then archive it after approval.
+	if resp, _ := player.post("/p/mine/edit", url.Values{"name": {"Mine"}, "license": {"MIT"}, "state": {"draft"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("edit private draft: %d", resp.StatusCode)
+	}
+	ver, _ := catalog.ParseVersion("1.0.0")
+	first, err := a.store.CreateRelease(ctx, catalog.Release{ProjectID: "mine", Version: ver, Channel: catalog.ChannelRelease,
+		State: catalog.ReleaseHeld, UploadedBy: player.viewer().User.ID, CreatedAt: a.now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.store.ApproveRelease(ctx, first.ID, a.now(), "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, body := player.get("/p/mine/edit"); !strings.Contains(body, `<select id="state"`) {
+		t.Fatal("owner cannot change visibility after approval")
+	}
 	edit := url.Values{"name": {"Mine Renamed"}, "author": {"The Team"}, "summary": {"Now with a summary."}, "description": {"Para one.\n\nPara two."}, "license": {"AGPL-3.0-only"},
 		"categories": {"ui, tools"}, "source_url": {"https://example.org/src"}, "state": {"archived"}}
 	if resp, body := player.post("/p/mine/edit", edit); resp.StatusCode != http.StatusSeeOther {
