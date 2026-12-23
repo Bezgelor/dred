@@ -121,7 +121,7 @@ async function setup(){
 async function login(){
  const trace=path.join(tmp,"git.log");
  const log=fs.openSync(trace,"w");
- const proc=spawn("git",["clone",f+"/projects/signal-lamp.git"],{cwd:tmp,env:{...process.env,GIT_TERMINAL_PROMPT:"0",GCM_TRACE:"1",GCM_GUI_PROMPT:"false"},stdio:["ignore",log,log]});
+ const proc=spawn("git",["clone",f+"/projects/signal-lamp.git"],{cwd:tmp,env:{...process.env,GCM_TRACE:"1"},stdio:["ignore",log,log]});
  children.push(proc);
  let url;
  for(let n=0;n<200;n++){
@@ -129,7 +129,7 @@ async function login(){
   url=data.match(/http:\/\/localhost:13000\/login\/oauth\/authorize\?[^\s]+/)?.[0];
   if(url)break;
   if(proc.exitCode!==null||n===199){
-   console.log(data.slice(-1800));
+   console.log(data.split("\n").filter(l=>/desktop|authenticat|modes|fatal:|exception|browser|configur|error:/i.test(l)).slice(0,24));
    throw Error("No browser opened");
   }
   await wait(100);
@@ -155,7 +155,19 @@ async function login(){
 try{
  await start();
  await setup();
- await login();
+ try {await login()} catch (e){
+  if(!windows||e.message!=="No browser opened")throw e;
+  console.log("Attempt Windows Credential Store and OAuth helper");
+  const key="credential."+f+".helper";
+  run("git","config","--global","--replace-all",key,"");
+  run("git","config","--global","--add",key,"wincred");
+  run("git","config","--global","--add",key,"oauth");
+  run("git","config","--global","credential."+f+".oauthClientId","a4792ccc-144e-407e-86c9-5e7d8d9c3269");
+  run("git","config","--global","credential."+f+".oauthAuthURL","/login/oauth/authorize");
+  run("git","config","--global","credential."+f+".oauthTokenURL","/login/oauth/access_token");
+  await login();
+  throw Error("Windows fallback worked instead of GCM");
+ }
 }catch(err){
  console.log("Page",page?.url()?.split("?")[0]);
  console.log((await page?.locator("h1, .alert, .message, .bad").allTextContents())?.join(" ").slice(0,300));
