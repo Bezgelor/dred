@@ -184,6 +184,11 @@ async function mine() {
   const version = document.querySelector("footer #app-version");
   check(version?.textContent === `App ${(await call("overview")).version}`, "missing app version in the footer");
   const footer = version.parentElement;
+  const repo = footer.querySelector("#github");
+  check(repo?.querySelector('img[alt="DRED on GitHub"]')?.naturalWidth, "missing GitHub footer logo");
+  const gap = version.getBoundingClientRect().left - repo.getBoundingClientRect().right;
+  check(gap >= 0 && gap <= 20, "GitHub logo should sit beside the version");
+  repo.click();
   const edge = footer.getBoundingClientRect().right - parseFloat(getComputedStyle(footer).paddingRight);
   check(Math.abs(version.getBoundingClientRect().right - edge) < 1 && version.scrollWidth <= version.clientWidth, "status message displaced the app version");
   installed("Treasure Ledger").querySelector(".dots").click();

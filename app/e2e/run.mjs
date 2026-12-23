@@ -237,7 +237,7 @@ async function walk() {
   assert.deepEqual(fs.readdirSync(client), ["WildStar64.exe"], "the removed mod left files");
   untouched();
   if (opened) {
-    assert.deepEqual(fs.readFileSync(opened, "utf8").trim().split("\n"), ["https://bezgelor.com", path.join(addons, "CarbineLib"), path.join(addons, "ManualKit"), "https://example.org/treasure-ledger"], "what the app opened");
+    assert.deepEqual(fs.readFileSync(opened, "utf8").trim().split("\n"), ["https://bezgelor.com", path.join(addons, "CarbineLib"), path.join(addons, "ManualKit"), "https://github.com/Bezgelor/dred", "https://example.org/treasure-ledger"], "what the app opened");
     assert(has(home, ".local/share/applications/dred-app-handler.desktop"), "dred:// links are not claimed");
   }
 

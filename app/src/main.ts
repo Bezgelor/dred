@@ -1170,6 +1170,7 @@ function wire(): void {
       show("licences");
     }),
   );
+  $("github").addEventListener("click", () => void busy(null, () => openLink("https://github.com/Bezgelor/dred")));
   $("maker").addEventListener("click", () => void busy(null, () => openLink("https://bezgelor.com")));
   $("mine-q").addEventListener("input", renderInstalled);
   document.addEventListener("click", () => closeMenu());

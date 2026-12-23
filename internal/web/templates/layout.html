@@ -31,10 +31,13 @@
 </main>
 <script src="/static/install.js" defer></script>
 <footer>
-  <span>{{.Site}}: addons for WildStar</span>
-  <a href="/api/v1/projects">Open API (JSON, no key)</a>
-  {{if not .Open}}<span>Uploads are staff only for now</span>{{end}}<a href="/terms">Upload terms</a>
-  <a href="/privacy">Privacy</a>
+  <div class="footer-links">
+    <span>{{.Site}}: addons for WildStar</span>
+    <a href="/api/v1/projects">Open API (JSON, no key)</a>
+    {{if not .Open}}<span>Uploads are staff only for now</span>{{end}}<a href="/terms">Upload terms</a>
+    <a href="/privacy">Privacy</a>
+  </div>
+  <a class="github" href="https://github.com/Bezgelor/dred" title="DRED on GitHub"><img src="/static/github.svg?v={{assets}}" width="18" height="18" alt="DRED on GitHub"></a>
 </footer>
 </body>
 </html>{{end}}

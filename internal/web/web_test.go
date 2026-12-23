@@ -4550,3 +4550,20 @@ func TestGitHubSignIn(t *testing.T) {
 		}
 	}
 }
+
+func TestRepositoryFooter(t *testing.T) {
+	b := newApp(t, nil).browser()
+	for _, path := range []string{"/", "/projects", "/signin", "/get"} {
+		resp, body := b.get(path)
+		_, tail, _ := strings.Cut(body, "<footer>")
+		footer, _, _ := strings.Cut(tail, "</footer>")
+		if resp.StatusCode != http.StatusOK || !strings.Contains(footer, `href="https://github.com/Bezgelor/dred"`) ||
+			!strings.Contains(footer, `alt="DRED on GitHub"`) || !strings.Contains(footer, `src="/static/github.svg`) {
+			t.Errorf("missing GitHub repository link in %s footer", path)
+		}
+	}
+	resp, _ := b.get("/static/github.svg")
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "image/svg+xml") {
+		t.Errorf("GitHub mark: %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+}
