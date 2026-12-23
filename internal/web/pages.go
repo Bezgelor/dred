@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -271,15 +272,7 @@ func (s *Server) privileged(r *http.Request, p catalog.Project) bool {
 	if v == nil {
 		return false
 	}
-	if v.Staff {
-		return true
-	}
-	for _, o := range p.Owners {
-		if o.ID == v.User.ID {
-			return true
-		}
-	}
-	return false
+	return v.Staff || ownsProject(p, v.User.ID)
 }
 
 // releaseVisible: published releases and withdrawn ones that were published
@@ -305,6 +298,7 @@ type projectData struct {
 	Dependents []string
 	CanUpload  bool
 	CanEdit    bool
+	ConnectGit bool
 	RepoName   string // owner/name of a linked GitHub repository
 	Issues     string // the issues link: the project's, else the linked repository's
 	Shots      []catalog.Screenshot
@@ -422,9 +416,32 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 	}
 	if v := viewerFrom(r); v != nil && v.Publisher && s.privileged(r, p) {
 		d.CanEdit = true
+		d.ConnectGit = s.canConnectGit(v, p)
 		d.CanUpload = p.Kind == catalog.KindAddon
 	}
 	s.render(w, r, http.StatusOK, "project", p.Name, d)
+}
+
+// Only insert shell-safe, site-controlled origins and repository names in copyable commands.
+var gitOrigin = regexp.MustCompile(`^https?://[a-zA-Z0-9.-]+(:[0-9]+)?$`)
+
+func (s *Server) canConnectGit(v *viewer, p catalog.Project) bool {
+	// Mirrors have both a forge repository and an upstream. They are read-only.
+	return s.forgeSignIn() && !mirrored(p) && p.State != catalog.StateArchived &&
+		p.ForgeRepo == s.cfg.Forge.Org+"/"+p.ID && gitOrigin.MatchString(s.cfg.Forge.URL) && ownsProject(p, v.User.ID)
+}
+
+func (s *Server) connectGit(w http.ResponseWriter, r *http.Request) {
+	p, ok, err := s.visibleProject(r, r.PathValue("id"))
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if !ok || !s.canConnectGit(viewerFrom(r), p) {
+		s.notFound(w, r)
+		return
+	}
+	s.render(w, r, http.StatusOK, "connect_git", "Connect Git", p)
 }
 
 // loadRelease resolves /p/{id}/v/{version} for the viewer.
