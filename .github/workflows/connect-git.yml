@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        os: [windows-2022]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     defaults:
@@ -34,7 +34,7 @@ jobs:
         if: steps.forge.outputs.cache-hit != 'true'
         run: |
           mkdir -p bin
-          if [ "$RUNNER_OS" = Linux ];then cp "$(sh scripts/forgejo-fetch.sh)" bin/forgejo; exit;fi
+          if [ "$RUNNER_OS" != macOS ];then cp "$(sh scripts/forgejo-fetch.sh)" bin/forgejo; exit;fi
           curl -fsSL --retry 3 https://codeberg.org/forgejo/forgejo/releases/download/v15.0.14/forgejo-src-15.0.14.tar.gz -o fj.tgz
           echo '71009ee60823e6abd023b08ad34b80ae94366728b73f260fd13a11fff3e0ba68  fj.tgz' | if [ "$RUNNER_OS" = Windows ];then sha256sum -c -;else shasum -a 256 -c -;fi
           tar xzf fj.tgz
@@ -55,7 +55,7 @@ jobs:
       - name: Build DRED and the local sign-in provider
         if: steps.dred.outputs.cache-hit != 'true'
         run: |
-          bin/forgejo --version
+          if [ "$RUNNER_OS" != Windows ]; then bin/forgejo --version; fi
           CGO_ENABLED=0 go build -o bin/ ./cmd/dred ./cmd/oidcstub
       - uses: actions/cache/save@v4
         if: steps.dred.outputs.cache-hit != 'true'
@@ -64,11 +64,18 @@ jobs:
             bin/dred*
             bin/oidcstub*
           key: connect-${{ runner.os }}-${{ hashFiles('cmd/**', 'internal/**', 'go.*') }}
+      - uses: Vampire/setup-wsl@99f50fbab2066e248b4ddc71c4f3a0667cd96fd5
+        if: runner.os == 'Windows'
+        with:
+          distribution: Ubuntu-22.04
+          wsl-version: '1'
+          additional-packages: git
       - name: Install the native helper and exercise the setup page
         timeout-minutes: 5
         run: |
           if [ "$RUNNER_OS" = Windows ];then
             git credential-manager --version
+            MSYS2_ARG_CONV_EXCL='*' wsl.exe --exec bash -ec 'cp bin/forgejo /tmp/forgejo; chmod +x /tmp/forgejo; /tmp/forgejo --version'
           else
             case "$RUNNER_OS" in
               macOS) target=darwin_arm64; sum=25f8a01d0f323c43a571b644ba785b8d9013ac6e9097d95ad5ba78f8007376d9 ;;

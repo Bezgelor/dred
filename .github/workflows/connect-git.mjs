@@ -9,14 +9,15 @@ import {setTimeout as wait} from "node:timers/promises";
 import crypto from "node:crypto";
 assert.equal(process.env.GITHUB_ACTIONS,"true");
 const windows=process.platform==="win32";
-const exe=n=>path.resolve("bin",n+(windows?".exe":""));
+const exe=n=>windows && n==="forgejo"?"wsl.exe":path.resolve("bin",n+(windows?".exe":""));
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"dgit-"));
-const forge=path.join(tmp,"forge");
+const forge=windows?"/tmp/dgit-forge":path.join(tmp,"forge");
 const f="http://localhost:13000",d="http://127.0.0.1:18080";
 const secret=()=>crypto.randomBytes(24).toString("hex");
 const children=[];
 const run=(prog,...args)=>execFileSync(prog,args,{cwd:tmp,encoding:"utf8",timeout:60000}).trim();
-const fjargs=["--work-path",forge,"--config",path.join(tmp,"app.ini")];
+const ini=path.join(tmp,"app.ini");
+const fjargs=[...(windows?["--exec","/tmp/forgejo"]:[]),"--work-path",forge,"--config",windows?"/tmp/app.ini":ini];
 function fj(...args){return run(exe("forgejo"),...fjargs,...args)}
 async function serve(name,url,...args){
  const file=fs.openSync(path.join(tmp,name+".log"),"w");
@@ -31,8 +32,9 @@ async function serve(name,url,...args){
 }
 const cred=secret();
 async function start(){
- fs.mkdirSync(forge);
- fs.writeFileSync(fjargs[3],`RUN_USER = ${os.userInfo().username}
+ if(!windows)fs.mkdirSync(forge);
+ fs.writeFileSync(ini,`${windows?"I_AM_BEING_UNSAFE_RUNNING_AS_ROOT = true":""}
+RUN_USER = ${windows?"root":os.userInfo().username}
 WORK_PATH = ${forge}
 [server]
 HTTP_ADDR = 127.0.0.1
@@ -56,6 +58,7 @@ ACCOUNT_LINKING = disabled
 [log]
 LEVEL = Warn
 `);
+ if(windows)run("wsl.exe","--exec","cp","app.ini","/tmp/app.ini");
  fj("migrate");
  fj("admin","user","create","--username","dred-admin","--password",secret(),"--email","admin@example.invalid","--admin","--must-change-password=false");
  const token=fj("admin","user","generate-access-token","--username","dred-admin","--token-name","dred","--scopes","all","--raw").split("\n").pop();
