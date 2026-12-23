@@ -69,20 +69,21 @@ standby key takes the place of that.)
 
 ## 5. Sign-in and settings
 
-People sign in with their Bezgelor account (decided by Kaihanga, 2026-12-19). Bezgelor's site must be able to sign people in to other
-sites first (OpenID Connect; it cannot yet). Until then take `admins` and `providers` out of `/etc/dred/dred.json`: DRED runs, and
-nobody can sign in. Then register DRED there with the callback `https://dred.bezgelor.com/auth/bezgelor/callback`, put the
-two settings back, and give `admins` your account's subject there: that account becomes the administrator when it signs in.
-Another DRED can use any OpenID Connect provider, or GitHub (see the README). Secrets go in a file of
-their own:
+The [deployment example](../deploy/dred.json) uses Bezgelor as an OpenID Connect provider.
+Register DRED with the callback `https://dred.bezgelor.com/auth/bezgelor/callback`, changing the
+hostname for your own instance. Set the client ID in `providers` and replace the example subject
+in `admins` with your own provider subject. DRED grants that account administrator access on sign-in.
+Other instances can use [another OpenID Connect provider or GitHub](SERVER.md#sign-in-providers).
+
+Create the service environment file on the first installation. Keep client secrets in this file.
 
 ```sh
 install -m 600 /dev/null /etc/dred/env
 editor /etc/dred/env       # DRED_PROVIDER_BEZGELOR_CLIENT_SECRET=...
 ```
 
-Mail, the Discord announcements and the copyright agent are set here too; the [README](../README.md#configuration) lists
-every setting. Leave `open_uploads` off until you want strangers' uploads: until then only staff can publish.
+See [server configuration](SERVER.md#configuration) for mail, Discord announcements and copyright
+contacts. Leave `open_uploads` off to restrict publishing to staff.
 
 ## 6. Start it
 
