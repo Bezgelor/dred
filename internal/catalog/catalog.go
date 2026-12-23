@@ -683,6 +683,8 @@ type Store interface {
 	OpenReports(ctx context.Context, limit, offset int) ([]Report, int, error)
 	// ResolveReport closes an open report with a note. ErrNotFound: no such open report.
 	ResolveReport(ctx context.Context, id, by int64, resolution string, at time.Time) error
+	// DisplayNameTaken uses the same case comparison as SetDisplayName.
+	DisplayNameTaken(ctx context.Context, name string) (bool, error)
 	// SetDisplayName gives an account made without a name its public one, once.
 	// ErrNameTaken: another account has it, in any case. ErrConflict: this
 	// account has a name already. ErrNotFound: no such account.

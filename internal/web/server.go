@@ -197,6 +197,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /account", s.account)
 	mux.HandleFunc("GET /account/name", s.namePage)
 	mux.HandleFunc("POST /account/name", s.nameSave)
+	mux.HandleFunc("POST /account/name/check", s.limited(s.nameCheck))
 	mux.HandleFunc("GET /account/handle", s.handlePage)
 	mux.HandleFunc("POST /account/handle", s.handleSave)
 	if s.idp != nil {

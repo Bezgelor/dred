@@ -1006,6 +1006,11 @@ func testDisplayNames(t *testing.T, s catalog.Store) {
 		return u
 	}
 	named, a, b := add("n", "Named One"), add("a", ""), add("b", "")
+	for name, want := range map[string]bool{"named ONE": true, "Fresh": false} {
+		if got, err := s.DisplayNameTaken(ctx, name); err != nil || got != want {
+			t.Errorf("DisplayNameTaken(%q) = %v, %v, want %v", name, got, err, want)
+		}
+	}
 	if err := s.SetDisplayName(ctx, a.ID, "named ONE"); !errors.Is(err, catalog.ErrNameTaken) {
 		t.Errorf("a name someone has, in another case: %v", err)
 	}

@@ -1,12 +1,16 @@
-{{define "content"}}<div class="narrow">
-<h1>Choose your name</h1>
-<p class="by" style="margin-top:4px">This is what others see on DRED, beside the addons you publish. Your email address is never shown. You choose it once.</p>
-<form method="post" action="/account/name" id="name-form">
-  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="return" value="{{.D.Return}}">
-  {{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
-  <label for="name">Name <small>2 to 32 letters, digits and spaces; your character's name is fine</small></label>
-  <input id="name" name="name" value="{{.D.Name}}" required minlength="2" maxlength="32" autocomplete="nickname" spellcheck="false" autofocus>
-  <p style="margin-top:14px"><button class="btn" type="submit">Use this name</button></p>
-</form>
-<form method="post" action="/signout" style="margin-top:20px"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn ghost" type="submit">Sign out</button></form>
-</div>{{end}}
+{{define "content"}}<section class="name-picker" aria-labelledby="name-title">
+  <h1 id="name-title">Choose your name</h1>
+  <p>This name appears beside the addons you publish. Choose carefully, as you can’t change it later. Your email stays private.</p>
+  <form method="post" action="/account/name" id="name-form">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="return" value="{{.D.Return}}">
+    <label for="name">Public name</label>
+    <input id="name" name="name" value="{{.D.Name}}" required minlength="2" maxlength="32" autocomplete="nickname" spellcheck="false" autofocus aria-describedby="name-hint name-status"{{if .D.Error}} aria-invalid="true"{{end}}>
+    <p id="name-hint">Use 2 to 32 characters, including at least one letter. Your character’s name works too.</p>
+    <p id="name-status" role="status" aria-atomic="true"{{if .D.Error}} class="banner bad"{{end}}>{{.D.Error}}</p>
+  </form>
+  <div class="name-actions">
+    <button class="btn" type="submit" form="name-form">Use this name</button>
+    <form method="post" action="/signout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn ghost" type="submit">Sign out</button></form>
+  </div>
+</section>
+<script src="/static/name.js?v={{assets}}" defer></script>{{end}}

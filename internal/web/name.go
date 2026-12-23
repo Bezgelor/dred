@@ -42,7 +42,7 @@ func checkPublicName(raw string) (name, msg string) {
 // nameless sends a signed-in account without a name to the page that asks for one,
 // and reports whether it did. Signing in or out, the API and fixed files still work.
 func nameless(w http.ResponseWriter, r *http.Request, v *viewer) bool {
-	if v.Pending || v.User.DisplayName != "" || r.URL.Path == "/account/name" || r.URL.Path == "/signout" || r.URL.Path == "/healthz" {
+	if v.Pending || v.User.DisplayName != "" || r.URL.Path == "/account/name" || r.URL.Path == "/account/name/check" || r.URL.Path == "/signout" || r.URL.Path == "/healthz" {
 		return false
 	}
 	for _, p := range []string{"/static/", "/auth/", "/api/", "/app/"} {
@@ -71,6 +71,36 @@ func (s *Server) namePage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "name", "Your name", nameData{Return: safeReturn(r.URL.Query().Get("return"))})
 }
 
+const nameTakenMessage = "Someone here has that name already."
+
+// A check never reserves a name. Saving still checks availability in the UPDATE.
+func (s *Server) nameCheck(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	v := viewerFrom(r)
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	if v == nil || v.User.DisplayName != "" || r.ParseForm() != nil || !s.checkPost(r) {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	name, msg := checkPublicName(r.PostFormValue("name"))
+	if msg == "" {
+		taken, err := s.store.DisplayNameTaken(r.Context(), name)
+		if err != nil {
+			s.log.Error("check display name", "err", err)
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		if taken {
+			msg = nameTakenMessage
+		}
+	}
+	if msg != "" {
+		http.Error(w, msg, http.StatusUnprocessableEntity)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) nameSave(w http.ResponseWriter, r *http.Request) {
 	v := viewerFrom(r)
 	if v == nil {
@@ -87,7 +117,7 @@ func (s *Server) nameSave(w http.ResponseWriter, r *http.Request) {
 	if msg == "" {
 		switch err := s.store.SetDisplayName(r.Context(), v.User.ID, name); {
 		case errors.Is(err, catalog.ErrNameTaken):
-			msg = "Someone here has that name already."
+			msg = nameTakenMessage
 		case errors.Is(err, catalog.ErrConflict): // chosen already, in another tab
 			http.Redirect(w, r, "/account", http.StatusSeeOther)
 			return

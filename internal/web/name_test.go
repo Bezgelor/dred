@@ -80,3 +80,38 @@ func TestFavicon(t *testing.T) {
 		t.Errorf("favicon.svg: %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
 	}
 }
+
+func TestNameAvailability(t *testing.T) {
+	a := newApp(t, nil)
+	staff, b := a.browser(), a.browser()
+	staff.signInStaff()
+	_, page := b.signIn("stub", a.stub, "quiet-1")
+	if !strings.Contains(page, "/static/name.js") || !strings.Contains(page, `role="status"`) {
+		t.Error("missing live name check")
+	}
+	const path = "/account/name/check"
+	for _, who := range []*browser{a.browser(), staff} {
+		if resp, _ := who.post(path, url.Values{"name": {"Mondo"}}); resp.StatusCode != http.StatusForbidden {
+			t.Errorf("lookup outside name selection: %d", resp.StatusCode)
+		}
+	}
+	if resp, _ := b.post(path, url.Values{"name": {"Mondo"}, "csrf": {"bad"}}); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("invalid CSRF: %d", resp.StatusCode)
+	}
+	for _, tc := range []struct{ name, problem string }{
+		{"  Mondo   Zax ", ""}, {"  KAIHANGA ", "already"}, {"DRED", "reserved"}, {"123", "letter"}, {"a", "32"},
+	} {
+		resp, body := b.post(path, url.Values{"name": {tc.name}})
+		want := http.StatusNoContent
+		if tc.problem != "" {
+			want = http.StatusUnprocessableEntity
+		}
+		if resp.StatusCode != want || resp.Header.Get("Cache-Control") != "no-store" ||
+			resp.Header.Get("Access-Control-Allow-Origin") != "" || !strings.Contains(body, tc.problem) {
+			t.Errorf("%q: %d %q", tc.name, resp.StatusCode, body)
+		}
+	}
+	if b.viewer().User.DisplayName != "" {
+		t.Error("checking a name claimed it")
+	}
+}
