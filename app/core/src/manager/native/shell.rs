@@ -16,7 +16,12 @@ fn stopped() -> Error {
     Error::Refused("Windows didn’t finish changing the game files. Close WildStar and try again. Approve the Windows prompt, or choose a writable game folder in Settings.".into())
 }
 
+#[cfg_attr(test, track_caller)]
 fn win<T>(r: WinResult<T>) -> Result<T> {
+    #[cfg(test)]
+    if let Err(e) = &r {
+        eprintln!("Windows call at {} failed with {e}", std::panic::Location::caller());
+    }
     r.map_err(|e| match e.code().0 as u32 {
         0x800704c7 | 0x80004004 => Error::Refused("Windows approval was cancelled. You can try again any time.".into()),
         _ => Error::Refused(format!("{} ({e})", stopped())),
@@ -43,7 +48,11 @@ fn apartment<T: Send>(job: impl FnOnce() -> Result<T> + Send) -> Result<T> {
 }
 
 fn item(path: &Path) -> Result<IShellItem> {
-    let path = HSTRING::from(path.as_os_str());
+    // Archive names use forward slashes. The shell parses display names
+    // more strictly than ordinary filesystem calls. Rejoin each component
+    // with a native separator, keeping the original Windows characters.
+    let native: PathBuf = path.components().collect();
+    let path = HSTRING::from(native.as_os_str());
     // SAFETY: the path lives through the call. No binding context is required.
     win(unsafe { SHCreateItemFromParsingName(&path, None) })
 }
@@ -380,7 +389,7 @@ mod tests {
                 moves.push((from, to.clone()));
             }
             let path = stage.0.clone();
-            apply(&client, &moves, Some(stage), &incoming).unwrap();
+            apply(&client, &moves, Some(stage), &incoming).unwrap_or_else(|e| panic!("placing {version:?}: {e}"));
             assert!(!path.exists());
             assert_eq!(fs::read(&dll).unwrap(), version);
             assert_eq!(fs::read(&doc).unwrap(), version);
