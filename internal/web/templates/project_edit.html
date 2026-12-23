@@ -31,8 +31,13 @@
     <p class="hint">Native client mods only: where players get it. DRED links there and hosts nothing until a release is built from source and reviewed.</p>{{end}}
   </fieldset>
   <fieldset class="sect"><legend>Who can see it</legend>
+    {{if .D.AwaitingFirst}}
+    <input type="hidden" name="state" value="draft">
+    <p>Only you, other owners and staff can see this draft. It becomes public when a moderator approves its first release.</p>
+    {{else}}
     <label for="state">State</label><select id="state" name="state"{{if .D.Lock}} disabled{{end}}>{{range $s := (list "listed" "draft" "archived")}}<option value="{{$s}}"{{if eq $.D.F.State $s}} selected{{end}}>{{$s}}</option>{{end}}{{if or .Viewer.Staff .D.Lock}}<option value="hidden"{{if eq .D.F.State "hidden"}} selected{{end}}>hidden</option>{{end}}</select>
     <p class="hint">{{if .D.Lock}}This project was hidden: a moderator hid this project, and only a moderator can list it again.{{else}}<b>listed</b>: everyone. <b>draft</b>: only you and staff. <b>archived</b>: kept for the record, no longer offered.{{end}}</p>
+    {{end}}
   </fieldset>
   <p class="submit"><button class="btn big" type="submit">Save</button> <a class="btn ghost" href="/p/{{.D.P.ID}}">Cancel</a></p>
 </form>

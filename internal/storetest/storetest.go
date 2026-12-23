@@ -726,6 +726,11 @@ func testDiscoveryListings(t *testing.T, s catalog.Store) {
 
 func testModeration(t *testing.T, s catalog.Store) {
 	owner := seedCatalogue(t, s)
+	for id, want := range map[string]bool{"secret-draft": false, "bezgelor-field-kit": true} {
+		if published, err := s.EverPublished(ctx, id); err != nil || published != want {
+			t.Errorf("%s publication history: %v, %v", id, published, err)
+		}
+	}
 	now := time.Unix(1_800_100_000, 0)
 	if n, err := s.PublishedBy(ctx, owner.ID); err != nil || n != 3 {
 		t.Fatalf("published by owner: %d, %v", n, err)

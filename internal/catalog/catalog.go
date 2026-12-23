@@ -617,6 +617,8 @@ type Store interface {
 	DeleteProjectHook(ctx context.Context, projectID string) error
 	SearchProjects(ctx context.Context, q SearchQuery) ([]Project, int, error)
 	CreateRelease(ctx context.Context, r Release) (Release, error)
+	// EverPublished includes withdrawals after publication but excludes rejected submissions.
+	EverPublished(ctx context.Context, projectID string) (bool, error)
 	Releases(ctx context.Context, projectID string, publishedOnly bool) ([]Release, error)
 	// LatestVersions gives each project's highest published version by channel. A
 	// project with nothing published is left out.

@@ -1743,7 +1743,7 @@ func TestOpenUploadsAndQueue(t *testing.T) {
 	if _, body := player.get("/p/bezgelor-field-kit/v/1.1.14"); !strings.Contains(body, `id="held"`) || !strings.Contains(body, "first release") {
 		t.Errorf("owner's view of a held release:\n%s", body)
 	}
-	for _, path := range []string{"/p/bezgelor-field-kit/v/1.1.14", "/p/bezgelor-field-kit/v/1.1.14/download", "/api/v1/projects/bezgelor-field-kit/releases/1.1.14"} {
+	for _, path := range []string{"/p/bezgelor-field-kit", "/api/v1/projects/bezgelor-field-kit", "/p/bezgelor-field-kit/v/1.1.14", "/p/bezgelor-field-kit/v/1.1.14/download", "/api/v1/projects/bezgelor-field-kit/releases/1.1.14"} {
 		if resp, _ := anon.get(path); resp.StatusCode != http.StatusNotFound {
 			t.Errorf("anonymous %s: %d", path, resp.StatusCode)
 		}
@@ -1806,6 +1806,12 @@ func TestOpenUploadsAndQueue(t *testing.T) {
 		t.Errorf("download after approval: %d", resp.StatusCode)
 	}
 
+	for _, path := range []string{"/p/bezgelor-field-kit", "/api/v1/projects/bezgelor-field-kit", "/projects", "/api/v1/projects"} {
+		if resp, body := anon.get(path); resp.StatusCode != http.StatusOK || !strings.Contains(body, "Bezgelor Field Kit") {
+			t.Errorf("approved project missing from %s: %d", path, resp.StatusCode)
+		}
+	}
+
 	// A second release is held only as a new author's.
 	if resp, _ := player.upload("bezgelor-field-kit", fieldKitZip(t, "1.2.0", "beta"), nil); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("second upload: %d", resp.StatusCode)
@@ -1832,7 +1838,7 @@ func TestOpenUploadsAndQueue(t *testing.T) {
 		t.Errorf("a rejected release shows on the public project page")
 	}
 
-	// An established author (three approved) is held only for a new address.
+	// Establish the author with three published releases.
 	for _, v := range []string{"1.5.0", "1.6.0"} {
 		ver, _ := catalog.ParseVersion(v)
 		if _, err := a.store.CreateRelease(ctx, catalog.Release{ProjectID: "bezgelor-field-kit", Version: ver, Channel: catalog.ChannelRelease, FileSHA256: "00", FileSize: 1,
@@ -1840,6 +1846,30 @@ func TestOpenUploadsAndQueue(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A second upload cannot skip first review, even from an established author.
+	fresh := catalog.Project{ID: "next", Name: "Next", Kind: catalog.KindAddon, State: catalog.StateDraft}
+	if err := a.store.CreateProject(ctx, fresh, []int64{rel.UploadedBy}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := a.store.CreateRelease(ctx, catalog.Release{ProjectID: fresh.ID, Version: v114, Channel: catalog.ChannelRelease,
+		State: catalog.ReleaseChecking, UploadedBy: rel.UploadedBy, CreatedAt: a.now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []catalog.ReleaseState{catalog.ReleaseChecking, catalog.ReleaseHeld, catalog.ReleaseWithdrawn} {
+		if state == catalog.ReleaseHeld {
+			err = a.store.FinishCheck(ctx, first.ID, state, "first release", a.now(), "", nil)
+		} else if state == catalog.ReleaseWithdrawn {
+			err = a.store.SetReleaseState(ctx, first.ID, catalog.ReleaseHeld, state, "rejected", a.now())
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if why, err := a.srvr.holdReasons(ctx, fresh, rel.UploadedBy, "127.0.0.1", false, nil); err != nil || len(why) != 1 || !strings.Contains(why[0], "first release") {
+			t.Errorf("prior upload %s, expected first review: %v %v", state, why, err)
+		}
+	}
+
 	p, _ := a.store.Project(ctx, "bezgelor-field-kit")
 	if why, err := a.srvr.holdReasons(ctx, p, rel.UploadedBy, "127.0.0.1", false, nil); err != nil || len(why) != 0 {
 		t.Errorf("established author, known address: %v %v", why, err)
@@ -2754,11 +2784,25 @@ func TestNewProjectsStayDraftsUntilFirstRelease(t *testing.T) {
 	if err != nil || p.State != catalog.StateDraft {
 		t.Fatalf("a new author's project: %v, %v", p.State, err)
 	}
-	if resp, body := player.post("/p/fresh/edit", url.Values{"name": {"Fresh"}, "license": {"MIT"}, "state": {"listed"}}); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "first release has been approved") {
-		t.Errorf("listing before a release: %d", resp.StatusCode)
+	if _, body := player.get("/p/fresh/edit"); !strings.Contains(body, "Only you, other owners and staff") || strings.Contains(body, `<select id="state"`) {
+		t.Error("edit offers visibility changes before approval")
 	}
-	if resp, _ := a.browser().get("/p/fresh"); resp.StatusCode != http.StatusNotFound {
-		t.Errorf("anonymous sees a draft: %d", resp.StatusCode)
+	for _, state := range []string{"listed", "archived"} {
+		resp, body := player.post("/p/fresh/edit", url.Values{"name": {"Fresh"}, "license": {"MIT"}, "state": {state}})
+		if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "first release has been approved") {
+			t.Errorf("%s before approval: %d", state, resp.StatusCode)
+		}
+	}
+	anon := a.browser()
+	for _, path := range []string{"/p/fresh", "/api/v1/projects/fresh"} {
+		if resp, _ := anon.get(path); resp.StatusCode != http.StatusNotFound {
+			t.Errorf("anonymous %s: %d", path, resp.StatusCode)
+		}
+	}
+	for _, path := range []string{"/projects", "/api/v1/projects", "/u/" + itoa(player.viewer().User.ID)} {
+		if resp, body := anon.get(path); resp.StatusCode != http.StatusOK || strings.Contains(body, "Fresh") {
+			t.Errorf("draft leaked or error at %s: %d", path, resp.StatusCode)
+		}
 	}
 }
 

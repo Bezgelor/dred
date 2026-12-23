@@ -162,9 +162,11 @@ The reply is JSON with the release's `version` and `state` (`published`, or `hel
 body works too, with `channel`, `version` and `changelog` in the query string.
 
 A project's owners (and staff) change its name, credit, texts, links, categories and state from its **Edit** page;
-the id and kind never change. An account that is not staff may create ten projects and may list, draft or archive
-them, but only a moderator hides one or lists it again. A new project is public before anyone has looked at it,
-so the cap and the report form are what stand between a spammer and the catalogue.
+the id and kind never change. Non-staff authors can own up to ten projects, including drafts. New projects
+from these authors are visible only to owners and staff until a moderator approves the first release.
+Further submissions still need that review if earlier ones are pending or rejected. Once approved, the
+project is listed automatically and owners can list, draft or archive it. Only moderators can hide a project
+or restore a hidden one.
 
 ### Admin actions
 

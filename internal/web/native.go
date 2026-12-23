@@ -455,6 +455,14 @@ func (s *Server) renderEdit(w http.ResponseWriter, r *http.Request, status int, 
 	if v := viewerFrom(r); v != nil && v.Staff && d.Native == nil {
 		d.Native = s.loadNativeForm(r.Context(), d.P)
 	}
+	if !viewerFrom(r).Staff && d.P.State == catalog.StateDraft {
+		published, err := s.store.EverPublished(r.Context(), d.P.ID)
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		d.AwaitingFirst = !published
+	}
 	d.F.Known = s.knownCategories(r.Context())
 	if d.Native != nil {
 		d.Recipes = nativeRecipes

@@ -42,11 +42,11 @@ func (s *Server) holdReasons(ctx context.Context, p catalog.Project, actor int64
 		return nil, nil
 	}
 	var why []string
-	have, err := s.store.Releases(ctx, p.ID, false)
+	published, err := s.store.EverPublished(ctx, p.ID)
 	if err != nil {
 		return nil, err
 	}
-	if len(have) == 0 {
+	if !published {
 		why = append(why, "the project's first release")
 	}
 	n, err := s.store.PublishedBy(ctx, actor)

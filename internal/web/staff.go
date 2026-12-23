@@ -158,8 +158,7 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 	s.renderNew(w, r, http.StatusUnprocessableEntity, f)
 }
 
-// maxProjectsPerAuthor caps what one account that is not staff may create,
-// since a new project is public before anyone has looked at it.
+// Drafts count toward the cap so a single account cannot reserve unlimited names.
 const maxProjectsPerAuthor = 10
 
 // checkNewProject holds a non-staff author to the rules for creating a project:
@@ -517,9 +516,10 @@ func (s *Server) editableProject(w http.ResponseWriter, r *http.Request) (catalo
 }
 
 type editData struct {
-	P    catalog.Project
-	F    projectForm
-	Lock bool // a hidden project's state is for moderators to change
+	P             catalog.Project
+	F             projectForm
+	Lock          bool // a hidden project's state is for moderators to change
+	AwaitingFirst bool
 	// Screenshots, managed on the same page with forms of their own.
 	Shots     []catalog.Screenshot
 	ShotError string
@@ -585,12 +585,12 @@ func (s *Server) editSave(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusUnprocessableEntity, "State: listed, draft or archived. A moderator hides a project.")
 		return
 	}
-	if !viewerFrom(r).Staff && !lock && np.State == catalog.StateListed && p.State != catalog.StateListed {
-		if pub, rerr := s.store.Releases(r.Context(), p.ID, true); rerr != nil {
+	if !viewerFrom(r).Staff && !p.State.Public() && np.State.Public() {
+		if published, rerr := s.store.EverPublished(r.Context(), p.ID); rerr != nil {
 			s.serverError(w, r, rerr)
 			return
-		} else if len(pub) == 0 {
-			fail(http.StatusUnprocessableEntity, "State: a project is listed once its first release has been approved.")
+		} else if !published {
+			fail(http.StatusUnprocessableEntity, "This project stays private until its first release has been approved.")
 			return
 		}
 	}

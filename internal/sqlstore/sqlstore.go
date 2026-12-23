@@ -1128,6 +1128,12 @@ func (s *Store) SetNativeBuild(ctx context.Context, nb catalog.NativeBuild) erro
 	return err
 }
 
+func (s *Store) EverPublished(ctx context.Context, projectID string) (bool, error) {
+	var published bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM releases WHERE project_id = ? AND published_at > 0)`, projectID).Scan(&published)
+	return published, err
+}
+
 func (s *Store) Releases(ctx context.Context, projectID string, publishedOnly bool) ([]catalog.Release, error) {
 	q := `SELECT ` + releaseCols + ` FROM releases r WHERE r.project_id = ?`
 	if publishedOnly {
