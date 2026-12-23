@@ -1,0 +1,48 @@
+{{define "content"}}
+<div class="git-setup">
+  <p class="by crumbs"><a href="/p/{{.D.ID}}">{{.D.Name}}</a> &#8250; Connect Git</p>
+  <h1>Connect Git</h1>
+  <p>Push to <a href="{{.ForgeURL}}/{{.D.ForgeRepo}}">{{.D.ForgeRepo}}</a> over HTTPS. Your browser handles sign-in. Never enter your {{.Site}} or Bezgelor password at a Git prompt.</p>
+  <p class="banner"><b>Use a computer you trust.</b> Authorizing the helper gives it your full forge permissions across all your repositories. For access to just one project, use a <a href="{{.ForgeURL}}/user/settings/applications">restricted token</a> instead.</p>
+
+  {{if not .Viewer.User.Handle}}<p><a class="btn" href="/account/handle?return=/p/{{.D.ID}}/git">Choose a forge handle</a> You’ll need one before your first push.</p>{{end}}
+  <h2>1. Set up this computer</h2>
+  <p>Choose your system and run the commands once. They configure Git for <span class="mono">{{.ForgeURL}}</span> only.</p>
+  <details name="system" id="windows">
+    <summary>Windows</summary>
+    <p>Use <a href="https://gitforwindows.org/">Git for Windows</a> with Git Credential Manager enabled. Run these commands in PowerShell or Git Bash.</p>
+    <pre><code id="manager">git config --global credential.{{.ForgeURL}}.provider generic
+git config --global credential.{{.ForgeURL}}.oauthClientId e90ee53c-94e2-48ac-9358-a874fb9e0662
+git config --global credential.{{.ForgeURL}}.oauthAuthorizeEndpoint /login/oauth/authorize
+git config --global credential.{{.ForgeURL}}.oauthTokenEndpoint /login/oauth/access_token
+git config --global credential.{{.ForgeURL}}.oauthUseClientAuthHeader false</code></pre>
+  </details>
+  <details name="system" id="unix">
+    <summary>Linux and macOS</summary>
+    <p>Install <a href="https://github.com/hickford/git-credential-oauth#installation">git-credential-oauth</a> first. On Ubuntu or Debian use <code>sudo apt install git-credential-oauth</code>. On a Mac with Homebrew use <code>brew install git-credential-oauth</code>.</p>
+    <p>Run these commands in Terminal. Git will keep the token in memory for two hours.</p>
+    <pre><code id="oauth">git config --global --replace-all credential.{{.ForgeURL}}.helper ''
+git config --global --add credential.{{.ForgeURL}}.helper 'cache --timeout 7200'
+git config --global --add credential.{{.ForgeURL}}.helper oauth
+git config --global credential.{{.ForgeURL}}.oauthClientId a4792ccc-144e-407e-86c9-5e7d8d9c3269
+git config --global credential.{{.ForgeURL}}.oauthAuthURL /login/oauth/authorize
+git config --global credential.{{.ForgeURL}}.oauthTokenURL /login/oauth/access_token</code></pre>
+  </details>
+  <h2>2. Clone your project</h2>
+  <p>In the folder where you keep your projects, run these commands.</p>
+  <pre><code id="clone">git clone {{.ForgeURL}}/{{.D.ForgeRepo}}.git
+cd {{.D.ID}}</code></pre>
+  <details>
+    <summary>Already have a local copy?</summary>
+    <p>If <code>origin</code> already points to this forge repository over HTTPS, skip this step. To switch from SSH, run this inside the repository.</p>
+    <pre><code>git remote set-url origin {{.ForgeURL}}/{{.D.ForgeRepo}}.git</code></pre>
+  </details>
+  <h2>3. Approve in your browser</h2>
+  <p>Git opens your browser on the first private clone or push. Choose {{.Site}} on the forge, sign in as usual and authorize the Git helper. Return to your terminal. After committing your changes, run <code>git push</code>.</p>
+  <details>
+    <summary>Git asks for a password or opens the wrong account</summary>
+    <p>Check <code>git remote -v</code> and the helper installation. Remove any saved credentials for this forge from your credential manager, then try again. You can <a href="{{.ForgeURL}}/user/settings/applications">revoke access</a> or <a href="{{.ForgeURL}}/user/settings/keys">use SSH keys</a> instead.</p>
+  </details>
+</div>
+<script defer src="/static/connect-git.js?v={{assets}}"></script>
+{{end}}

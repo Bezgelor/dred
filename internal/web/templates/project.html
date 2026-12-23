@@ -10,6 +10,7 @@
     {{if $p.Summary}}<p class="desc summary">{{$p.Summary}}</p>{{end}}
   </div>
   <div class="act">{{if $p.Discovery}}{{with $p.ExternalURL}}<a class="btn big" href="{{.}}" rel="nofollow noopener noreferrer">Author's page</a><small>leaves DRED</small>{{end}}{{end}}{{with .D.Install}}<a class="btn big" id="install" href="{{.}}">Install</a><small>with the <a href="/get">DRED app</a></small>{{end}}{{with .D.Current}}<a class="btn {{if $.D.Install}}ghost{{else}}big{{end}}" href="/p/{{$p.ID}}/v/{{.Version}}/download">Download {{.Version}}</a><small>{{.Channel}} · {{bytes .FileSize}}</small>{{end}}
+    {{if .D.ConnectGit}}<a class="btn ghost" href="/p/{{$p.ID}}/git">Connect Git</a>{{end}}
     {{if .D.CanUpload}}<a class="btn ghost" href="/p/{{$p.ID}}/upload">Upload release</a><a class="btn ghost" href="/p/{{$p.ID}}/import">Import from GitHub</a><a class="btn ghost" href="/p/{{$p.ID}}/tokens">Upload tokens</a>{{end}}
     {{if .D.CanEdit}}<a class="btn ghost" href="/p/{{$p.ID}}/edit">Edit</a>{{end}}</div>
 </div>

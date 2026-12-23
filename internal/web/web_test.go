@@ -4567,3 +4567,48 @@ func TestRepositoryFooter(t *testing.T) {
 		t.Errorf("GitHub mark: %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
 	}
 }
+
+func TestConnectGit(t *testing.T) {
+	ff := &fakeForge{private: map[string]bool{}}
+	fs := httptest.NewServer(ff)
+	defer fs.Close()
+	a := newApp(t, func(c *config.Config) {
+		c.OpenUploads = true
+		c.DataDir = t.TempDir()
+		c.Forge = config.Forge{URL: fs.URL, Token: "forge-admin", Org: "projects", ClientSecret: strings.Repeat("k", 40), SourceName: "DRED", SourceID: 7}
+	})
+	owner, staff, anon := a.browser(), a.browser(), a.browser()
+	staff.signInStaff()
+	owner.signIn("stub", a.stub, "player-7")
+	owner.enrol("player-7")
+	for _, tc := range []struct{ id, host string }{{"mine", "forge"}, {"outside", ""}} {
+		if resp, body := owner.post("/projects", url.Values{"id": {tc.id}, "name": {"Name " + tc.id}, "kind": {"addon"}, "license": {"MIT"}, "host": {tc.host}}); resp.StatusCode != 303 {
+			t.Fatalf("create %s: %d %s", tc.id, resp.StatusCode, body)
+		}
+	}
+	for _, tc := range []struct {
+		who  *browser
+		id   string
+		want bool
+	}{{owner, "mine", true}, {staff, "mine", false}, {anon, "mine", false}, {owner, "outside", false}} {
+		path := "/p/" + tc.id
+		_, body := tc.who.get(path)
+		if strings.Contains(body, `href="`+path+`/git"`) != tc.want {
+			t.Errorf("Connect Git link for %s, want %t", path, tc.want)
+		}
+		resp, body := tc.who.get(path + "/git")
+		if (resp.StatusCode == 200) != tc.want {
+			t.Errorf("setup for %s: %d, want visible %t", path, resp.StatusCode, tc.want)
+		}
+		if tc.want {
+			for _, part := range []string{"Connect Git", "/account/handle?return=", "git clone " + fs.URL + "/projects/mine.git", "Windows", "Linux", "macOS", "oauthClientId", "/login/oauth/authorize", "/login/oauth/access_token", "/user/settings/applications", "/user/settings/keys", "/static/connect-git.js"} {
+				if !strings.Contains(body, part) {
+					t.Errorf("missing %q", part)
+				}
+			}
+			if strings.Contains(body, "forge-admin") || strings.Contains(body, strings.Repeat("k", 40)) {
+				t.Error("setup exposes a secret")
+			}
+		}
+	}
+}

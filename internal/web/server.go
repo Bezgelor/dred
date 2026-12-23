@@ -184,6 +184,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", s.home)
 	mux.HandleFunc("GET /projects", s.browse)
 	mux.HandleFunc("GET /p/{id}", s.project)
+	mux.HandleFunc("GET /p/{id}/git", s.publisher(s.connectGit))
 	mux.HandleFunc("GET /p/{id}/v/{version}", s.release)
 	mux.HandleFunc("GET /p/{id}/v/{version}/download", s.limited(s.download))
 	mux.HandleFunc("GET /p/{id}/v/{version}/build.log", s.limited(s.buildLog))
