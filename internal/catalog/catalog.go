@@ -549,6 +549,9 @@ type Store interface {
 	UserByIdentity(ctx context.Context, provider, subject string) (User, error)
 	CreateUserWithIdentity(ctx context.Context, u User, id Identity) (User, error)
 	LinkIdentity(ctx context.Context, id Identity) error
+	// LinkUnfinishedIdentity moves a freshly authenticated sign-in from an empty
+	// signup to an existing account. It returns the retired signup's ID for audit.
+	LinkUnfinishedIdentity(ctx context.Context, id Identity) (int64, error)
 	// UpdateIdentityEmail records the verified address an identity has now, and
 	// reports whether it was another one before.
 	UpdateIdentityEmail(ctx context.Context, provider, subject, email string) (bool, error)

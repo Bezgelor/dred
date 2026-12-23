@@ -121,9 +121,13 @@ transaction under an advisory lock, so two servers starting together take turns.
 ### Accounts and roles
 
 An account is keyed on provider plus subject. Email is recorded, and follows the
-provider at each sign-in, but is never used to find or merge accounts. Two
-providers make two accounts, and the only way to join them is an explicit link from the account page, made while
-signed in. The roles are:
+provider at each sign-in, but is never used to find or merge accounts. To add a sign-in method,
+sign in to your existing DRED account, choose **Link** on the account page and authenticate with the
+other provider. If you previously stopped at **Choose your name**, this retires the empty signup and
+ends its sessions. Your original account keeps its projects, roles and two-step verification.
+Completed accounts stay separate.
+
+The roles are
 
 - `dred.publish`
 - `dred.moderate`: this role or `dred.admin` is required to create projects and upload when open uploads are off

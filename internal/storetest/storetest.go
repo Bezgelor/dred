@@ -24,6 +24,7 @@ func Run(t *testing.T, open func(t *testing.T) catalog.Store) {
 		fn   func(t *testing.T, s catalog.Store)
 	}{
 		{"IdentitiesAreKeyedOnProviderAndSubject", testIdentitiesAreKeyedOnProviderAndSubject},
+		{"LinkUnfinishedIdentity", testLinkUnfinishedIdentity},
 		{"Roles", testRoles},
 		{"SessionsAndLoginStates", testSessionsAndLoginStates},
 		{"ProjectsAndReleases", testProjectsAndReleases},
@@ -141,6 +142,57 @@ func testIdentitiesAreKeyedOnProviderAndSubject(t *testing.T, s catalog.Store) {
 	ids, err := s.Identities(ctx, a.ID)
 	if err != nil || len(ids) != 3 {
 		t.Fatalf("identities of a: %v, %v", ids, err)
+	}
+}
+
+func testLinkUnfinishedIdentity(t *testing.T, s catalog.Store) {
+	owner := seedCatalogue(t, s)
+	now := time.Unix(1_800_100_000, 0)
+	for _, kind := range []string{"named", "banned", "role", "owner", "two-step", "handle", "terms", "second login", "unverified", "empty"} {
+		t.Run(kind, func(t *testing.T) {
+			id := catalog.Identity{Provider: "bezgelor", Subject: kind, EmailVerified: true, CreatedAt: now}
+			u, err := s.CreateUserWithIdentity(ctx, catalog.User{CreatedAt: now}, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch kind {
+			case "named":
+				err = s.SetDisplayName(ctx, u.ID, "Someone")
+			case "banned":
+				err = s.SetBanned(ctx, u.ID, true)
+			case "role":
+				err = s.GrantRole(ctx, u.ID, catalog.RoleAdmin, 0)
+			case "owner":
+				err = s.AddProjectOwner(ctx, "secret-draft", u.ID)
+			case "two-step":
+				_, err = s.BeginTwoStep(ctx, u.ID, "secret", now)
+			case "handle":
+				err = s.SetHandle(ctx, u.ID, "someone")
+			case "terms":
+				err = s.AcceptTerms(ctx, u.ID, "1", now)
+			case "second login":
+				err = s.LinkIdentity(ctx, catalog.Identity{Provider: "other", Subject: "extra", UserID: u.ID, CreatedAt: now})
+			case "unverified":
+				id.EmailVerified = false
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			id.UserID = owner.ID
+			old, err := s.LinkUnfinishedIdentity(ctx, id)
+			want := u.ID
+			if kind == "empty" {
+				if err != nil || old != u.ID {
+					t.Fatalf("link: %d, %v", old, err)
+				}
+				want = owner.ID
+			} else if !errors.Is(err, catalog.ErrConflict) {
+				t.Fatalf("expected conflict, got %v", err)
+			}
+			if got, err := s.UserByIdentity(ctx, id.Provider, id.Subject); err != nil || got.ID != want || got.Banned != (kind == "banned") {
+				t.Fatalf("account after link: %d, banned %v, %v", got.ID, got.Banned, err)
+			}
+		})
 	}
 }
 

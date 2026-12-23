@@ -4,13 +4,20 @@
   <form method="post" action="/account/name" id="name-form">
     <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="return" value="{{.D.Return}}">
     <label for="name">Public name</label>
-    <input id="name" name="name" value="{{.D.Name}}" required minlength="2" maxlength="32" autocomplete="nickname" spellcheck="false" autofocus aria-describedby="name-hint name-status"{{if .D.Error}} aria-invalid="true"{{end}}>
+    <div class="name-field">
+      <input id="name" name="name" value="{{.D.Name}}" required minlength="2" maxlength="32" autocomplete="nickname" spellcheck="false" autofocus aria-describedby="name-hint name-status"{{if .D.Error}} aria-invalid="true"{{end}}>
+      <svg class="name-mark" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+        <path class="check" d="m5 12 5 5 9-10"/>
+        <path class="cross" d="M6 6l12 12M18 6 6 18"/>
+      </svg>
+    </div>
     <p id="name-hint">Use 2 to 32 characters, including at least one letter. Your character’s name works too.</p>
     <p id="name-status" role="status" aria-atomic="true"{{if .D.Error}} class="banner bad"{{end}}>{{.D.Error}}</p>
   </form>
   <div class="name-actions">
     <button class="btn" type="submit" form="name-form">Use this name</button>
-    <form method="post" action="/signout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn ghost" type="submit">Sign out</button></form>
+    <form method="post" action="/signout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn ghost" type="submit" name="switch" value="1">Sign out</button></form>
   </div>
+  <p class="name-existing"><b>Already have a DRED account?</b> Sign out, then sign in with your original login. On your account page, choose <b>Link</b> for the provider you want to add.</p>
 </section>
 <script src="/static/name.js?v={{assets}}" defer></script>{{end}}

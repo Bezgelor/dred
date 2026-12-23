@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"dred/internal/config"
 )
 
 func TestCheckPublicName(t *testing.T) {
@@ -113,5 +115,49 @@ func TestNameAvailability(t *testing.T) {
 	}
 	if b.viewer().User.DisplayName != "" {
 		t.Error("checking a name claimed it")
+	}
+}
+
+func TestLinkUnfinishedSignup(t *testing.T) {
+	a := newApp(t, func(c *config.Config) { c.Admins = []string{"local:Kaihanga"} })
+	old, local, next := a.browser(), a.browser(), a.browser()
+	old.signIn("stub", a.stub, "quiet-1")
+	u := addLocal(t, a, "Kaihanga", "a long enough password")
+	if resp, _ := old.get("/auth/other/login?link=1"); resp.Header.Get("Location") != "/account/name" {
+		t.Fatal("unfinished signup can initiate a link")
+	}
+	credentials := url.Values{"name": {"Kaihanga"}, "password": {"a long enough password"}}
+	local.post("/signin/local", credentials)
+	local.enrol("Kaihanga")
+	createFieldKit(t, local, "draft")
+	local.post("/signout", url.Values{})
+	local.signIn("stub", a.stub, "quiet-1")
+	if resp, _ := local.post("/signout", url.Values{"switch": {"1"}}); resp.Header.Get("Location") != "/signin?return=/account" {
+		t.Fatal("account switch did not lead to sign-in")
+	}
+	local.post("/signin/local", credentials)
+	if resp, _ := local.get("/auth/stub/login?link=1"); resp.Header.Get("Location") != "/signin" {
+		t.Fatal("pending two-step session can initiate a link")
+	}
+	local.post("/signin/2fa", url.Values{"code": {a.code(a.secrets["Kaihanga"])}})
+	a.stub.AutoLogin = "quiet-1"
+	if resp, _ := local.follow("/auth/stub/login?link=1"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("link from local account: %d", resp.StatusCode)
+	}
+	if old.viewer() != nil {
+		t.Fatal("unfinished signup session survived linking")
+	}
+	if _, body := next.signIn("stub", a.stub, "quiet-1"); !strings.Contains(body, `id="two-step"`) {
+		t.Fatal("linked sign-in skipped two-step verification")
+	}
+	next.post("/signin/2fa", url.Values{"code": {a.code(a.secrets["Kaihanga"])}})
+	if v := next.viewer(); v == nil || v.User.ID != u.ID || v.User.DisplayName != "Kaihanga" || !v.Admin || v.Pending {
+		t.Fatal("provider did not reach the original account")
+	}
+	if _, body := next.get("/account"); !strings.Contains(body, "<td>local</td>") || !strings.Contains(body, "<td>stub</td>") {
+		t.Fatal("expected both sign-in methods")
+	}
+	if resp, _ := next.get("/p/bezgelor-field-kit/edit"); resp.StatusCode != http.StatusOK {
+		t.Fatal("lost access to draft")
 	}
 }

@@ -49,6 +49,10 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/signin", http.StatusSeeOther)
 			return
 		}
+		if v.User.DisplayName == "" {
+			http.Redirect(w, r, "/account/name", http.StatusSeeOther)
+			return
+		}
 		ls.LinkUserID, ls.ReturnTo = v.User.ID, "/account"
 	}
 	target, err := p.AuthURL(r.Context(), ls.State, ls.Nonce, auth.Challenge(ls.Verifier), s.redirectURI(p.Name()))
@@ -127,12 +131,19 @@ func (s *Server) authCallback(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) finishLink(w http.ResponseWriter, r *http.Request, p auth.Provider, ls catalog.LoginState, c auth.Claims) {
 	v := viewerFrom(r)
-	if v == nil || v.User.ID != ls.LinkUserID {
+	if v == nil || v.User.DisplayName == "" || v.User.ID != ls.LinkUserID {
 		s.errorPage(w, r, http.StatusBadRequest, "Link failed", "You are no longer signed in as the account that asked for this link.")
 		return
 	}
-	err := s.store.LinkIdentity(r.Context(), catalog.Identity{Provider: p.Name(), Subject: c.Subject, UserID: v.User.ID,
-		Email: c.Email, EmailVerified: c.EmailVerified, CreatedAt: s.now()})
+	id := catalog.Identity{Provider: p.Name(), Subject: c.Subject, UserID: v.User.ID,
+		Email: c.Email, EmailVerified: c.EmailVerified, CreatedAt: s.now()}
+	err := s.store.LinkIdentity(r.Context(), id)
+	var detail string
+	if errors.Is(err, catalog.ErrConflict) {
+		var old int64
+		old, err = s.store.LinkUnfinishedIdentity(r.Context(), id)
+		detail = "unfinished signup " + itoa(old)
+	}
 	if errors.Is(err, catalog.ErrConflict) {
 		s.errorPage(w, r, http.StatusConflict, "Already linked", "That "+p.Label()+" account already belongs to a DRED account. Accounts are never merged.")
 		return
@@ -141,7 +152,7 @@ func (s *Server) finishLink(w http.ResponseWriter, r *http.Request, p auth.Provi
 		s.serverError(w, r, err)
 		return
 	}
-	s.audit(r, v.User.ID, "identity.link", p.Name()+":"+c.Subject, "")
+	s.audit(r, v.User.ID, "identity.link", p.Name()+":"+c.Subject, detail)
 	http.Redirect(w, r, "/account", http.StatusSeeOther)
 }
 
@@ -296,6 +307,10 @@ func (s *Server) signout(w http.ResponseWriter, r *http.Request) {
 		s.audit(r, v.User.ID, "signout", "", "")
 	}
 	s.setCookie(w, sessionCookie, "", "/", -1, http.SameSiteLaxMode)
+	if r.PostFormValue("switch") == "1" {
+		http.Redirect(w, r, "/signin?return=/account", http.StatusSeeOther)
+		return
+	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 

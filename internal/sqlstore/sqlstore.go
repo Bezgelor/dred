@@ -239,7 +239,7 @@ func (s *Store) DisplayNameTaken(ctx context.Context, name string) (bool, error)
 // Names are not unique in the database, as other providers' names may repeat, so two
 // people choosing the same one in the same instant may both get it.
 func (s *Store) SetDisplayName(ctx context.Context, userID int64, name string) error {
-	err := oneRow(s.db.ExecContext(ctx, `UPDATE users SET display_name = ? WHERE id = ? AND display_name = ''
+	err := oneRow(s.db.ExecContext(ctx, `UPDATE users SET display_name = ? WHERE id = ? AND display_name = '' AND banned = 0
 		AND NOT `+displayNameTaken, name, userID, name))
 	if !errors.Is(err, catalog.ErrNotFound) {
 		return err
@@ -316,6 +316,48 @@ func (s *Store) insertIdentity(ctx context.Context, ex interface {
 
 func (s *Store) LinkIdentity(ctx context.Context, id catalog.Identity) error {
 	return s.insertIdentity(ctx, s.db, id)
+}
+
+func (s *Store) LinkUnfinishedIdentity(ctx context.Context, id catalog.Identity) (int64, error) {
+	if id.Provider == "local" || !id.EmailVerified {
+		return 0, catalog.ErrConflict
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	// Keep the unused ID for audit history and invalidate even a sign-in
+	// already in flight. Never transfer sessions or account privileges.
+	var old int64
+	err = tx.QueryRowContext(ctx, `UPDATE users SET email = '', banned = 1
+		WHERE id = (SELECT user_id FROM identities WHERE provider = ? AND subject = ?)
+		AND banned = 0 AND display_name = '' AND handle = '' AND terms_version = ''
+		AND (SELECT COUNT(*) FROM identities WHERE user_id = users.id) = 1
+		AND NOT EXISTS (SELECT 1 FROM roles WHERE user_id = users.id)
+		AND NOT EXISTS (SELECT 1 FROM project_owners WHERE user_id = users.id)
+		AND NOT EXISTS (SELECT 1 FROM two_step WHERE user_id = users.id)
+		AND EXISTS (SELECT 1 FROM users dest WHERE dest.id = ? AND dest.banned = 0 AND dest.display_name <> '')
+		AND NOT EXISTS (SELECT 1 FROM identities WHERE user_id = ? AND provider = ?)
+		RETURNING id`, id.Provider, id.Subject, id.UserID, id.UserID, id.Provider).Scan(&old)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, catalog.ErrConflict
+	}
+	if err != nil {
+		return 0, err
+	}
+	if err := oneRow(tx.ExecContext(ctx, `UPDATE identities SET user_id = ?, email = ?, email_verified = 1, created_at = ?
+		WHERE provider = ? AND subject = ? AND user_id = ?`, id.UserID, id.Email, unix(id.CreatedAt), id.Provider, id.Subject, old)); err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, old); err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM login_states WHERE link_user_id = ?`, old); err != nil {
+		return 0, err
+	}
+	return old, tx.Commit()
 }
 
 func (s *Store) UpdateIdentityEmail(ctx context.Context, provider, subject, email string) (bool, error) {
