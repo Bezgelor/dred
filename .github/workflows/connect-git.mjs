@@ -108,7 +108,7 @@ async function setup(){
  const selector=windows?"#manager":"#oauth";
  await page.click("pre:has("+selector+") + button");
  const text=await page.evaluate(()=>navigator.clipboard.readText());
- assert.equal(text,await page.textContent(selector));
+ assert.equal(text.replaceAll("\r\n","\n"),await page.textContent(selector));
  assert(text.split("\n").every(line=>line.startsWith("git config --global ") && line.includes("credential."+f+".")));
  const shell=windows?"powershell.exe":"bash";
  const opts=windows?["-NoProfile","-NonInteractive","-Command"]:["-ec"];
