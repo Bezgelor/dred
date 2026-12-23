@@ -46,6 +46,7 @@ async function firstStart() {
     await until("optional client", () => !next.disabled && !byId("setup-error").textContent);
     button("#client-rows", "Use").click();
     await until("client", () => byId("client-dir").textContent.endsWith("Client64"));
+    check(byId("client-warning").hidden && byId("wsmod-settings").hidden, "writable client should not need approval");
     await tell("link");
     check(!byId("view-setup").hidden && byId("view-page").hidden, "a link interrupted setup");
     await picture("folders");

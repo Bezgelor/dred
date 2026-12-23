@@ -21,6 +21,23 @@ You need Rust 1.93 or newer, Node with npm, and Tauri's system libraries (on Lin
 Use Show DRED in the tray menu or open DRED again to restore it. Closing the window or choosing Quit exits.
 On Linux, DRED needs `gdbus` and a panel that displays AppIndicators to minimize to the tray.
 
+### Protected WildStar folders on Windows
+
+Run DRED normally. If Windows protects the selected game folder, the wizard and Settings
+show a warning. Regular addons still go into the player's Addons folder. Start native mod
+updates yourself from **My Addons**. Background checks leave them pending and record why
+in Activity. Windows may ask for approval more than once, including when creating a folder
+or restoring files after a cancelled operation.
+
+After installing WSMod, choose **Allow file creation** if prompted so the game can create
+and rotate its settings. You can choose **Later** and return to **Settings → Client folder →
+Allow WSMod settings**. This grants your Windows account permission to create files directly
+in `Client64\wsmod`. It leaves the permissions on `Client64`, existing files and subfolders
+unchanged. The permission remains on the folder while it exists, including after removal
+of the mod. Existing read-only settings may still need attention from an administrator.
+
+### Build commands
+
 ```sh
 npm install                 # TypeScript, for the UI
 npm run build               # src/*.ts into ui/js/

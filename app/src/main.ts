@@ -24,7 +24,7 @@ interface Mod { upstream: boolean; project: string; name: string; version: strin
 interface Prefs { minimize_to_tray: boolean; check_hours: number; auto_update: boolean; auto_native: boolean; channel: string; keep_backups: number; delete_saves: boolean }
 interface Trouble { project: string; missing: string[]; changed: string[] }
 interface Withdrawn { project: string; name: string; version: string; reason: string }
-interface Overview { server: string; addons_dir: string | null; addons_warning: string | null; client_dir: string | null; mods: Mod[]; mod_trouble: Trouble[]; wine: boolean; prefs: Prefs; installed: Installed[]; outdated: Outdated[]; client_api: number; version: string; self_update: boolean }
+interface Overview { server: string; addons_dir: string | null; addons_warning: string | null; client_dir: string | null; client_warning: string | null; wsmod_settings: boolean; mods: Mod[]; mod_trouble: Trouble[]; wine: boolean; prefs: Prefs; installed: Installed[]; outdated: Outdated[]; client_api: number; version: string; self_update: boolean }
 interface Outdated { folder: string; api: number }
 interface NewApp { version: string; notes: string }
 interface Candidate { path: string; source: string; exists: boolean }
@@ -136,7 +136,7 @@ async function busy(b: HTMLButtonElement | null, run: () => Promise<unknown>, qu
   }
 }
 
-let state: Overview = { server: "", addons_dir: null, addons_warning: null, client_dir: null, mods: [], mod_trouble: [], wine: false, prefs: { minimize_to_tray: false, check_hours: 1, auto_update: false, auto_native: false, channel: "release", keep_backups: 3, delete_saves: false }, installed: [], outdated: [], client_api: 0, version: "", self_update: false };
+let state: Overview = { server: "", addons_dir: null, addons_warning: null, client_dir: null, client_warning: null, wsmod_settings: false, mods: [], mod_trouble: [], wine: false, prefs: { minimize_to_tray: false, check_hours: 1, auto_update: false, auto_native: false, channel: "release", keep_backups: 3, delete_saves: false }, installed: [], outdated: [], client_api: 0, version: "", self_update: false };
 let updates: Update[] = [];
 let listings: Listing[] = []; // what the server lists for the installed addons
 let withdrawn: Withdrawn[] = []; // installed native mods whose version DRED pulled
@@ -169,6 +169,9 @@ async function refresh(): Promise<void> {
   $("server").textContent = state.server;
   $("self-update").hidden = state.self_update;
   $("client-dir").textContent = state.client_dir;
+  $("client-warning").textContent = state.client_warning;
+  $("client-warning").hidden = !state.client_warning;
+  $("wsmod-settings").hidden = !state.wsmod_settings;
   $("addons-dir").textContent = state.addons_warning ? "" : state.addons_dir;
   render();
 }
@@ -488,7 +491,29 @@ async function installMod(id: string, version: string | null, channel: string, a
   log(`Installing ${id}…`);
   const done = await call<string>("install_mod", { id, channel, version, agreed });
   await refresh();
+  if (id === "wsmod" && state.wsmod_settings) offerSettings();
   log(`Installed ${done}.${modOf(id)?.held ? " It stays at this version until you ask for updates again." : ""}`, "ok");
+}
+
+function offerSettings(): void {
+  const box = el("dialog", "consent") as HTMLDialogElement;
+  box.setAttribute("aria-label", "WSMod settings");
+  box.append(
+    el("div", "nm big", "Let WSMod save your settings?"),
+    el("p", "", "WSMod needs to create settings and backup files when you play. Windows will ask for administrator approval to let your account create files directly in this folder:"),
+    el("div", "card", el("b", "path", `${state.client_dir}\\wsmod`)),
+    el("p", "", "This permission stays in place for your account. It does not apply to Client64 or any subfolders. You can also do this later in Settings."),
+    el("div", "line end", button("Later", "btn ghost", async () => box.close()),
+      button("Allow file creation", "btn", async () => {
+        box.close();
+        await call("allow_wsmod_settings");
+        await refresh();
+        log("WSMod can now save settings in its folder.", "ok");
+      })),
+  );
+  box.addEventListener("close", () => box.remove());
+  document.body.append(box);
+  box.showModal();
 }
 
 async function switchMod(m: Mod): Promise<void> {
@@ -565,6 +590,7 @@ async function askMod(id: string, version: string | null, channel: string): Prom
         const managed = await call<string>("adopt_mod", { id, offer });
         if (details?.project.id === id) details.local = null;
         await refresh();
+        if (id === "wsmod" && state.wsmod_settings) offerSettings();
         log(`Managing ${managed}. Your files are unchanged.`, "ok");
       } else {
         await installMod(id, r.version, channel, r.files.map((f) => f.name));
@@ -589,6 +615,8 @@ async function askMod(id: string, version: string | null, channel: string): Prom
       el("div", "card", kv("Built by", "DRED, from source"), kv("Source", p.links.source ? button("read it ↗", "name", () => openLink(p.links.source)) : "–"), kv("Tag and commit", b ? button(`${b.tag} · ${b.commit.slice(0, 7)}`, "name", () => openLink(b.commit_url || p.links.source)) : "–")),
       el("div", "card", kv("Signature", "valid"), kv("Read by a person", "yes, every version"), kv("Licence", p.license || "–"))),
     el("div", "card", el("div", "dim", offer ? "Files to manage in " : "Files it places in ", el("b", "", offer?.client ?? state.client_dir), ":"), ...files.map((f) => kv(f.name, `${had.size && !had.has(f.name) ? "new · " : ""}${size(f.size)}`)), el("div", "dim", github ? "DRED will check its signed release and recheck your DLL without replacing it. Future updates use DRED builds. Removing the mod removes only the listed file." : offer ? "DRED will download the signed release to verify your files. It will keep this version in place. Future updates follow your settings. Removing the mod removes the listed files." : "If a file of that name is already there, DRED stops and changes nothing. Removing the mod takes these files away again.")),
+    ...(state.client_warning ? [el("div", "card hot", state.client_warning,
+      p.id === "wsmod" && !state.wine ? " You can separately allow your account to create files in Client64\\wsmod." : "")] : []),
     ...(hint ? [el("div", "card", el("div", "dim", "The game runs under Wine or Proton here, which needs this setting to load the mod. In Steam, put it in the launch options before %command%."), el("code", "", hint))] : []),
     el("label", "fits", tick, "I understand this runs outside the sandbox, and I trust this mod"),
     el("div", "line end", button("Cancel", "btn ghost", async () => box.close()), go),
@@ -618,6 +646,7 @@ function modRow(m: Mod, l: Omit<Listing, "project"> | undefined): HTMLElement {
     m.disabled ? chip("Off", "t-warn") : chip("On", "t-ok"),
     m.held && chip("Kept at this version", "t-warn"),
     withdrawn.some((w) => w.project === m.project) && chip("Withdrawn", "t-warn"),
+    m.project === "wsmod" && state.wsmod_settings && button("Allow settings…", "btn ghost", async () => offerSettings()),
     t && t.missing.length > 0 && chip(`Missing: ${t.missing.join(", ")}. An antivirus may have taken it`, "t-warn"),
     t && t.changed.length > 0 && chip(`Not as DRED placed it: ${t.changed.join(", ")}`, "t-warn"),
   ];
@@ -1170,6 +1199,7 @@ function wire(): void {
       show("licences");
     }),
   );
+  $("wsmod-settings").addEventListener("click", offerSettings);
   $("github").addEventListener("click", () => void busy(null, () => openLink("https://github.com/Bezgelor/dred")));
   $("maker").addEventListener("click", () => void busy(null, () => openLink("https://bezgelor.com")));
   $("mine-q").addEventListener("input", renderInstalled);

@@ -45,6 +45,12 @@ The example `ci/native/dispatch.py` uses only the Python 3 standard library to s
 to CircleCI. Only hosts using this example need Python for dispatch. The Go service and the Forgejo runner
 continue to run without it.
 
+## Windows file operations
+
+The desktop core uses the same `windows` 0.62 bindings as Tauri for the Windows Shell file
+operations and for requesting file creation rights in WSMod's settings folder. It uses the
+system copy of `icacls.exe` for that separate, optional permission change.
+
 ## Desktop updates
 
 The Rust app pins [Praeco](https://github.com/jrimmer/praeco) to a commit with Windows NSIS

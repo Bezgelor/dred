@@ -494,6 +494,14 @@ impl Manager {
 
     /// Installs one of the updates a check found.
     pub async fn update(&mut self, u: &Update) -> Result<Vec<String>> {
+        self.apply_update(u, false).await
+    }
+
+    /// No background path may request Windows administrator approval.
+    pub async fn apply_update(&mut self, u: &Update, auto: bool) -> Result<Vec<String>> {
+        if u.native && auto {
+            return Ok(vec![self.auto_mod(u).await?]);
+        }
         if u.native {
             return Ok(vec![self.install_mod(&u.project, &u.channel, None, None).await?]);
         }

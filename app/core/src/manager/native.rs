@@ -9,6 +9,11 @@ use crate::folders;
 use crate::state::{InstalledMod, ModBackup};
 use std::collections::HashMap;
 
+#[cfg(any(windows, test))]
+mod protected;
+#[cfg(windows)]
+mod shell;
+
 /// The WildStar client build native mods are made for.
 pub const CLIENT_BUILD: i64 = 16042;
 
@@ -67,6 +72,22 @@ impl Manager {
         }
         self.state.client_dir = Some(dir);
         self.save()
+    }
+
+    /// The wizard and Settings probe the same operation the installer needs.
+    /// Choosing a protected client is valid and never prompts for elevation.
+    pub fn client_warning(&self) -> Option<String> {
+        self.state.client_dir.as_ref()?;
+        let client = match self.client() {
+            Ok(client) => client,
+            Err(e) => return Some(e.to_string()),
+        };
+        match Scratch::new(&client, "check") {
+            Ok(_) => None,
+            Err(e) if cfg!(windows) && approval_needed(&e, true) =>
+                Some("Windows will ask for administrator approval to change native mods in this folder. Start these updates in My Addons. Regular addons still work.".into()),
+            Err(e) => Some(no_write(e, &client).to_string()),
+        }
     }
 
     fn client(&self) -> Result<PathBuf> {
@@ -215,7 +236,7 @@ impl Manager {
     /// Adoption records ownership only. Never fall through to a normal install,
     /// even if the game folder or its contents changed during confirmation.
     pub async fn adopt_mod(&mut self, id: &str, offer: &ModMatch) -> Result<String> {
-        self.apply_mod(id, "release", Some(&offer.version), Some(&offer.files), Some(offer)).await
+        self.apply_mod(id, "release", Some(&offer.version), Some(&offer.files), Some(offer), false).await
     }
 
     /// Installs or updates a native mod; with no version, the newest on the
@@ -228,7 +249,14 @@ impl Manager {
         version: Option<&str>,
         agreed: Option<&[String]>,
     ) -> Result<String> {
-        self.apply_mod(id, channel, version, agreed, None).await
+        self.apply_mod(id, channel, version, agreed, None, true).await
+    }
+
+    pub(super) async fn auto_mod(&mut self, u: &Update) -> Result<String> {
+        if let Some(warning) = self.client_warning() {
+            return Err(Error::Refused(warning));
+        }
+        self.apply_mod(&u.project, &u.channel, None, None, None, false).await
     }
 
     async fn apply_mod(
@@ -238,6 +266,7 @@ impl Manager {
         version: Option<&str>,
         agreed: Option<&[String]>,
         adoption: Option<&ModMatch>,
+        interactive: bool,
     ) -> Result<String> {
         let p = self.api.project(id).await?;
         if p.id != id {
@@ -295,7 +324,7 @@ impl Manager {
             self.adopt_verified(&p, &r, &data, offer)?;
             return Ok(format!("{} {version}", p.name));
         }
-        self.install_mod_verified(&p, &r, &channel, &data)?;
+        self.place_mod(&p, &r, &channel, &data, interactive)?;
         let older = match (newest.as_deref().and_then(Version::parse), Version::parse(&version)) {
             (Some(n), Some(v)) => v < n,
             _ => false,
@@ -342,6 +371,10 @@ impl Manager {
     /// Checks a downloaded release as for addons, and its file list against what
     /// the zip holds, then puts the files in place.
     pub fn install_mod_verified(&mut self, p: &Project, r: &Release, channel: &str, data: &[u8]) -> Result<()> {
+        self.place_mod(p, r, channel, data, true)
+    }
+
+    fn place_mod(&mut self, p: &Project, r: &Release, channel: &str, data: &[u8], interactive: bool) -> Result<()> {
         self.verified(p, r, data)?;
         if r.client_build != CLIENT_BUILD {
             return Err(Error::Refused(format!(
@@ -356,7 +389,7 @@ impl Manager {
             plain(&f.name)?;
         }
         let client = self.client()?;
-        let scratch = Scratch::new(&client, "staging").map_err(|e| no_write(e, &client))?;
+        let scratch = mod_scratch(&client, interactive)?;
         fs::create_dir(scratch.0.join("new"))?;
         archive::extract_declared(data, &scratch.0.join("new"), &r.files)?;
         let prev = self.state.native(&p.id).cloned().unwrap_or_default();
@@ -420,7 +453,9 @@ impl Manager {
                 place.push((from, target(client, &name)?));
             }
         }
-        free(&action, out.iter().map(|(_, at)| at))?;
+        if scratch.0.parent() == Some(client) {
+            free(&action, out.iter().map(|(_, at)| at))?;
+        }
 
         let mut saved = None;
         if let Some(prev) = prev.filter(|p| backup && p.version != next.version) {
@@ -442,7 +477,7 @@ impl Manager {
         let aside = scratch.0.join("old");
         let mut moves: Vec<_> = out.into_iter().map(|(name, at)| (at, aside.join(name))).collect();
         moves.extend(place);
-        match run_moves(client, &moves, Some(scratch)) {
+        match commit_mod(client, &moves, scratch, &next.files) {
             Ok(made) => next.dirs.extend(made),
             Err(e) => {
                 if let Some(b) = saved {
@@ -466,7 +501,7 @@ impl Manager {
         let b =
             next.backups.pop().ok_or_else(|| Error::Refused(format!("{} has no earlier version kept", next.name)))?;
         let client = self.client()?;
-        let scratch = Scratch::new(&client, "staging").map_err(|e| no_write(e, &client))?;
+        let scratch = mod_scratch(&client, true)?;
         for f in &b.files {
             let from = b.path.join(plain(&f.name)?);
             if !from.exists() && is_settings(&f.name) {
@@ -492,7 +527,7 @@ impl Manager {
     pub fn remove_mod(&mut self, id: &str) -> Result<Vec<String>> {
         let client = self.client()?;
         let m = self.native(id)?.clone();
-        let scratch = Scratch::new(&client, "old").map_err(|e| no_write(e, &client))?;
+        let scratch = mod_scratch(&client, true)?;
         let (mut moves, mut left) = (Vec::new(), Vec::new());
         for f in &m.files {
             let name = on_disk(plain(&f.name)?, m.disabled);
@@ -502,8 +537,10 @@ impl Manager {
                 None => {}
             }
         }
-        free(&format!("remove {}", m.name), moves.iter().map(|(at, _)| at))?;
-        run_moves(&client, &moves, Some(scratch))?;
+        if scratch.0.parent() == Some(&client) {
+            free(&format!("remove {}", m.name), moves.iter().map(|(at, _)| at))?;
+        }
+        commit_mod(&client, &moves, scratch, &[])?;
         for d in m.dirs.iter().rev() {
             let _ = fs::remove_dir(client.join(plain(d)?)); // only if empty
         }
@@ -528,6 +565,14 @@ impl Manager {
                 return Err(Error::Refused(format!("{} is in the way; move it away first", there.display())));
             }
             moves.push((from, target(&client, &to)?));
+        }
+        #[cfg(windows)]
+        if let Err(e) = Scratch::new(&client, "check") {
+            if approval_needed(&e, true) {
+                shell::apply(&client, &moves, None, &[])?;
+                return self.change_mod(id, |m| m.disabled = disabled);
+            }
+            return Err(no_write(e, &client));
         }
         free(
             &format!("switch {} {}", m.name, if disabled { "off" } else { "on" }),
@@ -656,10 +701,38 @@ fn mod_access(action: &str, file: &Path, e: std::io::Error) -> Error {
     Error::Refused(format!("DRED couldn’t access {} ({e}).", file.display()))
 }
 
+fn approval_needed(e: &Error, interactive: bool) -> bool {
+    interactive && matches!(e, Error::Io(err) if err.kind() == std::io::ErrorKind::PermissionDenied)
+}
+
+fn mod_scratch(client: &Path, interactive: bool) -> Result<Scratch> {
+    match Scratch::new(client, "staging") {
+        Ok(s) => Ok(s),
+        Err(e) if cfg!(windows) && approval_needed(&e, interactive) => Scratch::new(&std::env::temp_dir(), "native"),
+        Err(e) if cfg!(windows) && approval_needed(&e, true) => {
+            Err(Error::Refused("Windows needs administrator approval. Choose Update in My Addons.".into()))
+        }
+        Err(e) => Err(no_write(e, client)),
+    }
+}
+
+fn commit_mod(
+    client: &Path,
+    moves: &[(PathBuf, PathBuf)],
+    scratch: Scratch,
+    _incoming: &[ReleaseFile],
+) -> Result<Vec<String>> {
+    #[cfg(windows)]
+    if scratch.0.parent() != Some(client) {
+        return shell::apply(client, moves, Some(scratch), _incoming);
+    }
+    run_moves(client, moves, Some(scratch))
+}
+
 fn no_write(e: Error, client: &Path) -> Error {
     match e {
         Error::Io(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Error::Refused(format!(
-            "DRED may not write to {}: your account has no right to change it",
+            "DRED can’t save native mods in {}. Check the Client folder in Settings and choose a game installation you can write to.",
             client.display()
         )),
         e => e,
@@ -886,6 +959,27 @@ mod tests {
             std::os::unix::fs::symlink(outside, dll).unwrap();
             assert!(f.m.local_mod(&light(), &[r]).is_err());
         }
+    }
+
+    #[test]
+    fn client_access_is_checked_without_changing_the_game() {
+        let (f, client) = game();
+        let before = tree(&client);
+        assert_eq!(f.m.client_warning(), None);
+        assert_eq!(tree(&client), before);
+        fs::remove_file(client.join("WildStar64.exe")).unwrap();
+        assert!(f.m.client_warning().unwrap().contains("WildStar64.exe"));
+    }
+
+    #[test]
+    fn a_denied_background_update_never_opens_an_approval_dialog() {
+        let denied = || Error::Io(std::io::ErrorKind::PermissionDenied.into());
+        assert!(approval_needed(&denied(), true));
+        assert!(!approval_needed(&denied(), false));
+        assert!(!approval_needed(&Error::Io(std::io::ErrorKind::NotFound.into()), true));
+        let message = no_write(denied(), Path::new("Client64")).to_string();
+        assert!(message.contains("Client64") && message.contains("Settings"));
+        assert!(!message.contains("no right"));
     }
 
     #[test]

@@ -47,6 +47,8 @@ struct Overview {
     outdated: Vec<Outdated>,
     /// Where native mods go, the ones there, and those whose files are not as they were placed.
     client_dir: Option<PathBuf>,
+    client_warning: Option<String>,
+    wsmod_settings: bool,
     mods: Vec<InstalledMod>,
     mod_trouble: Vec<ModTrouble>,
     /// The game runs under Wine here, which loads a mod only when told to.
@@ -68,6 +70,11 @@ async fn overview(app: State<'_, App>) -> Answer<Overview> {
         installed: m.state.installed.clone(),
         outdated: m.outdated(),
         client_dir: m.state.client_dir.clone(),
+        client_warning: m.client_warning(),
+        #[cfg(windows)]
+        wsmod_settings: m.needs_wsmod_settings(),
+        #[cfg(not(windows))]
+        wsmod_settings: false,
         mods: m.state.mods.clone(),
         mod_trouble: m.mod_trouble(),
         wine: !cfg!(windows),
@@ -96,6 +103,20 @@ fn find_clients() -> Vec<Candidate> {
 #[tauri::command]
 async fn set_client_dir(app: State<'_, App>, path: String) -> Answer<()> {
     app.manager.lock().await.set_client_dir(&PathBuf::from(path)).map_err(text)
+}
+
+/// Only the installed WSMod's own settings folder. The UI cannot supply a path.
+#[tauri::command]
+async fn allow_wsmod_settings(app: State<'_, App>) -> Answer<()> {
+    #[cfg(windows)]
+    {
+        app.manager.lock().await.allow_wsmod_settings().map_err(text)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        Err("This option is for Windows only.".into())
+    }
 }
 
 #[tauri::command]
@@ -218,7 +239,7 @@ async fn update_all(app: State<'_, App>, auto: bool) -> Answer<Updated> {
         if auto && !m.unasked(&u) {
             continue;
         }
-        match m.update(&u).await {
+        match m.apply_update(&u, auto).await {
             Ok(names) => out.done.extend(names),
             Err(e) => out.failed.push(format!("{}: {e}", u.name)),
         }
@@ -404,6 +425,7 @@ pub fn run() {
             install,
             find_clients,
             set_client_dir,
+            allow_wsmod_settings,
             install_mod,
             adopt_mod,
             set_disabled,
