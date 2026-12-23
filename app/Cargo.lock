@@ -1054,7 +1054,7 @@ dependencies = [
 
 [[package]]
 name = "dred-app"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.22.1",
  "blake2",
@@ -1076,7 +1076,7 @@ dependencies = [
 
 [[package]]
 name = "dred-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.22.1",
  "dirs 6.0.0",
