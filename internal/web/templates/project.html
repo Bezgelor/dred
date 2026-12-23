@@ -2,6 +2,8 @@
 {{if $p.Discovery}}<p class="banner bad" id="discovery">Not built or checked by DRED. This native client mod is listed so you can find it: DRED did not build it, has not reviewed it and does not host it. It runs native code with your full rights on your computer. Get it from its author only if you trust them.</p>{{end}}
 {{if eq $p.State "archived"}}<p class="banner">Archived: kept for the record and no longer updated.</p>{{else if ne $p.State "listed"}}<p class="banner bad">This project is {{$p.State}}: only staff and its owners can see it.</p>{{end}}
 <p class="by crumbs"><a href="/projects">Browse</a> &#8250; <a href="/projects?kind={{$p.Kind}}">{{if eq $p.Kind "addon"}}Addons{{else if eq $p.Kind "module"}}Server modules{{else}}Native client mods{{end}}</a></p>
+<div class="cols project">
+<div>
 <div class="head page">
   <div class="ic big" aria-hidden="true">{{with icon $p}}<img src="{{.}}" alt="">{{else}}{{initial $p.Name}}{{end}}</div>
   <div>
@@ -9,12 +11,7 @@
     <div class="by">{{template "byline" $p}}</div>
     {{if $p.Summary}}<p class="desc summary">{{$p.Summary}}</p>{{end}}
   </div>
-  <div class="act">{{if $p.Discovery}}{{with $p.ExternalURL}}<a class="btn big" href="{{.}}" rel="nofollow noopener noreferrer">Author's page</a><small>leaves DRED</small>{{end}}{{end}}{{with .D.Install}}<a class="btn big" id="install" href="{{.}}">Install</a><small>with the <a href="/get">DRED app</a></small>{{end}}{{with .D.Current}}<a class="btn {{if $.D.Install}}ghost{{else}}big{{end}}" href="/p/{{$p.ID}}/v/{{.Version}}/download">Download {{.Version}}</a><small>{{.Channel}} · {{bytes .FileSize}}</small>{{end}}
-    {{if .D.ConnectGit}}<a class="btn ghost" href="/p/{{$p.ID}}/git">Connect Git</a>{{end}}
-    {{if .D.CanUpload}}<a class="btn ghost" href="/p/{{$p.ID}}/upload">Upload release</a><a class="btn ghost" href="/p/{{$p.ID}}/import">Import from GitHub</a><a class="btn ghost" href="/p/{{$p.ID}}/tokens">Upload tokens</a>{{end}}
-    {{if .D.CanEdit}}<a class="btn ghost" href="/p/{{$p.ID}}/edit">Edit</a>{{end}}</div>
 </div>
-<div class="cols">
 <div>
   <nav class="tabs" aria-label="On this page"><a href="#description">Overview</a>{{if .D.Shots}}<a href="#screenshots">Gallery</a>{{end}}<a href="#versions">Versions</a>{{if .D.Relations}}<a href="#relations">Relations</a>{{end}}{{if .D.Team}}<a href="#team">{{if eq (len .D.Team) 1}}Author{{else}}Team{{end}}</a>{{end}}</nav>
   <h2 id="description">Overview</h2>
@@ -42,6 +39,12 @@
   {{range .D.Team}}{{if .More}}<section class="strip more"><div class="shelf"><h2>More from {{.Name}}</h2><a class="all" href="{{.URL}}">View all</a></div>
   <div class="track cards four">{{range .More}}{{template "tile" .}}{{end}}</div></section>{{end}}{{end}}{{end}}
 </div>
+</div>
+<div>
+  <div class="act">{{if $p.Discovery}}{{with $p.ExternalURL}}<a class="btn big" href="{{.}}" rel="nofollow noopener noreferrer">Author's page</a><small>leaves DRED</small>{{end}}{{end}}{{with .D.Install}}<a class="btn big" id="install" href="{{.}}">Install</a><small>with the <a href="/get">DRED app</a></small>{{end}}{{with .D.Current}}<a class="btn {{if $.D.Install}}ghost{{else}}big{{end}}" href="/p/{{$p.ID}}/v/{{.Version}}/download">Download {{.Version}}</a><small>{{.Channel}} · {{bytes .FileSize}}</small>{{end}}
+    {{if .D.ConnectGit}}<a class="btn ghost" href="/p/{{$p.ID}}/git">Connect Git</a>{{end}}
+    {{if .D.CanUpload}}<a class="btn ghost" href="/p/{{$p.ID}}/upload">Upload release</a><a class="btn ghost" href="/p/{{$p.ID}}/import">Import from GitHub</a><a class="btn ghost" href="/p/{{$p.ID}}/tokens">Upload tokens</a>{{end}}
+    {{if .D.CanEdit}}<a class="btn ghost" href="/p/{{$p.ID}}/edit">Edit</a>{{end}}</div>
 <aside class="side">
   <h3>Details</h3>
   <div class="card">
@@ -74,5 +77,6 @@
   <p class="by"><a href="/p/{{$p.ID}}/report">Report a problem</a> · <a href="/p/{{$p.ID}}/claim">Copyright claim</a></p>
   <h3>API</h3><div class="card"><a class="mono" href="/api/v1/projects/{{$p.ID}}">/api/v1/projects/{{$p.ID}}</a></div>
 </aside>
+</div>
 </div>
 {{end}}
