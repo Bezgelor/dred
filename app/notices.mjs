@@ -45,6 +45,7 @@ function texts(p, all) {
   const take = own.length ? own : names;
   if (take.length) return take.map((f) => fs.readFileSync(path.join(dir, f), "utf8"));
   if (SAME_AS[p.name]) return texts(all.find((q) => q.name === SAME_AS[p.name]), all);
+  if (offered === "Apache-2.0") return [fs.readFileSync(path.join(path.dirname(all.find((q) => q.name === "serde").manifest_path), "LICENSE-APACHE"), "utf8")];
   if (choice) return [mit(p.authors.join(", ") || `the ${p.name} authors`)];
   throw new Error(`${p.name} ${p.version} (${offered}) has no licence text`);
 }

@@ -64,6 +64,10 @@ jobs:
             $profileFile = $PROFILE.CurrentUserAllHosts
             New-Item -ItemType Directory -Force (Split-Path $profileFile) | Out-Null
             Add-Content $profileFile '$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"'
+            # CircleCI rewrites public GitHub HTTPS URLs to its repository-only SSH key.
+            # Keep the checkout configuration separate from public Cargo downloads.
+            Add-Content $profileFile '$env:GIT_CONFIG_GLOBAL = "$env:TEMP\dred-cargo.gitconfig"'
+            Add-Content $profileFile '$env:CARGO_NET_GIT_FETCH_WITH_CLI = "true"'
             . $profileFile
             rustup toolchain install $rust --profile minimal --component clippy
             rustup default $rust
@@ -85,6 +89,9 @@ jobs:
             $dir = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DRED).InstallLocation.Trim('"')
             $exe = Get-ChildItem $dir -Filter *.exe | Where-Object Name -ne "uninstall.exe" | Select-Object -First 1
             New-Item -ItemType Directory -Force "$env:APPDATA\NCSOFT\WildStar\Addons" | Out-Null
+            # Tauri patches the bundle type into the packaged executable.
+            # Compare an upgrade with a clean install of this same NSIS file.
+            (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content -Encoding ascii target/installed.sha256
             $app = Start-Process $exe.FullName -PassThru
             Start-Sleep 15
             $app.Refresh()
@@ -109,6 +116,7 @@ jobs:
             Start-Process "$dir\uninstall.exe" -ArgumentList "/S" -Wait
             Start-Sleep 5
             if (Test-Path $exe.FullName) { throw "the app is still there" }
+      - run: {name: Signed upgrade from 0.1.0, command: node e2e/upgrade.mjs, working_directory: app, no_output_timeout: 10m}
       - store_artifacts: {path: app/target/release/bundle/nsis, destination: installer}
       - run:
           name: Keep the pictures
@@ -130,13 +138,14 @@ jobs:
           name: System packages
           command: |
             apt-get update -qq
-            apt-get install -y -qq --no-install-recommends build-essential binutils ca-certificates curl dbus dbus-x11 \
+            apt-get install -y -qq --no-install-recommends build-essential binutils ca-certificates cmake curl dbus dbus-x11 \
               desktop-file-utils file fonts-dejavu-core git imagemagick libayatana-appindicator3-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev libssl-dev \
               libwebkit2gtk-4.1-dev openssh-client patchelf pkg-config wget xdg-utils xvfb xz-utils >/dev/null
       - checkout
       - run:
           name: Tools
           command: |
+            echo 'export GIT_CONFIG_GLOBAL=/dev/null CARGO_NET_GIT_FETCH_WITH_CLI=true' >> "$BASH_ENV"
             get() { curl -sSfL -o "$2" "$1"; echo "$3  $2" | sha256sum -c -; }
             get https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz /tmp/node.tar.xz fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
             tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1
@@ -167,6 +176,7 @@ jobs:
             xvfb-run -a -s "-screen 0 1180x760x24" dbus-run-session -- sh -c '
               app/target/release/bundle/appimage/DRED_*_amd64.AppImage & p=$!; sleep 25
               import -window root shots/window.png; kill $p'
+      - run: {name: Signed upgrade from 0.1.0, command: node e2e/upgrade.mjs, working_directory: app, no_output_timeout: 10m}
       - store_artifacts: {path: app/target/release/bundle/appimage, destination: installer}
       - store_artifacts: {path: shots, destination: shots}
 

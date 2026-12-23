@@ -48,7 +48,7 @@ if (!files.length) stop("usage: node release.mjs NOTES.txt OUT_DIR INSTALLER..."
 
 const source = fs.readFileSync(path.join(here, "src-tauri/src/update.rs"), "utf8");
 const key = constant(source, "KEY");
-const feed = constant(source, "FEED");
+const feed = "https://dred.bezgelor.com/app/latest.json";
 if (!key) stop("the app has no update key yet, so no copy of it would take this update");
 const version = fs.readFileSync(path.join(here, "Cargo.toml"), "utf8").match(/^version = "([^"]+)"/m)?.[1] ?? stop("no version in Cargo.toml");
 // What each system's app updates from, by the name Tauri gives the file.
@@ -65,12 +65,16 @@ const signed = files.map((file) => {
   const comment = verify(key, signature, data);
   if (!comment.split("\t").includes(`version:${version}`)) stop("the signature does not name the version");
   platforms[systems[name]] = { signature, url: new URL(name, feed).href };
-  return { name, data };
+  return { name, data, signature };
 });
 
 // The feed goes last, so it never names a file that is not there.
 fs.mkdirSync(out, { recursive: true });
-for (const { name, data } of signed) fs.writeFileSync(path.join(out, name), data);
+for (const { name, data, signature } of signed) {
+  fs.writeFileSync(path.join(out, name), data);
+  fs.writeFileSync(path.join(out, `${name}.sig`), signature);
+  fs.writeFileSync(path.join(out, `${name}.sha256`), crypto.createHash("sha256").update(data).digest("hex") + "\n");
+}
 const latest = { version, notes, pub_date: new Date().toISOString(), platforms };
 fs.writeFileSync(path.join(out, "latest.json.new"), `${JSON.stringify(latest, null, 2)}\n`);
 fs.renameSync(path.join(out, "latest.json.new"), path.join(out, "latest.json"));

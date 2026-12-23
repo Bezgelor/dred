@@ -102,15 +102,17 @@ The **update key** signs new versions of the app. The app holds one, in
 
 * It is made and used on the computer that makes the releases, behind a passphrase, with one encrypted backup kept
   apart. It is never put on the DRED host or given to the build runners.
-* DRED only hands the files out. They go into `<data_dir>/app/`: the feed, `latest.json`, and the files it names,
-  served at `/app/`. With no feed there, DRED answers that nothing is newer, and its "Get the app" page offers the
-  newest `DRED_<version>_x64-setup.exe` and `DRED_<version>_amd64.AppImage` in the folder. Those are for a first
-  install only: nothing but HTTPS and the SHA-256 on the page vouches for them.
-* Someone who controls DRED can withhold an update, and nothing more: the app refuses a file signed with another key, a
-  changed file, a signature that names no version, and an old file announced under a new number.
+* From 0.1.1, DRED uses Praeco to check stable GitHub releases at `Bezgelor/dred`. It verifies
+  the installer's SHA-256 and checks the publisher signature against both the file and the version.
+  When a release has a Packslip bundle, Praeco checks that proof in place of the checksum file.
+  The publisher signature remains mandatory. After accepting a bundle, Praeco expects the same
+  repository and signing workflow on later releases.
+* DRED 0.1.0 still checks `https://dred.bezgelor.com/app/latest.json` using Tauri. Keep serving this
+  feed so those players can upgrade. Both paths reject a changed installer, a different signing
+  key and a signature missing the right version.
 * The app trusts one update key at a time. To change it, sign one last release with the old key that carries the new
   one. If the key is lost, installed apps cannot be updated and players must download the app again; if it leaks,
-  do the same at once, and take the feed down first.
+  withdraw affected releases and the feed and have players download a clean build with a fresh key.
 
 To make the key, once, in `app/` after `npm install`; it asks for the passphrase:
 
@@ -127,15 +129,22 @@ read -rs TAURI_SIGNING_PRIVATE_KEY_PASSWORD && export TAURI_SIGNING_PRIVATE_KEY_
 node release.mjs notes.txt out DRED_1.2.3_amd64.AppImage DRED_1.2.3_x64-setup.exe
 ```
 
-`release.mjs` signs each file for its version, checks the signature against the key built into the app, and writes the
-files and `latest.json` to `out`. Copy the installers to `<data_dir>/app/` first and `latest.json` last. Give it every
-system's installer at once: a feed that leaves one out offers that system no update. A Windows installer's own code
-signature goes on before this step, as it changes the file.
+Apply Windows code signing before running `release.mjs`, as it changes the installer.
+Give the script both installers together. It checks each signature against the embedded key.
+Use the same files from `out/` for both destinations.
+
+1. Create a draft GitHub release on the build commit with a tag such as `v0.1.1`. Attach each installer,
+   its `.sig` and its `.sha256` file. Include the release notes and publish only once both sets are complete.
+2. On the DRED host, copy both installers to `<data_dir>/app/`, then replace `latest.json` last.
+   This also updates the download page. Keep old files available for clients already downloading.
+
+The desktop CI jobs test both paths against a loopback server with a disposable signing key.
+They install over the published 0.1.0 files on isolated machines. A test harness supplies the old
+version and test URLs to the updater libraries. The shipped app never accepts these overrides.
 
 ## Still to build
 
-* **Windows.** The installer is built, and tried against the live site, on a build machine (`app/README.md`). An update of
-  an installed app has not been tried there yet, and the installer carries no code signature of its own.
+* **Windows.** The publisher's update signature does not provide an Authenticode identity for SmartScreen.
 * **macOS.** Nothing makes its installer or update files yet, so there "release an app that no longer trusts the key"
   means asking players to download it.
 
