@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import {spawn,execFileSync} from "node:child_process";
+import {spawn,spawnSync,execFileSync} from "node:child_process";
 import {setTimeout as wait} from "node:timers/promises";
 import crypto from "node:crypto";
 assert.equal(process.env.GITHUB_ACTIONS,"true");
@@ -114,6 +114,8 @@ async function setup(){
  const shell=windows?"powershell.exe":"bash";
  const opts=windows?["-NoProfile","-NonInteractive","-Command"]:["-ec"];
  for(let n=0;n<2;n++)run(shell,...opts,text);
+ const unrelated = spawnSync("git",["config","--global","--get-urlmatch","credential.oauthClientId","https://unrelated.invalid"]);
+ assert.equal(unrelated.status,1);
  const clone=(await page.textContent("#clone")).split("\n")[0];
  assert.equal(clone,"git clone "+f+"/projects/signal-lamp.git");
  if(!windows)run("git","config","--global","credential."+f+".oauthBrowser","/usr/bin/true");
@@ -130,7 +132,7 @@ async function login(){
   url=data.match(/http:\/\/localhost:13000\/login\/oauth\/authorize\?[^\s]+/)?.[0];
   if(url)break;
   if(proc.exitCode!==null||n===199){
-   console.log(data.split("\n").filter(l=>/desktop|authenticat|modes|fatal:|exception|browser|configur|error:/i.test(l)).slice(0,24));
+   console.log("Git exit status",proc.exitCode);
    throw Error("No browser opened");
   }
   await wait(100);
@@ -156,19 +158,7 @@ async function login(){
 try{
  await start();
  await setup();
- try {await login()} catch (e){
-  if(!windows||e.message!=="No browser opened")throw e;
-  console.log("Attempt Windows Credential Store and OAuth helper");
-  const key="credential."+f+".helper";
-  run("git","config","--global","--replace-all",key,"");
-  run("git","config","--global","--add",key,"wincred");
-  run("git","config","--global","--add",key,"oauth");
-  run("git","config","--global","credential."+f+".oauthClientId","a4792ccc-144e-407e-86c9-5e7d8d9c3269");
-  run("git","config","--global","credential."+f+".oauthAuthURL","/login/oauth/authorize");
-  run("git","config","--global","credential."+f+".oauthTokenURL","/login/oauth/access_token");
-  await login();
-  throw Error("Windows fallback worked instead of GCM");
- }
+ await login();
 }catch(err){
  console.log("Page",page?.url()?.split("?")[0]);
  console.log((await page?.locator("h1, .alert, .message, .bad").allTextContents())?.join(" ").slice(0,300));

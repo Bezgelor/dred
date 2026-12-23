@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022]
+        os: [windows-2022, macos-15, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     defaults:
@@ -75,12 +75,6 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Windows ];then
             git credential-manager --version
-            ls "$(git --exec-path)"/git-credential*
-            curl -fsSL --retry 3 "https://github.com/hickford/git-credential-oauth/releases/download/v0.18.0/git-credential-oauth_0.18.0_windows_amd64.zip" -o oauth.zip
-            echo "2f79d374f2da04db358632a552aeb4e21adf10d8ad5f8f9eea62a2ae7fd1ca7a  oauth.zip" | sha256sum -c -
-            7z x -y -obin oauth.zip
-            export PATH="$PWD/bin:$PATH"
-            git credential-oauth version
             MSYS2_ARG_CONV_EXCL='*' wsl.exe --exec bash -ec 'cp bin/forgejo /tmp/forgejo; chmod +x /tmp/forgejo; /tmp/forgejo --version'
           else
             case "$RUNNER_OS" in
