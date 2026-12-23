@@ -1,0 +1,94 @@
+package web
+
+import (
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"dred/internal/catalog"
+
+	"dred/internal/config"
+)
+
+func TestReleaseNotes(t *testing.T) {
+	data := t.TempDir()
+	a := newApp(t, func(c *config.Config) { c.DataDir = data })
+	b := a.browser()
+	for _, path := range []string{"/", "/projects", "/get", "/release-notes"} {
+		r, body := b.get(path)
+		_, footer, ok := strings.Cut(body, "<footer>")
+		if r.StatusCode != http.StatusOK || !ok || !strings.Contains(footer, `href="/release-notes"`) || !strings.Contains(footer, "Website "+websiteNotes[0].Version) {
+			t.Errorf("%s lacks the website version or release notes link", path)
+		}
+	}
+	dir := filepath.Join(data, "app")
+	if err := os.MkdirAll(dir, 0750); err != nil {
+		t.Fatal(err)
+	}
+	put := func(file, s string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(s), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("DRED_0.1.1_x64-setup.exe", "old")
+	_, body := b.get("/release-notes")
+	if !strings.Contains(body, "Desktop 0.1.1") || strings.Contains(body, "Desktop 0.1.2") {
+		t.Error("show only available desktop releases")
+	}
+	put("DRED_0.1.2_windows_x64-setup.exe", "win")
+	put("DRED_0.1.2_linux_amd64.AppImage", "lin")
+	if _, body := b.get("/get"); strings.Contains(body, "DRED_0.1.2") {
+		t.Error("staged installers became available before publishing the manifest")
+	}
+	put("downloads.json", `{"version":"0.1.2","platforms":{"windows-x86_64":{"url":"/app/DRED_0.1.2_windows_x64-setup.exe"},"linux-x86_64":{"url":"/app/DRED_0.1.2_linux_amd64.AppImage"}}}`)
+	if resp, _ := b.get("/app/latest.json"); resp.StatusCode != http.StatusNoContent {
+		t.Error("legacy updater must not offer a build signed by a new key")
+	}
+	for path, wants := range map[string][]string{
+		"/release-notes": {"Website 0.1.0", "Desktop 0.1.2", "Desktop 0.1.1", "Desktop 0.1.0", `href="/get"`, `id="website-0.1.0"`, `id="desktop-0.1.2"`},
+		"/get":           {"DRED_0.1.2_linux_amd64.AppImage", "DRED_0.1.2_windows_x64-setup.exe", `href="/release-notes#desktop-0.1.2"`, "0.1.1"},
+	} {
+		_, body := b.get(path)
+		for _, want := range wants {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s missing %q", path, want)
+			}
+		}
+	}
+
+	for _, tc := range []struct{ filter, want, absent string }{
+		{"website", "website-0.1.0", "desktop-0.1.2"},
+		{"desktop", "desktop-0.1.2", "website-0.1.0"},
+	} {
+		_, body := b.get("/release-notes?product=" + tc.filter)
+		if !strings.Contains(body, `id="`+tc.want+`"`) || strings.Contains(body, `id="`+tc.absent+`"`) {
+			t.Errorf("wrong notes for %s", tc.filter)
+		}
+	}
+}
+
+func TestReleaseHistory(t *testing.T) {
+	for product, notes := range map[string][]releaseNote{"Website": websiteNotes, "Desktop": desktopNotes} {
+		if len(notes) == 0 {
+			t.Fatalf("%s has no releases", product)
+		}
+		var previous catalog.Version
+		for i, n := range notes {
+			v, err := catalog.ParseVersion(n.Version)
+			if err != nil || n.Product != product {
+				t.Fatalf("invalid %s release %q", product, n.Version)
+			}
+			if _, err := time.Parse(time.DateOnly, n.Date); err != nil {
+				t.Fatal(err)
+			}
+			if i > 0 && (previous.Compare(v) <= 0 || notes[i-1].Date < n.Date) {
+				t.Errorf("%s releases must be newest first, check %s", product, n.Version)
+			}
+			previous = v
+		}
+	}
+}

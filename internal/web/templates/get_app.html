@@ -2,6 +2,7 @@
 <section class="pitch">
   <div>
     <h1>Your WildStar addons, sorted</h1>
+    {{if and .D.Files (eq .D.Version "0.1.2")}}<p class="upgrade-note"><b>Using 0.1.0 or 0.1.1?</b> Quit DRED and install this version manually once. Your addons and settings stay in place. <a href="/release-notes#desktop-0.1.2">Why this update is different</a></p>{{end}}
     <p class="lead">Find an addon, press Install, play. The DRED app puts it in the right folder, keeps it up to date, and brings the old version back if an update goes wrong.</p>
     {{if .D.Files}}{{with index .D.Files 0}}<p class="acts"><a class="btn big" id="download" href="{{.URL}}">Download for {{.System}}</a></p>
     <p class="by">Version {{$.D.Version}}{{if $.D.Early}}, an early version{{end}}. {{bytes .Size}}. {{.Needs}}.</p>{{end}}

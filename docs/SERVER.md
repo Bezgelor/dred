@@ -397,3 +397,15 @@ internal/fieldkit   the Field Kit listing and its fixture zip
 internal/ratelimit  per-address token bucket
 internal/config     file and environment configuration
 ```
+
+## Website and desktop release notes
+
+The website and desktop app have independent versions. For each website
+release, prepend a dated entry to `websiteNotes` in `internal/web/notes.go`.
+Bump the patch number for fixes and the minor number for new features.
+The first entry supplies the website version in the footer. Anyone can link
+to a release using a URL such as `/release-notes#website-0.1.0`.
+
+Add desktop entries to `desktopNotes` before publishing the installers.
+The page shows entries through the version available on `/get`. Keep each
+list in descending version order and use YYYY-MM-DD for release dates.

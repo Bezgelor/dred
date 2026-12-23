@@ -129,21 +129,22 @@ func New(cfg config.Config, store catalog.Store, blobs *blob.Store, providers []
 
 func (s *Server) parseTemplates() error {
 	funcs := template.FuncMap{
-		"date":     func(t time.Time) string { return t.UTC().Format("2006-01-02") },
-		"datetime": func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") },
-		"assets":   assetsVersion,
-		"bytes":    humanBytes,
-		"count":    humanCount,
-		"paras":    paragraphs,
-		"join":     strings.Join,
-		"ints":     joinInts,
-		"initial":  initial,
-		"icon":     iconPath,
-		"address":  shortAddress,
-		"sortname": func(s string) string { return sortNames[s] },
-		"licences": func() []licence { return licences },
-		"short":    func(s string) string { return s[:min(12, len(s))] },
-		"add":      func(a, b int) int { return a + b },
+		"date":           func(t time.Time) string { return t.UTC().Format("2006-01-02") },
+		"datetime":       func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") },
+		"assets":         assetsVersion,
+		"websiteVersion": func() string { return websiteNotes[0].Version },
+		"bytes":          humanBytes,
+		"count":          humanCount,
+		"paras":          paragraphs,
+		"join":           strings.Join,
+		"ints":           joinInts,
+		"initial":        initial,
+		"icon":           iconPath,
+		"address":        shortAddress,
+		"sortname":       func(s string) string { return sortNames[s] },
+		"licences":       func() []licence { return licences },
+		"short":          func(s string) string { return s[:min(12, len(s))] },
+		"add":            func(a, b int) int { return a + b },
 		"plural": func(n int, one, many string) string {
 			if n == 1 {
 				return one
@@ -260,6 +261,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /app/{name}", s.limited(s.appFile))
 	mux.HandleFunc("GET /get", s.getApp)
+	mux.HandleFunc("GET /release-notes", s.releaseNotes)
 
 	mux.HandleFunc("GET /api/v1/key", s.limited(s.apiKey))
 	mux.HandleFunc("GET /api/v1/projects", s.limited(s.apiProjects))

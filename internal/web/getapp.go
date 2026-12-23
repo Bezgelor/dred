@@ -38,8 +38,8 @@ var appSystems = []struct{ key, name, needs, suffix string }{
 var appInstaller = regexp.MustCompile(`^DRED_([0-9.]+)(_[A-Za-z0-9_.-]+)$`)
 
 // appDownloads is the version of the desktop app on offer and its installers. The
-// signed feed (appfiles.go) says which; before there is one, the newest installers
-// in the folder are offered, and no app updates itself.
+// download manifest selects the files. Before it exists, the newest legacy installers
+// in the folder are offered.
 func (s *Server) appDownloads() (string, []appDownload) {
 	root, err := os.OpenRoot(s.cfg.AppDir())
 	if err != nil {
@@ -68,7 +68,10 @@ func (s *Server) appDownloads() (string, []appDownload) {
 
 // appFeedFiles gives the installers the feed names, by system; nil without a feed.
 func (s *Server) appFeedFiles(root *os.Root) (string, map[string]string) {
-	f, err := root.Open(appFeed)
+	f, err := root.Open(downloadManifest)
+	if os.IsNotExist(err) {
+		f, err = root.Open(appFeed)
+	}
 	if err != nil {
 		return "", nil
 	}

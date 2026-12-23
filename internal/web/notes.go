@@ -1,0 +1,76 @@
+package web
+
+import (
+	"net/http"
+	"slices"
+	"strings"
+
+	"dred/internal/catalog"
+)
+
+type releaseNote struct {
+	Product, Version, Date, Heading string
+	Changes                         []string
+}
+
+// Keep each list newest first. The website ships with the server. Desktop
+// releases appear only once the corresponding downloads are available.
+var websiteNotes = []releaseNote{
+	{"Website", "0.1.0", "2026-12-23", "A home for release notes", []string{
+		"Check the footer for the website version and follow Release notes to see what changed on the site and in the app.",
+		"Project tabs now sit directly below the summary, even when a project has several author tools.",
+		"Only native client mods show the native code warning on version pages.",
+		"Authors can set up HTTPS pushes with browser sign-in from Connect Git on their project page.",
+	}},
+}
+
+var desktopNotes = []releaseNote{
+	{"Desktop", "0.1.2", "2026-12-23", "Install WSMod when WildStar is in Program Files", []string{
+		"Windows can ask for approval when you install, update or remove a native mod. Run DRED normally.",
+		"Setup and Settings warn you when Windows protects the game folder. Start updates that need approval from My Addons. Background checks leave them pending and record the reason in Activity.",
+		"Choose Allow file creation to let WSMod save settings in its own folder. You can also do this later in Settings.",
+	}},
+	{"Desktop", "0.1.1", "2026-12-22", "Clearer errors and an Activity export", []string{
+		"When an action fails, DRED explains what happened in a dialog. Background failures go to Activity.",
+		"Export the last 24 hours of Activity to share with support.",
+		"DRED can check GitHub for signed app updates using Praeco.",
+	}},
+	{"Desktop", "0.1.0", "2026-12-20", "DRED for Windows and Linux", []string{
+		"Find, install and update WildStar addons. Roll back an update or back up a manual installation before letting DRED manage it.",
+		"The setup wizard helps you choose folders and schedule update checks. Native mods appear alongside addons and ask for permission before installation.",
+	}},
+}
+
+func (n releaseNote) Anchor() string {
+	if n.Product == "Website" {
+		return "website-" + n.Version
+	}
+	return "desktop-" + n.Version
+}
+
+func (s *Server) releaseNotes(w http.ResponseWriter, r *http.Request) {
+	filter := r.URL.Query().Get("product")
+	if filter != "website" && filter != "desktop" {
+		filter = ""
+	}
+	var notes []releaseNote
+	if filter != "desktop" {
+		notes = append(notes, websiteNotes...)
+	}
+	version, files := s.appDownloads()
+	if current, err := catalog.ParseVersion(version); filter != "website" && err == nil && len(files) > 0 {
+		for _, n := range desktopNotes {
+			v, err := catalog.ParseVersion(n.Version)
+			if err == nil && v.Compare(current) <= 0 {
+				notes = append(notes, n)
+			}
+		}
+	}
+	slices.SortStableFunc(notes, func(a, b releaseNote) int {
+		return strings.Compare(b.Date, a.Date)
+	})
+	s.render(w, r, http.StatusOK, "release_notes", "Release notes", struct {
+		Filter string
+		Notes  []releaseNote
+	}{filter, notes})
+}

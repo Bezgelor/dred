@@ -367,3 +367,18 @@ button:disabled{opacity:.5;cursor:default}
 .git-setup summary{font-weight:700;color:var(--orange2);cursor:pointer}
 .git-setup pre{background:var(--black);border:1px solid var(--line);padding:12px;white-space:pre-wrap;margin:10px 0}
 .git-setup pre code{line-height:1.7;word-break:normal;overflow-wrap:anywhere}
+
+/* Release history */
+.site-version{display:inline-flex;align-items:baseline;gap:10px;white-space:nowrap}
+.site-version span,.note-meta time{color:var(--steel2);font-variant-numeric:tabular-nums}
+.release-notes{max-width:760px;margin:0 auto}
+.release-notes .tabs [aria-current]{box-shadow:inset 0 -3px var(--orange);color:var(--text)}
+.release-notes article{border-bottom:1px solid var(--line);padding:24px 0;scroll-margin-top:18px}
+.release-notes article:target .note-meta a{background:var(--orange2);color:var(--black);padding:1px 6px}
+.note-meta{display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:13px}
+.note-meta a{font-weight:700}
+.release-notes h2{margin:7px 0 12px;padding:0;border:none;color:var(--text);text-transform:none;font-size:21px;letter-spacing:.01em}
+.release-notes ul{padding-left:20px;color:#d4d2ca}
+.release-notes li+li{margin-top:7px}
+.release-notes li::marker{color:var(--orange)}
+.upgrade-note{margin:14px 0;padding:12px 16px;border-left:3px solid var(--orange);background:var(--iron2);line-height:1.55}

@@ -12,6 +12,9 @@ import (
 // appFeed is the list of the newest desktop app, as Tauri's updater reads it.
 const appFeed = "latest.json"
 
+// Keep the website manifest separate. The legacy updater trusts the retired key.
+const downloadManifest = "downloads.json"
+
 var appFileName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$`)
 
 // appFile serves the desktop app's own updates (spec 6.3) from <data_dir>/app. DRED
@@ -40,7 +43,7 @@ func (s *Server) appFile(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	if name == appFeed {
+	if name == appFeed || name == downloadManifest {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-cache")
 	} else {
@@ -69,6 +72,9 @@ func (s *Server) appOffered() bool {
 		return false
 	}
 	defer root.Close()
+	if _, err := root.Stat(downloadManifest); err == nil {
+		return true
+	}
 	if _, err := root.Stat(appFeed); err == nil {
 		return true
 	}

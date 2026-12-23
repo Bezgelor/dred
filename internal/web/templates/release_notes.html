@@ -1,0 +1,16 @@
+{{define "content"}}<div class="release-notes">
+<h1>Release notes</h1>
+<nav class="tabs" aria-label="Filter release notes">
+  <a href="/release-notes" {{if not .D.Filter}}aria-current="page"{{end}}>All</a>
+  <a href="/release-notes?product=website" {{if eq .D.Filter "website"}}aria-current="page"{{end}}>Website</a>
+  <a href="/release-notes?product=desktop" {{if eq .D.Filter "desktop"}}aria-current="page"{{end}}>Desktop</a>
+</nav>
+{{range .D.Notes}}
+<article id="{{.Anchor}}">
+  <div class="note-meta"><a href="/release-notes#{{.Anchor}}">{{.Product}} {{.Version}}</a><time datetime="{{.Date}}">{{.Date}}</time></div>
+  <h2>{{.Heading}}</h2>
+  {{if eq .Anchor "desktop-0.1.2"}}<p class="upgrade-note"><b>One manual update for 0.1.0 and 0.1.1</b><br>DRED has a new update signing key. Older versions can’t verify it. Quit DRED, including from the tray, then <a href="/get">download the new version</a>. Run the Windows installer or replace your Linux AppImage. Future updates will appear in DRED.</p>{{end}}
+  <ul>{{range .Changes}}<li>{{.}}</li>{{end}}</ul>
+</article>
+{{else}}<p class="empty">There are no releases here yet.</p>{{end}}
+</div>{{end}}
