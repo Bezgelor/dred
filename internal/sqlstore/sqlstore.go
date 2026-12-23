@@ -319,7 +319,9 @@ func (s *Store) LinkIdentity(ctx context.Context, id catalog.Identity) error {
 }
 
 func (s *Store) LinkUnfinishedIdentity(ctx context.Context, id catalog.Identity) (int64, error) {
-	if id.Provider == "local" || !id.EmailVerified {
+	// GitHub proves the account ID without an email claim. Never accept an
+	// unverified address or drop a previous verification on an explicit link.
+	if id.Provider == "local" || (!id.EmailVerified && id.Email != "") {
 		return 0, catalog.ErrConflict
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -332,7 +334,8 @@ func (s *Store) LinkUnfinishedIdentity(ctx context.Context, id catalog.Identity)
 	// already in flight. Never transfer sessions or account privileges.
 	var old int64
 	err = tx.QueryRowContext(ctx, `UPDATE users SET email = '', banned = 1
-		WHERE id = (SELECT user_id FROM identities WHERE provider = ? AND subject = ?)
+		WHERE id = (SELECT user_id FROM identities WHERE provider = ? AND subject = ?
+			AND (? = 1 OR (email_verified = 0 AND email = '')))
 		AND banned = 0 AND display_name = '' AND handle = '' AND terms_version = ''
 		AND (SELECT COUNT(*) FROM identities WHERE user_id = users.id) = 1
 		AND NOT EXISTS (SELECT 1 FROM roles WHERE user_id = users.id)
@@ -340,15 +343,15 @@ func (s *Store) LinkUnfinishedIdentity(ctx context.Context, id catalog.Identity)
 		AND NOT EXISTS (SELECT 1 FROM two_step WHERE user_id = users.id)
 		AND EXISTS (SELECT 1 FROM users dest WHERE dest.id = ? AND dest.banned = 0 AND dest.display_name <> '')
 		AND NOT EXISTS (SELECT 1 FROM identities WHERE user_id = ? AND provider = ?)
-		RETURNING id`, id.Provider, id.Subject, id.UserID, id.UserID, id.Provider).Scan(&old)
+		RETURNING id`, id.Provider, id.Subject, b2i(id.EmailVerified), id.UserID, id.UserID, id.Provider).Scan(&old)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, catalog.ErrConflict
 	}
 	if err != nil {
 		return 0, err
 	}
-	if err := oneRow(tx.ExecContext(ctx, `UPDATE identities SET user_id = ?, email = ?, email_verified = 1, created_at = ?
-		WHERE provider = ? AND subject = ? AND user_id = ?`, id.UserID, id.Email, unix(id.CreatedAt), id.Provider, id.Subject, old)); err != nil {
+	if err := oneRow(tx.ExecContext(ctx, `UPDATE identities SET user_id = ?, email = ?, email_verified = ?, created_at = ?
+		WHERE provider = ? AND subject = ? AND user_id = ?`, id.UserID, id.Email, b2i(id.EmailVerified), unix(id.CreatedAt), id.Provider, id.Subject, old)); err != nil {
 		return 0, err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, old); err != nil {

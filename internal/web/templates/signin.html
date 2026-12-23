@@ -1,6 +1,6 @@
 {{define "content"}}<div class="narrow">
 <h1>Sign in</h1>
-<p class="by" style="margin-top:4px">Reading and downloading need no account. Sign in to publish: any account with 2-step verification can once uploads are open, and staff always can.</p>
+<p class="by" style="margin-top:4px">You can browse and download without an account. {{if .Open}}To publish an addon, sign in and turn on DRED’s two-step verification.{{else}}Only staff can publish addons at the moment.{{end}}</p>
 <p class="by"><a href="/privacy">How DRED uses your account information</a></p>
 {{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
 {{if .Providers}}<div class="providers">{{range .Providers}}<a class="btn big" href="/auth/{{.Name}}/login?return={{$.D.Return}}">Sign in with {{.Label}}</a>{{end}}</div>{{end}}
@@ -12,5 +12,5 @@
   <p style="margin-top:12px"><button class="btn" type="submit">Sign in</button></p>
 </form>{{end}}
 {{if not (or .Providers .D.Local)}}<p class="empty">No sign-in provider is configured on this DRED.</p>{{end}}
-<p class="by" style="margin-top:14px">Each provider gives you its own DRED account. To use two, sign in with one and link the other from your account page: accounts are never joined by email.</p>
+<p class="by" style="margin-top:14px"><b>Already have an account?</b> Sign in the way you usually do, then link another sign-in method from your account page. Signing in with a new provider creates a separate account.</p>
 </div>{{end}}

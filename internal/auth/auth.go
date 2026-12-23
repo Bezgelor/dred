@@ -397,7 +397,6 @@ func (g *GitHub) AuthURL(_ context.Context, state, _, challenge, redirectURI str
 	return addQuery(g.cfg.AuthURL, url.Values{
 		"client_id":             {g.cfg.ClientID},
 		"redirect_uri":          {redirectURI},
-		"scope":                 {"read:user"},
 		"state":                 {state},
 		"allow_signup":          {"false"},
 		"code_challenge":        {challenge},
@@ -430,24 +429,18 @@ func (g *GitHub) Exchange(ctx context.Context, code, verifier, _, redirectURI st
 	if resp.StatusCode != http.StatusOK {
 		return Claims{}, fmt.Errorf("github: user: status %d", resp.StatusCode)
 	}
+	// A public profile can carry a real name, an address or a name already
+	// taken on DRED. Keep only the stable ID and let new authors choose a name.
 	var u struct {
-		ID    int64  `json:"id"`
-		Login string `json:"login"`
-		Name  string `json:"name"`
-		Email string `json:"email"`
+		ID int64 `json:"id"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&u); err != nil {
 		return Claims{}, fmt.Errorf("github: user: %w", err)
 	}
-	if u.ID == 0 {
+	if u.ID <= 0 {
 		return Claims{}, errors.New("github: user has no id")
 	}
-	name := u.Name
-	if name == "" {
-		name = u.Login
-	}
-	// GitHub's public email is not a verified claim; record it as unverified.
-	return Claims{Subject: strconv.FormatInt(u.ID, 10), Name: name, Email: u.Email}, nil
+	return Claims{Subject: strconv.FormatInt(u.ID, 10)}, nil
 }
 
 // New builds the configured providers.

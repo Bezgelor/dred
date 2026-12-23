@@ -120,6 +120,7 @@ func newApp(t *testing.T, tweak func(*config.Config)) *app {
 		tweak(&cfg)
 	}
 	providers := []auth.Provider{auth.NewOIDC(cfg.Providers[0], stubSrv.Client()), auth.NewOIDC(cfg.Providers[1], otherSrv.Client())}
+	providers = append(providers, auth.New(cfg.Providers[2:])...)
 	s, err := New(cfg, st, bs, providers, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
@@ -4477,6 +4478,75 @@ func TestShortAddress(t *testing.T) {
 	} {
 		if got := shortAddress(in); got != want {
 			t.Errorf("%s: %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestGitHubSignIn(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /authorize", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("state") == "" || q.Get("client_id") != "dred" || q.Get("scope") != "" || q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") == "" || !strings.HasSuffix(q.Get("redirect_uri"), "/auth/github/callback") {
+			t.Error("unexpected GitHub authorization parameters")
+		}
+		http.Redirect(w, r, q.Get("redirect_uri")+"?code=good&state="+url.QueryEscape(q.Get("state")), http.StatusFound)
+	})
+	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
+		if r.PostFormValue("client_secret") != "secret" || r.PostFormValue("code") != "good" || r.PostFormValue("code_verifier") == "" {
+			t.Error("bad GitHub token request")
+		}
+		io.WriteString(w, `{"access_token":"test-token"}`)
+	})
+	mux.HandleFunc("GET /user", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer test-token" {
+			t.Error("missing GitHub authorization")
+		}
+		io.WriteString(w, `{"id":12345,"login":"someone","name":"Kaihanga","email":"same@example.org"}`)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	appWithGitHub := func() *app {
+		return newApp(t, func(c *config.Config) {
+			c.OpenUploads = true
+			c.Providers = append(c.Providers, config.Provider{Name: "github", Label: "GitHub", Type: "github", ClientID: "dred", ClientSecret: "secret",
+				AuthURL: srv.URL + "/authorize", TokenURL: srv.URL + "/token", UserURL: srv.URL + "/user"})
+		})
+	}
+	for _, link := range []bool{false, true} {
+		a := appWithGitHub()
+		owner, b := a.browser(), a.browser()
+		owner.signInStaff()
+		if _, body := b.get("/signin"); !strings.Contains(body, "Sign in with GitHub") {
+			t.Fatal("no GitHub option")
+		}
+		if _, body := b.follow("/auth/github/login"); !strings.Contains(body, `id="name-form"`) {
+			t.Fatal("expected name chooser")
+		}
+		if v := b.viewer(); v == nil || v.User.Email != "" || v.Admin || v.User.DisplayName != "" {
+			t.Fatal("imported public profile or joined account")
+		}
+		if link {
+			if resp, _ := owner.follow("/auth/github/login?link=1"); resp.StatusCode != 200 || b.viewer() != nil {
+				t.Fatal("explicit link failed")
+			}
+			if _, body := a.browser().follow("/auth/github/login"); !strings.Contains(body, `id="two-step"`) {
+				t.Fatal("linked sign-in skipped two-step check")
+			}
+			continue
+		}
+		if resp, _ := b.post("/account/name", url.Values{"name": {"Kaihanga"}}); resp.StatusCode != 422 {
+			t.Fatal("allowed duplicate name")
+		}
+		b.post("/account/name", url.Values{"name": {"New Author"}})
+		if resp, _ := b.get("/projects/new"); !strings.HasPrefix(resp.Header.Get("Location"), "/account/2fa") {
+			t.Fatal("publishing must require two-step verification")
+		}
+		b.enrol("12345")
+		if resp, _ := b.get("/projects/new"); resp.StatusCode != 200 {
+			t.Fatal("GitHub author cannot publish")
+		}
+		if resp, _ := owner.follow("/auth/github/login?link=1"); resp.StatusCode != 409 {
+			t.Fatal("linked completed accounts")
 		}
 	}
 }

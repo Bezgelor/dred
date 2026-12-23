@@ -139,7 +139,8 @@ func (s *Server) finishLink(w http.ResponseWriter, r *http.Request, p auth.Provi
 		Email: c.Email, EmailVerified: c.EmailVerified, CreatedAt: s.now()}
 	err := s.store.LinkIdentity(r.Context(), id)
 	var detail string
-	if errors.Is(err, catalog.ErrConflict) {
+	_, github := p.(*auth.GitHub)
+	if errors.Is(err, catalog.ErrConflict) && (c.EmailVerified || github) {
 		var old int64
 		old, err = s.store.LinkUnfinishedIdentity(r.Context(), id)
 		detail = "unfinished signup " + itoa(old)

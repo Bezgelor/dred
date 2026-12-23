@@ -100,6 +100,10 @@ The client id and secret go to the token endpoint in HTTP Basic. The token must 
 is signed in and no account is made or linked, so the provider has to support the `email` scope. `scopes` sets what DRED
 asks for; without it, `openid profile email`.
 
+For GitHub, register an OAuth app with the site’s base URL and the callback above. For a provider named
+`github`, set `DRED_PROVIDER_GITHUB_CLIENT_ID` and `DRED_PROVIDER_GITHUB_CLIENT_SECRET` on the server.
+DRED requests no additional scopes and uses the numeric GitHub ID. New users choose a public DRED name.
+
 A provider's `name` stands for its issuer in every account. Never point a name at another issuer: give the new one a
 name of its own.
 

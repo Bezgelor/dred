@@ -148,9 +148,12 @@ func testIdentitiesAreKeyedOnProviderAndSubject(t *testing.T, s catalog.Store) {
 func testLinkUnfinishedIdentity(t *testing.T, s catalog.Store) {
 	owner := seedCatalogue(t, s)
 	now := time.Unix(1_800_100_000, 0)
-	for _, kind := range []string{"named", "banned", "role", "owner", "two-step", "handle", "terms", "second login", "unverified", "empty"} {
+	for _, kind := range []string{"named", "banned", "role", "owner", "two-step", "handle", "terms", "second login", "unverified", "unverified address", "empty", "github"} {
 		t.Run(kind, func(t *testing.T) {
 			id := catalog.Identity{Provider: "bezgelor", Subject: kind, EmailVerified: true, CreatedAt: now}
+			if kind == "github" || kind == "unverified address" {
+				id.Provider, id.EmailVerified = "github", false
+			}
 			u, err := s.CreateUserWithIdentity(ctx, catalog.User{CreatedAt: now}, id)
 			if err != nil {
 				t.Fatal(err)
@@ -174,6 +177,8 @@ func testLinkUnfinishedIdentity(t *testing.T, s catalog.Store) {
 				err = s.LinkIdentity(ctx, catalog.Identity{Provider: "other", Subject: "extra", UserID: u.ID, CreatedAt: now})
 			case "unverified":
 				id.EmailVerified = false
+			case "unverified address":
+				id.Email = "someone@example.org"
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -181,7 +186,7 @@ func testLinkUnfinishedIdentity(t *testing.T, s catalog.Store) {
 			id.UserID = owner.ID
 			old, err := s.LinkUnfinishedIdentity(ctx, id)
 			want := u.ID
-			if kind == "empty" {
+			if kind == "empty" || kind == "github" {
 				if err != nil || old != u.ID {
 					t.Fatalf("link: %d, %v", old, err)
 				}

@@ -278,7 +278,7 @@ func TestGitHub(t *testing.T) {
 		want    Claims
 		wantErr bool
 	}{
-		{"good", Claims{Subject: "583231", Name: "octocat", Email: "o@example.org", EmailVerified: false}, false},
+		{"good", Claims{Subject: "583231"}, false},
 		{"bad", Claims{}, true},
 	}
 	for _, tt := range tests {
