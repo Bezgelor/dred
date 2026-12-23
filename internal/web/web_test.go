@@ -4612,3 +4612,34 @@ func TestConnectGit(t *testing.T) {
 		}
 	}
 }
+
+func TestConnectGitEligibility(t *testing.T) {
+	owner := &viewer{User: catalog.User{ID: 1}}
+	const origin = "https://git.example.org"
+	for _, tc := range []struct {
+		name, origin, repo string
+		state              catalog.ProjectState
+		mirror, want       bool
+	}{
+		{"listed", origin, "projects/mod", catalog.StateListed, false, true},
+		{"draft", origin + ":8443", "projects/mod", catalog.StateDraft, false, true},
+		{"hidden", origin, "projects/mod", catalog.StateHidden, false, false},
+		{"archived", origin, "projects/mod", catalog.StateArchived, false, false},
+		{"mirror", origin, "projects/mod", catalog.StateListed, true, false},
+		{"insecure", "http://git.example.org", "projects/mod", catalog.StateListed, false, false},
+		{"bad host", origin + ";echo", "projects/mod", catalog.StateListed, false, false},
+		{"bad repo", origin, "projects/mod;echo", catalog.StateListed, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := Server{idp: &idProvider{}}
+			s.cfg.Forge = config.Forge{URL: tc.origin, Org: "projects"}
+			p := catalog.Project{ID: "mod", Kind: catalog.KindNative, ForgeRepo: tc.repo, State: tc.state, Owners: []catalog.User{owner.User}}
+			if tc.mirror {
+				p.Repo = "https://github.com/example/mod"
+			}
+			if got := s.canConnectGit(owner, p); got != tc.want {
+				t.Errorf("canConnectGit = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}

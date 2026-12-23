@@ -56,6 +56,7 @@ func (s *Server) knownCategories(ctx context.Context) []catalog.CategoryCount {
 // renderNew shows the new-project form.
 func (s *Server) renderNew(w http.ResponseWriter, r *http.Request, status int, f projectForm) {
 	f.Known = s.knownCategories(r.Context())
+	f.ConnectGit = s.gitSetupAvailable()
 	s.render(w, r, status, "project_new", "New project", f)
 }
 
