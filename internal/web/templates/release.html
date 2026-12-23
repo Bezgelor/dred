@@ -19,17 +19,17 @@
   <div class="card">
     <div class="kv">Version<b>{{$r.Version}}</b></div>
     <div class="kv">Channel<b>{{$r.Channel}}</b></div>
-    <div class="kv">Client API<b>{{ints $r.APIVersions}}</b></div>
+    {{with $r.APIVersions}}<div class="kv">Client API<b>{{ints .}}</b></div>{{end}}
     {{if and $.Bezgelor $r.Bezgelor}}<div class="kv">Bezgelor server<b>{{$r.Bezgelor}}</b></div>{{end}}
     <div class="kv">Published<b>{{datetime $r.PublishedAt}}</b></div>
     <div class="kv">Downloads<b>{{count $r.Downloads}}</b></div>
     {{if not .D.B}}{{with $r.SourceURL}}<div class="kv">From<b><a href="{{.}}" rel="nofollow noopener">GitHub release</a></b></div>{{end}}{{end}}
   </div>
-  {{if $r.Files}}<h3>Native client mod</h3>
+  {{if eq $p.Kind "native"}}<h3>Native client mod</h3>
   <div class="card" id="native-files">
     <p class="by">Runs native code with your full rights. DRED built it from the tagged source, and a person reviewed it before it was published.</p>
     <div class="kv">Client build<b>{{$r.ClientBuild}}</b></div>
-    <table><tr><th>Installs</th><th>SHA-256</th></tr>{{range $r.Files}}<tr><td class="mono">{{.Name}} <small>{{bytes .Size}}</small></td><td class="mono">{{short .SHA256}}</td></tr>{{end}}</table>
+    {{with $r.Files}}{{template "installed_files" .}}{{end}}
   </div>{{end}}
   {{with .D.B}}<h3>Built on the forge</h3>
   <div class="card" id="build">
@@ -44,6 +44,10 @@
     <div class="kv">Name<b>{{$r.FileName}}</b></div>
     <div class="kv">Size<b>{{bytes $r.FileSize}}</b></div>
     <div style="margin-top:6px;color:var(--dim)">SHA-256</div><code>{{$r.FileSHA256}}</code>
+    {{if and (eq $p.Kind "addon") $r.Files}}<details class="more">
+      <summary>Addon files ({{len $r.Files}})</summary>
+      {{template "installed_files" $r.Files}}
+    </details>{{end}}
   </div>
   {{if and .Viewer .Viewer.Staff (eq $r.State "published")}}<h3>Moderate</h3>
   <form method="post" action="/p/{{$p.ID}}/v/{{$r.Version}}/withdraw" class="card" id="withdraw"><input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -67,4 +71,8 @@
   {{else if eq $r.State "published"}}<p class="by">This release is not signed: check the SHA-256 above.</p>{{end}}
 </aside>
 </div>
+{{end}}
+
+{{define "installed_files"}}
+<table><tr><th>Installs</th><th>SHA-256</th></tr>{{range .}}<tr><td class="mono">{{.Name}} <small>{{bytes .Size}}</small></td><td class="mono">{{short .SHA256}}</td></tr>{{end}}</table>
 {{end}}

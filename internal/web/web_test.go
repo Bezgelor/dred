@@ -3993,7 +3993,8 @@ func TestNativeBuilds(t *testing.T) {
 	if _, body := anon.get("/p/shades"); !strings.Contains(body, "client build 16042") || !strings.Contains(body, "<td>16042</td>") || strings.Contains(body, "<th>API</th>") {
 		t.Errorf("the project's page does not name the client build: %s", body)
 	}
-	if _, body := anon.get("/p/shades/v/0.1.0"); !strings.Contains(body, `id="native-files"`) || !strings.Contains(body, "16042") || !strings.Contains(body, "wsmod/settings.ini") {
+	if _, body := anon.get("/p/shades/v/0.1.0"); !strings.Contains(body, `id="native-files"`) || !strings.Contains(body, "Runs native code") ||
+		!strings.Contains(body, "16042") || !strings.Contains(body, "wsmod/settings.ini") || strings.Contains(body, "Addon files") || strings.Contains(body, "Client API") {
 		t.Errorf("release page: %s", body)
 	}
 	_, body := anon.get("/api/v1/projects/shades/releases/0.1.0")
@@ -4384,6 +4385,18 @@ func TestFingerprints(t *testing.T) {
 	}
 	if _, body := anon.get("/api/v1/projects/bezgelor-field-kit/releases/1.2.0"); !strings.Contains(body, `"folder_sha256": "`+want+`"`) || !strings.Contains(body, `"BezgelorFieldKit/toc.xml"`) {
 		t.Errorf("the release API lacks the fingerprint: %s", body)
+	}
+	// Both backfilled and newly uploaded addons have file lists, just like native mods.
+	for _, version := range []string{"1.1.14", "1.2.0"} {
+		resp, body := anon.get("/p/bezgelor-field-kit/v/" + version)
+		if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Addon files") || !strings.Contains(body, "BezgelorFieldKit/toc.xml") {
+			t.Errorf("addon %s: missing release file list (HTTP %d)", version, resp.StatusCode)
+		}
+		for _, text := range []string{"Native client mod", "Runs native code", "Client build", `id="native-files"`} {
+			if strings.Contains(body, text) {
+				t.Errorf("addon %s: unexpected %q on release page", version, text)
+			}
+		}
 	}
 	for _, bad := range []string{`{"folders": ["XYZ"]}`, `not json`, `{"folders": [` + strings.Repeat(`"`+want+`",`, 500) + `"` + want + `"]}`} {
 		if resp, _ := post(bad); resp.StatusCode < 400 {
