@@ -64,7 +64,7 @@ jobs:
             bin/dred*
             bin/oidcstub*
           key: connect-${{ runner.os }}-${{ hashFiles('cmd/**', 'internal/**', 'go.*') }}
-      - uses: Vampire/setup-wsl@99f50fbab2066e248b4ddc71c4f3a0667cd96fd5
+      - uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4
         if: runner.os == 'Windows'
         with:
           distribution: Ubuntu-22.04
