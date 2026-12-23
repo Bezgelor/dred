@@ -9,6 +9,7 @@ import {setTimeout as wait} from "node:timers/promises";
 import crypto from "node:crypto";
 assert.equal(process.env.GITHUB_ACTIONS,"true");
 const windows=process.platform==="win32";
+if(windows)process.env.GCM_INTERACTIVE="auto";
 const exe=n=>windows && n==="forgejo"?"wsl.exe":path.resolve("bin",n+(windows?".exe":""));
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"dgit-"));
 const forge=windows?"/tmp/dgit-forge":path.join(tmp,"forge");
