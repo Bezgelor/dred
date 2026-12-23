@@ -1,0 +1,51 @@
+name: Connect Git
+on:
+  push:
+    branches: [test/forge-browser-login]
+permissions:
+  contents: read
+jobs:
+  connect:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - uses: actions/cache/restore@v4
+        id: forge
+        with:
+          path: bin/forgejo*
+          key: forgejo-15.0.14-${{ runner.os }}-${{ runner.arch }}-1
+      - name: Build the pinned Forgejo release
+        if: steps.forge.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p bin
+          if [ "$RUNNER_OS" = Linux ];then cp "$(sh scripts/forgejo-fetch.sh)" bin/forgejo; exit;fi
+          curl -fsSL --retry 3 https://codeberg.org/forgejo/forgejo/releases/download/v15.0.14/forgejo-src-15.0.14.tar.gz -o fj.tgz
+          echo '71009ee60823e6abd023b08ad34b80ae94366728b73f260fd13a11fff3e0ba68  fj.tgz' | shasum -a 256 -c -
+          tar xzf fj.tgz
+          cd forgejo-src-15.0.14
+          CGO_ENABLED=1 go build -tags 'bindata,sqlite,sqlite_unlock_notify' -ldflags '-X main.Version=15.0.14' -o ../bin/forgejo$(go env GOEXE) .
+      - uses: actions/cache/save@v4
+        if: steps.forge.outputs.cache-hit != 'true'
+        with:
+          path: bin/forgejo*
+          key: forgejo-15.0.14-${{ runner.os }}-${{ runner.arch }}-1
+      - name: Build DRED and the local sign-in provider
+        run: |
+          bin/forgejo --version
+          CGO_ENABLED=0 go build -o bin/ ./cmd/dred ./cmd/oidcstub
