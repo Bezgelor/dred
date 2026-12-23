@@ -423,12 +423,16 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 }
 
 // Only insert shell-safe, site-controlled origins and repository names in copyable commands.
-var gitOrigin = regexp.MustCompile(`^https?://[a-zA-Z0-9.-]+(:[0-9]+)?$`)
+var gitOrigin = regexp.MustCompile(`^(https://[a-zA-Z0-9.-]+|http://(localhost|127\.0\.0\.1))(:[0-9]+)?$`)
+
+func (s *Server) gitSetupAvailable() bool {
+	return s.forgeSignIn() && gitOrigin.MatchString(s.cfg.Forge.URL)
+}
 
 func (s *Server) canConnectGit(v *viewer, p catalog.Project) bool {
 	// Mirrors have both a forge repository and an upstream. They are read-only.
-	return s.forgeSignIn() && !mirrored(p) && p.State != catalog.StateArchived &&
-		p.ForgeRepo == s.cfg.Forge.Org+"/"+p.ID && gitOrigin.MatchString(s.cfg.Forge.URL) && ownsProject(p, v.User.ID)
+	return s.gitSetupAvailable() && !mirrored(p) && (p.State == catalog.StateDraft || p.State == catalog.StateListed) &&
+		p.ForgeRepo == s.cfg.Forge.Org+"/"+p.ID && ownsProject(p, v.User.ID)
 }
 
 func (s *Server) connectGit(w http.ResponseWriter, r *http.Request) {

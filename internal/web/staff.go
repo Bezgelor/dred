@@ -33,6 +33,7 @@ type projectForm struct {
 	// Shown, not posted (prefill.go): the repository the form was filled in from, or why it was not, and the categories to suggest.
 	From, Filled, FromError string
 	Known                   []catalog.CategoryCount
+	ConnectGit              bool
 }
 
 func validURL(raw string) bool {

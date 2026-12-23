@@ -333,6 +333,19 @@ sign-in. The forge gets no real email address. The sign-in key is `forge-signin.
 first start (mode 600). It signs only forge sign-ins. When forge builds are enabled, DRED checks
 the signature on an author’s tag and verifies the commit is on the default branch before starting a build.
 
+#### Connect Git
+
+On a draft or listed project hosted on the forge, the owner can choose **Connect Git**.
+The page gives commands for that forge’s HTTPS origin. It uses Git Credential Manager on Windows
+and git-credential-oauth on Linux and macOS. Both are public OAuth clients that Forgejo registers
+by default. If you change Forgejo’s `[oauth2] DEFAULT_APPLICATIONS`, keep `git-credential-manager`
+and `git-credential-oauth` enabled. No client secret goes into Git configuration.
+
+The helper opens the browser when Git first needs credentials. Sign in to the forge through DRED,
+then approve the helper. This grants access across the user’s forge account. To limit access to one
+repository, create a token for that repository under **Settings → Applications** on the forge.
+See [Forgejo’s Git authentication guide](https://forgejo.org/docs/v15.0/user/authentication/oauth2-provider/#git-authentication).
+
 ### Native client mods
 
 Native mods run with the player’s permissions. DRED builds them from source and requires a moderator

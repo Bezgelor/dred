@@ -39,7 +39,7 @@
     {{template "field-licence" .D}}
     {{if .ForgeURL}}<span class="lab">Where its source lives</span><div class="choices two">
       <label class="choice"><input type="radio" name="host" value=""{{if ne .D.Host "forge"}} checked{{end}}><b>Elsewhere, or nowhere yet</b><span>Upload zips here, or have DRED import releases from GitHub.</span></label>
-      <label class="choice"><input type="radio" name="host" value="forge"{{if eq .D.Host "forge"}} checked{{end}}><b>On DRED's forge</b><span>A Git repository at {{.ForgeURL}} is made for it, with issues. DRED builds each version you tag.</span></label>
+      <label class="choice"><input type="radio" name="host" value="forge"{{if eq .D.Host "forge"}} checked{{end}}><b>On DRED's forge</b><span>Get a Git repository and issue tracker at {{.ForgeURL}}.{{if .D.ConnectGit}} Choose <strong>Connect Git</strong> on the project page to set up browser sign-in.{{end}}</span></label>
     </div>{{end}}
     <label for="source_url">Source page</label><input id="source_url" name="source_url" type="url" value="{{.D.SourceURL}}" placeholder="https://github.com/you/your-addon">
     <details class="more"{{if or .D.IssuesURL .D.DiscordURL}} open{{end}}><summary>Issue tracker and Discord</summary>
