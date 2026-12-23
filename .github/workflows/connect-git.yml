@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04]
+        os: [ubuntu-24.04, macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     defaults:
@@ -45,10 +45,25 @@ jobs:
         with:
           path: bin/forgejo*
           key: forgejo-15.0.14-${{ runner.os }}-${{ runner.arch }}-1
+      - uses: actions/cache/restore@v4
+        id: dred
+        with:
+          path: |
+            bin/dred*
+            bin/oidcstub*
+          key: connect-${{ runner.os }}-${{ hashFiles('cmd/**', 'internal/**', 'go.*') }}
       - name: Build DRED and the local sign-in provider
+        if: steps.dred.outputs.cache-hit != 'true'
         run: |
           bin/forgejo --version
           CGO_ENABLED=0 go build -o bin/ ./cmd/dred ./cmd/oidcstub
+      - uses: actions/cache/save@v4
+        if: steps.dred.outputs.cache-hit != 'true'
+        with:
+          path: |
+            bin/dred*
+            bin/oidcstub*
+          key: connect-${{ runner.os }}-${{ hashFiles('cmd/**', 'internal/**', 'go.*') }}
       - name: Install the native helper and exercise the setup page
         timeout-minutes: 5
         run: |
@@ -63,7 +78,7 @@ jobs:
             echo "$sum  oauth.tgz" | shasum -a 256 -c -
             tar xzf oauth.tgz -C bin
             export PATH="$PWD/bin:$PATH"
-            git credential-oauth -version
+            git credential-oauth version
           fi
           npm install --ignore-scripts --no-audit --no-fund --no-save playwright-core@1.55.0
           node .github/workflows/connect-git.mjs
