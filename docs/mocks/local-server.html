@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DRED · Local Server</title>
+<link rel="stylesheet" href="../../app/ui/styles.css">
+<style>
+html,body{height:auto;background:transparent}
+body{font:14px/1.45 "Segoe UI",system-ui,sans-serif}
+.demo{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 12px;color:var(--foreground,CanvasText);font:13px system-ui}
+.demo select{font:inherit;color:inherit;background:var(--background,Canvas);padding:5px 8px;border:1px solid var(--border,#83838377);border-radius:5px}
+.demo small{margin-left:auto;color:var(--muted-foreground,GrayText)}
+.app{height:auto;min-height:700px;background:var(--iron);color:var(--parch);color-scheme:dark}
+main{padding:17px 24px 30px;min-width:0}
+.server-heading,.server-row,.identity,.actions,.fact,.entry,.badge{display:flex;align-items:center;gap:12px}
+.server-heading{padding-left:62px;min-height:40px}
+h1{font-size:26px;line-height:1.2;letter-spacing:-.02em}
+.badge{margin-left:auto;color:var(--steel2);font-size:13px;gap:7px}
+.tabs{margin:13px 0 21px;position:relative;z-index:6}
+.tabbody{display:grid;gap:26px}
+.server-row,.actions{flex-wrap:wrap}
+.server-row{justify-content:space-between;gap:14px}
+.identity{gap:18px}
+.identity h2{font-size:25px;letter-spacing:-.02em;font-weight:700;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.state{display:inline-flex;align-items:center;font-size:14px;letter-spacing:0;color:var(--steel2);gap:3px}
+.live{color:#a4ce78}
+.live .dot{box-shadow:0 0 7px #7fae5a88}
+p,.fact,.entry time{color:var(--steel2);font-size:13px}
+.station{background:linear-gradient(120deg,#292d31,#202326 80%);border:1px solid #444b51;border-radius:5px}
+.station .server-row{padding:21px 22px}
+.rack{width:64px;flex:none;filter:drop-shadow(0 3px 2px #0005)}
+.rack{color:var(--steel)}.led{fill:currentColor}
+.running .rack{color:#acd777}
+.actions{gap:10px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:36px;padding:8px 16px}
+.btn.primary{min-width:114px}
+.btn:hover{filter:brightness(1.14)}
+.ghost:hover{background:var(--iron3);border-color:var(--steel)}
+button.link{background:none;color:var(--orange2);font-size:13px;border:0;padding:5px 0;cursor:pointer}
+button.link:hover{text-decoration:underline}
+.btn:focus-visible,.link:focus-visible,.tabs button:focus-visible{outline:2px solid var(--orange2);outline-offset:3px}
+.facts{display:grid;grid-template-columns:repeat(3,1fr);padding:15px 0;background:#11131455;border-top:1px solid var(--line)}
+.fact{padding:0 22px;justify-content:space-between;gap:7px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.fact+.fact{border-left:1px solid var(--line)}
+.fact strong{font-size:16px;color:var(--parch)}
+.kicker{font:bold 12px system-ui;text-transform:uppercase;letter-spacing:.14em;color:var(--steel2)}
+.subhead{display:flex;align-items:center;justify-content:space-between;min-height:31px;border-bottom:1px solid var(--line);margin-bottom:13px}
+.copy{display:grid;gap:4px}
+.entry{padding:6px 0;font-size:13px}
+.entry time{font-variant-numeric:tabular-nums;min-width:68px}
+.entry time,.mono{font-family:ui-monospace,monospace}
+.entry .dot{flex:none;margin:0}
+.loglines{display:grid;gap:3px}
+.notice{border-left:3px solid var(--warn);background:#312c22;padding:12px 16px}
+.notice p{color:var(--parch);margin-top:4px}
+.checklist{padding:0;list-style:none;display:grid;gap:12px}
+.checklist li{display:flex;gap:10px;align-items:center}
+.checklist b{color:#a4ce78}
+#result{color:var(--orange2);font-size:13px}
+#result:empty{display:none}
+[aria-disabled=true]{cursor:default}
+@media(min-width:1020px){.app{min-height:760px}.station .server-row{padding:28px}.fact{padding:0 28px}.tabbody{gap:30px}.facts{padding:18px 0}}
+@media(max-width:850px){main{padding:15px 16px 24px}.station .server-row{padding:17px}.fact{display:grid;padding:0 16px;gap:3px}.server-row{gap:16px}.tabs button{padding-inline:10px}.tabbody{gap:20px}}
+@media(max-width:560px){.app{grid-template-columns:44px minmax(0,1fr)}.logo{width:83px}.logo .art{height:auto}.title{padding-left:98px}.server-heading{padding-left:35px;flex-wrap:wrap;gap:8px}.badge{margin:0}.ri{width:33px;height:34px}.ri.on:before{left:-6px}.rail{padding-top:50px}main{padding:17px 10px}.tabs{flex-wrap:wrap;gap:2px}.tabs button{font-size:12px;padding:7px 4px}.rack{width:40px}.identity{gap:10px}.identity h2{font-size:19px;gap:5px}.station .server-row{padding:12px}.fact{padding:0 7px;font-size:11px}.fact strong{font-size:13px}.btn{padding:6px 9px;font-size:11px}.btn.primary{min-width:85px}.entry{align-items:baseline;gap:7px}.entry time{font-size:11px;min-width:54px}.demo small{margin-left:0}}
+</style>
+</head>
+<body>
+<div class="demo"><label for="scene">Preview</label>
+<select id="scene"><option value="running">Running</option><option value="stopped">Stopped</option><option value="first">First visit</option><option value="failed">Port conflict</option></select>
+<small>Interactive mockup · Sample data only</small></div>
+<div class="app">
+  <header class="title"><span class="logo"><img class="smoke" src="../../app/ui/logo-smoke.png" alt=""><img class="smoke late" src="../../app/ui/logo-smoke.png" alt=""><img class="g g1" src="../../app/ui/logo-gear-big.png" alt=""><img class="g g2" src="../../app/ui/logo-gear-big.png" alt=""><img class="g g3" src="../../app/ui/logo-gear-mid.png" alt=""><img class="g g4" src="../../app/ui/logo-gear-mid.png" alt=""><img class="g g5" src="../../app/ui/logo-gear-small.png" alt=""><span class="glow"></span><img class="art" src="../../app/ui/logo.png" alt="DRED" width="120" height="117"></span>
+    <span class="beta-flag">BETA</span><span class="grow"></span>
+    <button disabled class="maker" id="maker" type="button" title="A Bezgelor concoction"><img class="g" src="../../app/ui/bezgelor-gear.png" alt=""><img class="art" src="../../app/ui/bezgelor.png" alt="by Bezgelor" width="200" height="177"><img class="smoke" src="../../app/ui/bezgelor-smoke.png" alt=""><img class="smoke late" src="../../app/ui/bezgelor-smoke.png" alt=""><span class="b"></span><span class="b b2"></span><span class="b b3"></span></button></header>
+  <nav class="rail" aria-label="Sections">
+    <button disabled class="ri" data-rail="addons" title="WildStar addons"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.5 13v7M13 16.5h7"/></svg></button>
+    <button class="ri on" title="Local Server" aria-label="Local Server" aria-current="page">
+      <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M6 7h2m-2 10h2m7-10h3m-3 10h3"/></svg>
+    </button>
+    <span class="grow"></span>
+    <button disabled class="ri" data-rail="activity" title="Activity"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
+    <button disabled class="ri" data-rail="settings" title="Settings"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M13 4.5h4v5h-4zM7 14.5h4v5H7z"/></svg></button>
+  </nav>
+<main>
+  <div class="server-heading"><h1>Local Server</h1>
+    <span class="badge"><svg width="15" height="16" viewBox="0 0 16 18" stroke="currentColor" fill="none" stroke-width="1.6"><rect x="2.5" y="8" width="11" height="8" rx="1.5"/><path d="M5 8V5a3 3 0 0 1 6 0v3M8 11v2"/></svg>This computer only</span>
+  </div>
+  <nav class="tabs" aria-label="Local server">
+    <button class="on" data-page="overview">Overview</button><button data-page="settings">Settings</button><button data-page="backups">Backups</button><button data-page="logs">Logs</button>
+  </nav>
+  <div class="tabbody" id="content"></div>
+  <p role="status" id="result"></p>
+</main>
+<footer class="status">
+  <span><span class="dot ok"></span>dred.bezgelor.com</span>
+  <a href="https://github.com/Bezgelor/dred" id="github"><img src="../../app/ui/github.svg" width="16" height="16" alt="DRED on GitHub"></a>
+  <span class="tag" id="app-version">v0.1.1</span>
+</footer>
+</div>
+<template id="overview">
+  <section class="station">
+    <div class="server-row">
+      <div class="identity">
+        <svg class="rack" aria-hidden="true" viewBox="0 0 68 63">
+          <defs>
+            <linearGradient id="metal" x2="0" y2="1"><stop stop-color="#535d65"/><stop offset="1" stop-color="#343b40"/></linearGradient>
+            <g id="unit">
+              <rect x="1" y="1" width="66" height="18" rx="3" fill="url(#metal)" stroke="#767f84"/>
+              <rect x="6" y="5" width="56" height="10" rx="2" fill="#14171a"/>
+              <circle class="led" cx="12" cy="10" r="2.3"/>
+              <path d="M19 10h9" stroke="#e0762c" stroke-width="2.5"/>
+              <path d="M40 7v6m4-6v6m4-6v6m4-6v6m4-6v6" stroke="#626e77" stroke-width="1.8"/>
+            </g>
+          </defs>
+          <use href="#unit"/><use href="#unit" y="21"/><use href="#unit" y="42"/>
+        </svg>
+        <div class="copy"><h2>Bezgelor <span id="state" class="state"></span></h2><p>Version 1.2.9 · WildStar 16042</p></div>
+      </div>
+      <div class="actions">
+        <button class="btn primary" id="primary"></button>
+        <button class="btn ghost" id="stop">Stop server</button>
+        <button class="link" id="portal">Admin portal ↗</button>
+      </div>
+    </div>
+    <div class="facts">
+      <div class="fact">Players online<strong id="players">1</strong></div>
+      <div class="fact">Uptime<strong id="uptime">2h 14m</strong></div>
+      <div class="fact">Memory<strong id="memory">2.1 GB</strong></div>
+    </div>
+  </section>
+  <section class="notice" hidden><strong>Can’t start Bezgelor</strong><p>Another app is using port 6600. Close that app, then try again. Your world is safe.</p></section>
+  <section>
+    <div class="subhead"><h3 class="kicker">World backups</h3><button data-page="backups" class="link">Manage backups →</button></div>
+    <div class="server-row">
+      <div class="copy"><strong id="last">Last backup today at 10:24</strong><p>Includes local accounts, characters and world progress.</p></div>
+      <button class="btn ghost" id="backup">Back up now</button>
+    </div>
+  </section>
+  <section>
+    <div class="subhead"><h3 class="kicker">Recent activity</h3><button data-page="logs" class="link">View logs →</button></div>
+    <div class="loglines"></div>
+  </section>
+</template>
+<template id="first">
+  <section class="copy"><h2>Run your own WildStar server</h2><p>Play privately or test addons on this computer. Your characters here are separate from the public realm.</p></section>
+  <section><div class="subhead"><h3 class="kicker">Before you install</h3></div>
+    <ul class="checklist"><li><b>✓</b> WildStar build 16042 found</li><li><b>✓</b> 84 GB free · 12 GB needed for setup</li><li><b>✓</b> 8 GB of memory available</li><li><b>✓</b> Required ports are free</li></ul>
+  </section>
+  <p>DRED will download the signed Bezgelor package and extract game data from your WildStar folder. The files stay on your computer. You’ll then create a local administrator account.</p>
+  <div><button class="btn primary" id="install">Install local server</button></div>
+</template>
+<script>
+const $ = s => document.querySelector(s);
+const scene = $('#scene'), content = $('#content');
+const play = '<svg width="12" height="14" viewBox="0 0 12 14" fill="currentColor"><path d="M1 0l11 7-11 7Z"/></svg>';
+let backedUp = false, fresh = false;
+const message = text => $('#result').textContent = text;
+function entries() {
+  const lines = [['10:24:08','World backup completed.'],['09:53:17','Kaihanga entered the world.'],['09:52:02','Bezgelor started. Ready to play.']];
+  if (fresh) lines.unshift(['12:06:05','Bezgelor started. Ready to play.']);
+  if (backedUp) lines.unshift(['12:06:14','World backup completed.']);
+  if (scene.value==='stopped') lines.unshift(['12:07:22','Server stopped. World saved.']);
+  if (scene.value==='failed') lines.unshift(['12:07:45','Server could not start. Port 6600 is in use.']);
+  $('.loglines').innerHTML = lines.map(([t,line]) => '<div class="entry"><time>'+t+'</time><span>'+line+'</span></div>').join('');
+}
+function show(page='overview') {
+  const running = scene.value==='running', failed = scene.value==='failed';
+  message('');
+  $('.tabs').hidden = scene.value==='first';
+  document.querySelectorAll('.tabs button').forEach(b=>{
+    b.classList.toggle('on',b.dataset.page===page);
+    if (b.dataset.page===page) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current');
+  });
+  if (scene.value==='first') {
+    content.style.marginTop='28px';
+    content.replaceChildren($('#first').content.cloneNode(true));
+    $('#install').onclick=()=>message('Preview only. Setup would verify the package, extract game data and ask you to create a local account.');
+    return;
+  }
+  content.style.marginTop='';
+  if (page==='logs') {
+    content.innerHTML='<section><div class="subhead"><h3 class="kicker">Today · Local time</h3></div><div class="loglines"></div></section>';
+    entries();
+    return;
+  }
+  if (page==='settings') {
+    content.innerHTML='<section><div class="subhead"><h3 class="kicker">Server settings</h3></div><div class="copy"><strong>Network access</strong><p>This computer only · 127.0.0.1</p><strong>When DRED closes</strong><p>Ask before stopping a running server.</p><strong>Server updates</strong><p>Ask before installing. Back up the world first.</p></div></section>';
+    return;
+  }
+  if (page==='backups') {
+    content.innerHTML='<section><div class="subhead"><h3 class="kicker">Saved worlds</h3></div><div class="copy">'+(backedUp?'<strong>Today at 12:06 · Manual</strong>':'')+'<strong>Today at 10:24 · Manual</strong><strong>Yesterday at 18:20 · Before update</strong><p>Stop the server to restore a backup. DRED will save your current world first.</p></div></section>';
+    return;
+  }
+  content.replaceChildren($('#overview').content.cloneNode(true));
+  $('.station').classList.toggle('running',running);
+  $('.notice').hidden=!failed;
+  $('#state').classList.toggle('live',running);
+  $('#state').innerHTML='<i class="dot '+(running?'ok':failed?'bad':'')+'"></i>'+(running?'Running':failed?'Start failed':'Stopped');
+  $('#stop').hidden=$('#portal').hidden=!running;
+  $('#primary').innerHTML=running?play+'Play':failed?'Try again':'Start server';
+  if (!running || fresh) {
+    $('#players').textContent='0';
+    $('#uptime').textContent=running?'0m':'—';
+    $('#memory').textContent=running?'1.8 GB':'—';
+  }
+  if (backedUp) $('#last').textContent='Last backup today at 12:06';
+  entries();
+  $('#portal').onclick=()=>message('Preview only. The local admin portal would open in your browser.');
+  $('#primary').onclick=()=>{
+    if (running) return message('Preview only. WildStar would launch against 127.0.0.1.');
+    fresh=true; scene.value='running'; show();
+  };
+  $('#stop').onclick=()=>{
+    if (!fresh && !confirm('One player is online. Save the world and stop the server?')) return;
+    scene.value='stopped'; show();
+  };
+  $('#backup').onclick=()=>{backedUp=true; show(); message('Sample backup saved.');};
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-page]');
+  if(b) show(b.dataset.page);
+});
+scene.onchange=()=>{fresh=backedUp=false; show();};
+show();
+</script>
+</body>
+</html>
