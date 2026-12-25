@@ -16,6 +16,25 @@ impl Plugins {
     pub fn new(host: Host) -> Self {
         Self { host: Mutex::new(host), runtime: Default::default() }
     }
+    pub async fn withdraw(&self, id: &str, version: &str) -> Answer<()> {
+        let mut host = self.host.lock().await;
+        if !host.list().iter().any(|p| p.manifest.project == id && p.manifest.version == version && !p.withdrawn) {
+            return Ok(());
+        }
+        host.withdraw(id, version).map_err(text)?;
+        if id == "local-server" {
+            let runtime = self.runtime.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let mut service = runtime.lock().map_err(|_| "Could not stop Local Server.".to_string())?;
+                let result = service.shutdown(&data_dir().join("local-server")).map_err(text);
+                *service = Runtime::default();
+                result
+            })
+            .await
+            .map_err(text)??;
+        }
+        Ok(())
+    }
     pub fn idle(&self) -> Answer<()> {
         self.runtime.try_lock().map_err(|_| "Wait for Local Server to finish.")?.disconnect().map_err(text)
     }

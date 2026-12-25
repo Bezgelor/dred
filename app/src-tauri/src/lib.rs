@@ -158,6 +158,11 @@ struct Listed {
 async fn details(app: State<'_, App>, id: String) -> Answer<Details> {
     let project = app.api.project(&id).await.map_err(text)?;
     let releases = app.api.releases(&id).await.map_err(text)?;
+    if project.kind == "plugin" {
+        for r in releases.iter().filter(|r| r.project == id && matches!(r.state.as_str(), "withdrawn" | "deleted")) {
+            app.plugins.withdraw(&id, &r.version).await?;
+        }
+    }
     let local = if project.kind == "native" {
         app.manager.lock().await.local_mod(&project, &releases).unwrap_or_else(|e| Some(LocalMod::Unavailable(text(e))))
     } else {

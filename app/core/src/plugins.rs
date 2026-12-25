@@ -131,6 +131,8 @@ fn preflight<'a>(r: &'a Release, keys: &Keys) -> Result<&'a crate::api::FileRef>
 
 #[derive(Serialize, Deserialize)]
 struct Saved {
+    #[serde(default)]
+    withdrawn: bool,
     package: Package,
     enabled: bool,
     developer: bool,
@@ -139,6 +141,7 @@ struct Saved {
 }
 #[derive(Serialize, Clone)]
 pub struct Installed {
+    pub withdrawn: bool,
     pub manifest: Manifest,
     pub enabled: bool,
     pub developer: bool,
@@ -207,8 +210,9 @@ impl Host {
                 let name = entry.file_name();
                 let id = name.to_str()?.strip_prefix("plugin-")?.strip_suffix(".json")?;
                 let (s, manifest) = self.read(id).ok()?;
-                let enabled = s.enabled && !self.safe;
+                let enabled = s.enabled && !s.withdrawn && !self.safe;
                 Some(Installed {
+                    withdrawn: s.withdrawn,
                     manifest,
                     enabled,
                     developer: enabled && s.developer,
@@ -247,7 +251,8 @@ impl Host {
             return Err(refuse("Review this release again."));
         }
         let id = &reviewed.project;
-        let mut saved = Saved { package, enabled: true, developer: false, compact: false, previous: None };
+        let mut saved =
+            Saved { withdrawn: false, package, enabled: true, developer: false, compact: false, previous: None };
         if self.path(id)?.try_exists()? {
             let (old, m) = self.read(id)?;
             saved.previous = Some(m.version);
@@ -255,6 +260,19 @@ impl Host {
             saved.compact = old.compact;
         }
         self.save(id, &saved)
+    }
+    /// A known withdrawal remains blocked across offline restarts. Installing a
+    /// different reviewed version is the only way to restore service.
+    pub fn withdraw(&mut self, id: &str, version: &str) -> Result<()> {
+        let (mut saved, m) = self.read(id)?;
+        if m.version == version && !saved.withdrawn {
+            saved.withdrawn = true;
+            saved.enabled = false;
+            saved.developer = false;
+            self.pending = None;
+            self.save(id, &saved)?;
+        }
+        Ok(())
     }
     pub fn change(&mut self, id: &str, action: Change) -> Result<()> {
         let path = self.path(id)?;
@@ -268,7 +286,7 @@ impl Host {
                 saved.enabled = false;
                 saved.developer = false;
             }
-            Change::Enable if !self.safe => saved.enabled = true,
+            Change::Enable if !self.safe && !saved.withdrawn => saved.enabled = true,
             Change::DeveloperOn if !self.safe && saved.enabled && m.id == LOCAL => saved.developer = true,
             Change::DeveloperOff => saved.developer = false,
             Change::Compact => saved.compact = true,
@@ -279,7 +297,7 @@ impl Host {
     }
     pub fn local(&self, dev: bool) -> Result<()> {
         let (s, m) = self.read("local-server")?;
-        if self.safe || !s.enabled || m.id != LOCAL || (dev && !s.developer) {
+        if self.safe || !s.enabled || s.withdrawn || m.id != LOCAL || (dev && !s.developer) {
             return Err(refuse("The requested Local Server tool is disabled."));
         }
         Ok(())
@@ -364,6 +382,10 @@ mod tests {
         assert!(h.local(false).is_err());
         h.change(id, Change::Enable).unwrap();
         assert!(h.local(true).is_err());
+        h.withdraw(id, "1.0.0").unwrap();
+        assert!(h.change(id, Change::Enable).is_err());
+        assert!(h.local(false).is_err());
+        assert!(h.list()[1].withdrawn);
         h.change(id, Change::Remove).unwrap();
         assert_eq!(h.list().len(), 1);
         assert!(h.list()[0].compact);

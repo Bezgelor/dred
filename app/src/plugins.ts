@@ -8,7 +8,7 @@ interface Manifest {
   permissions: string[]; optionalPermissions: string[];
 }
 export interface Installed {
-  manifest: Manifest; enabled: boolean; developer: boolean; compact: boolean; previous: string | null;
+  manifest: Manifest; withdrawn: boolean; enabled: boolean; developer: boolean; compact: boolean; previous: string | null;
 }
 
 const access: Record<string,string> = {
@@ -78,7 +78,11 @@ export async function checkUpdates(): Promise<void> {
   available.clear();
   for (const {manifest: m} of state.plugins) {
     try {
-      const { project } = await call<{ project: Project }>("details", { id: m.project });
+      const {project, releases} = await call<{project:Project; releases: {version:string; state:string}[]}>("details", { id:m.project });
+      if (!find(m.project)?.withdrawn && releases.some(r => r.version === m.version && ["withdrawn", "deleted"].includes(r.state))) {
+        log(`${m.name} ${m.version} was withdrawn. Choose another release.`, "err");
+        await refresh();
+      }
       const v = project.latest.release;
       if (v && v.localeCompare(m.version, "en", { numeric: true }) > 0) available.set(m.project, v);
     } catch (error) {
@@ -109,6 +113,7 @@ export function action(project: Project, cls: string): HTMLElement {
   if (!p) return version ? button("Install", cls, () => install(id, version)) : el("span", "dim", "No release yet");
   if (version && version.localeCompare(p.manifest.version, "en", { numeric: true }) > 0)
     return button("Update", cls, () => install(id, version));
+  if (p.withdrawn) return chip("Withdrawn", "t-warn");
   return p.enabled ? button("Open", cls, async () => open(id)) : button("Enable", cls, () => change(p, "enable"));
 }
 
@@ -153,10 +158,10 @@ function row(p: Installed, settings: boolean): HTMLElement {
   const v = available.get(id);
   return el("div", "card plugin-row",
     el("div", "line", button(m.name, "name", () => openPage(id)), el("small", "dim", m.version),
-      chip(p.enabled ? "Enabled" : "Disabled", p.enabled ? "t-ok" : ""), el("span", "grow"),
+      chip(p.withdrawn ? "Withdrawn" : p.enabled ? "Enabled" : "Disabled", p.enabled ? "t-ok" : ""), el("span", "grow"),
       v && button("Update", "btn", () => install(id, v)),
       p.enabled && button(settings ? "Open" : "Settings", "btn ghost", async () => open(id, settings ? "overview" : "settings")),
-      button(p.enabled ? "Disable" : "Enable", "btn ghost", () => change(p, p.enabled ? "disable" : "enable")),
+      !p.withdrawn && button(p.enabled ? "Disable" : "Enable", "btn ghost", () => change(p, p.enabled ? "disable" : "enable")),
       p.previous && button(`Roll back to ${p.previous}`, "btn ghost", () => install(id, p.previous!)),
       button("Remove", "btn ghost", () => change(p, "remove"))),
     settings && options(p));
@@ -187,7 +192,7 @@ export function render(): void {
   }
   const p = find(current);
   const box = $("view-plugin");
-  if (!p?.enabled) { box.replaceChildren(); return; }
+  if (!p?.enabled) { box.replaceChildren(); if (!box.hidden) show("installed"); return; }
   const m = p.manifest;
   const views = [...m.views];
   if (p.developer) views.splice(1, 0, "developer");
