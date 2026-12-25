@@ -63,11 +63,18 @@ button.link:hover{text-decoration:underline}
 @media(min-width:1020px){.app{min-height:760px}.station .server-row{padding:28px}.fact{padding:0 28px}.tabbody{gap:30px}.facts{padding:18px 0}}
 @media(max-width:850px){main{padding:15px 16px 24px}.station .server-row{padding:17px}.fact{display:grid;padding:0 16px;gap:3px}.server-row{gap:16px}.tabs button{padding-inline:10px}.tabbody{gap:20px}}
 @media(max-width:560px){.app{grid-template-columns:44px minmax(0,1fr)}.logo{width:83px}.logo .art{height:auto}.title{padding-left:98px}.server-heading{padding-left:35px;flex-wrap:wrap;gap:8px}.badge{margin:0}.ri{width:33px;height:34px}.ri.on:before{left:-6px}.rail{padding-top:50px}main{padding:17px 10px}.tabs{flex-wrap:wrap;gap:2px}.tabs button{font-size:12px;padding:7px 4px}.rack{width:40px}.identity{gap:10px}.identity h2{font-size:19px;gap:5px}.station .server-row{padding:12px}.fact{padding:0 7px;font-size:11px}.fact strong{font-size:13px}.btn{padding:6px 9px;font-size:11px}.btn.primary{min-width:85px}.entry{align-items:baseline;gap:7px}.entry time{font-size:11px;min-width:54px}.demo small{margin-left:0}}
+.choice{display:flex;gap:9px;align-items:center;cursor:pointer}
+.choice input{accent-color:var(--orange);width:18px;height:18px}
+.choices{display:flex;flex-wrap:wrap;gap:12px}
+.result{color:#a4ce78}
+.cell{min-width:0;display:grid;gap:8px}
+.cell select{min-width:0;max-width:100%;background:var(--iron);color:var(--parch);padding:9px;border:1px solid var(--line)}
+.builds{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:20px;padding:18px}
 </style>
 </head>
 <body>
 <div class="demo"><label for="scene">Preview</label>
-<select id="scene"><option value="running">Running</option><option value="stopped">Stopped</option><option value="first">First visit</option><option value="failed">Port conflict</option></select>
+<select id="scene"><option value="plugins">Catalogue</option><option value="running" selected>Running</option><option value="stopped">Stopped</option><option value="first">First visit</option><option value="failed">Port conflict</option><option value="developer">Developer</option></select>
 <small>Interactive mockup · Sample data only</small></div>
 <div class="app">
   <header class="title"><span class="logo"><img class="smoke" src="../../app/ui/logo-smoke.png" alt=""><img class="smoke late" src="../../app/ui/logo-smoke.png" alt=""><img class="g g1" src="../../app/ui/logo-gear-big.png" alt=""><img class="g g2" src="../../app/ui/logo-gear-big.png" alt=""><img class="g g3" src="../../app/ui/logo-gear-mid.png" alt=""><img class="g g4" src="../../app/ui/logo-gear-mid.png" alt=""><img class="g g5" src="../../app/ui/logo-gear-small.png" alt=""><span class="glow"></span><img class="art" src="../../app/ui/logo.png" alt="DRED" width="120" height="117"></span>
@@ -87,7 +94,7 @@ button.link:hover{text-decoration:underline}
     <span class="badge"><svg width="15" height="16" viewBox="0 0 16 18" stroke="currentColor" fill="none" stroke-width="1.6"><rect x="2.5" y="8" width="11" height="8" rx="1.5"/><path d="M5 8V5a3 3 0 0 1 6 0v3M8 11v2"/></svg>This computer only</span>
   </div>
   <nav class="tabs" aria-label="Local server">
-    <button class="on" data-page="overview">Overview</button><button data-page="settings">Settings</button><button data-page="backups">Backups</button><button data-page="logs">Logs</button>
+    <button class="on" data-page="overview">Overview</button><button data-page="settings">Settings</button><button data-page="backups">Backups</button><button data-page="logs">Logs</button><button data-page="developer" hidden>Developer</button>
   </nav>
   <div class="tabbody" id="content"></div>
   <p role="status" id="result"></p>
@@ -154,7 +161,29 @@ button.link:hover{text-decoration:underline}
 const $ = s => document.querySelector(s);
 const scene = $('#scene'), content = $('#content');
 const play = '<svg width="12" height="14" viewBox="0 0 12 14" fill="currentColor"><path d="M1 0l11 7-11 7Z"/></svg>';
-let backedUp = false, fresh = false;
+let backedUp = false, fresh = false, developer = false;
+const settings = `<section><div class="subhead"><h3 class="kicker">Server settings</h3></div>
+<div class="copy"><strong>Network access</strong><p>This computer only · 127.0.0.1</p><strong>When DRED closes</strong><p>Ask before stopping a running server.</p><strong>Server updates</strong><p>Ask before installing. Back up the world first.</p></div></section>
+<section class="copy"><label class="choice"><input type="checkbox" id="dev"><strong>Developer mode</strong></label><p>Test builds and scenarios in a disposable world. Your personal saves stay separate.</p></section>`;
+const developerView = `<section class="copy"><div class="server-row"><h2>Test world</h2><span class="tag">Disposable · Local only</span></div>
+<p>Compare the same quest on two builds. Your personal world stays stopped.</p></section>
+<section class="station builds">
+<label class="cell"><span class="kicker">Baseline</span><select><option>Bezgelor 1.2.9 · Release</option></select></label>
+<label class="cell"><span class="kicker">Run my build</span><select><option>fix/quest-reward · 9d482df</option><option>Choose local package…</option></select></label>
+</section>
+<section><div class="subhead"><h3 class="kicker">Scenario builder</h3><button class="link">Edit scenario</button></div>
+<div class="server-row"><div class="copy"><strong>Missing quest reward</strong><p>Level 12 · Exile warrior · Before turn-in</p></div><button class="btn ghost">Test characters</button></div>
+<div class="server-row"><button class="link">Reset to snapshot</button><button class="link">Save snapshot</button></div></section>
+<section class="copy"><div class="subhead"><h3 class="kicker">Test results</h3><button class="link">Export report ↗</button></div>
+<div class="server-row"><strong>Login and character selection</strong><span class="result">Passed on both builds</span></div>
+<div class="server-row"><strong>Field Kit · Quest reward received</strong><span>Baseline failed · <span class="result">Candidate passed</span></span></div></section>
+<div class="actions"><button class="btn primary">Compare builds</button><button class="btn ghost">Smoke tests</button><button class="link">Open Field Kit plan</button></div>`;
+const catalogue = `<div class="choices"><span>My Addons</span><span>Discover</span><strong>Browse</strong></div>
+<section><div class="subhead"><h3 class="kicker">Browse projects</h3><span>1 result</span></div>
+<div class="choices"><span>All</span><span>Addons</span><span>Native mods</span><strong style="color:var(--orange2)">DRED Plugins</strong></div></section>
+<section class="station"><div class="server-row"><div class="identity"><span id="art"></span><div class="copy"><strong>Local Server</strong><p>Bezgelor · DRED Plugin · v1.0.0</p></div></div>
+<button class="btn" id="add">Install</button></div><div class="server-row"><p>Run your own private WildStar world, even offline. Includes optional developer tools for testing builds and addons.</p></div></section>
+<section class="copy" id="review" hidden><h2>Install Local Server?</h2><p>Allows reading the selected client folder, managing a local server, backing up worlds and launching the game. The server package downloads separately.</p><div class="actions"><button class="btn" id="accept">Install and enable</button><button class="btn ghost" id="cancel">Cancel</button></div></section>`;
 const message = text => $('#result').textContent = text;
 function entries() {
   const lines = [['10:24:08','World backup completed.'],['09:53:17','Kaihanga entered the world.'],['09:52:02','Bezgelor started. Ready to play.']];
@@ -167,7 +196,22 @@ function entries() {
 function show(page='overview') {
   const running = scene.value==='running', failed = scene.value==='failed';
   message('');
-  $('.tabs').hidden = scene.value==='first';
+  const browsing=scene.value==='plugins';
+  $('.server-heading h1').textContent=browsing?'Catalogue':'Local Server';
+  $('.badge').hidden=browsing;
+  $('.rail [aria-label="Local Server"]').hidden=browsing;
+  $('[data-rail=addons]').classList.toggle('on',browsing);
+  $('.tabs').hidden = scene.value==='first'||browsing;
+  $('.tabs [data-page=developer]').hidden=!developer;
+  if (browsing) {
+    content.style.marginTop='28px';
+    content.innerHTML=catalogue;
+    $('#art').append($('#overview').content.querySelector('.rack').cloneNode(true));
+    $('#add').onclick=()=>$('#review').hidden=false;
+    $('#cancel').onclick=()=>$('#review').hidden=true;
+    $('#accept').onclick=()=>{scene.value='first'; show();};
+    return;
+  }
   document.querySelectorAll('.tabs button').forEach(b=>{
     b.classList.toggle('on',b.dataset.page===page);
     if (b.dataset.page===page) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current');
@@ -185,7 +229,18 @@ function show(page='overview') {
     return;
   }
   if (page==='settings') {
-    content.innerHTML='<section><div class="subhead"><h3 class="kicker">Server settings</h3></div><div class="copy"><strong>Network access</strong><p>This computer only · 127.0.0.1</p><strong>When DRED closes</strong><p>Ask before stopping a running server.</p><strong>Server updates</strong><p>Ask before installing. Back up the world first.</p></div></section>';
+    content.innerHTML=settings;
+    $('#dev').checked=developer;
+    $('#dev').onchange=e=>{
+      developer=e.target.checked;
+      $('.tabs [data-page=developer]').hidden=!developer;
+      message(developer?'The Developer tab is available.':'Developer mode is off.');
+    };
+    return;
+  }
+  if (page==='developer' && developer) {
+    content.innerHTML=developerView;
+    content.querySelectorAll('button').forEach(b=>b.onclick=()=>message('Preview only · '+b.textContent));
     return;
   }
   if (page==='backups') {
@@ -221,7 +276,11 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('[data-page]');
   if(b) show(b.dataset.page);
 });
-scene.onchange=()=>{fresh=backedUp=false; show();};
+scene.onchange=()=>{
+  fresh=backedUp=false;
+  developer=scene.value==='developer';
+  show(developer?'developer':'overview');
+};
 show();
 </script>
 </body>

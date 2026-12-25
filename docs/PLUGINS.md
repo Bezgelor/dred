@@ -1,0 +1,70 @@
+# DRED plugins
+
+**Proposal · 25 December 2026**
+
+**First plugin** — [Local Server](LOCAL-SERVER.md) for Bezgelor. [DRED tracking issue](https://github.com/Bezgelor/dred/issues/2) · [Bezgelor package work](https://github.com/jrimmer/bezgelor/issues/3561)
+
+A player who just wants WildStar addons keeps the same app. A player who wants a private world opens **DRED Plugins**, chooses **Local Server**, reviews its permissions and selects **Install and enable**. Its icon appears below Addons. Opening it offers server setup. A contributor can separately turn on **Developer mode** under the plugin's settings. All three choices are local to the current OS user.
+
+![DRED Plugins catalogue with the Local Server listing](mocks/plugins.png)
+
+[Try the catalogue and settings](mocks/local-server.html) from a checkout. Preview controls and sample values belong to the prototype only.
+
+## What the player installs
+
+| Kind | Where it belongs | What it can do |
+|---|---|---|
+| WildStar addon | Game Addons folder | Run Lua in the game's addon environment |
+| Native client mod | Game client folder | Modify the running client under the existing native mod policy |
+| Bezgelor server module | A server source build | Extend Bezgelor through its existing build process |
+| DRED plugin | DRED's per-user plugin store | Add views, settings and approved tools to the desktop app |
+
+The plugin host, catalogue access, permissions, safe mode, settings, activity log and app updater ship with DRED. Optional features use the host's extension points. Existing addon management remains available without installing plugins or configuring Bezgelor.
+
+**Separate deliveries.** Local Server is a plugin with its own version. Bezgelor distributes its native runtime separately. Installing the plugin alone downloads no server, creates no database and starts no processes. Updating the plugin, the server, DRED or a game addon never silently updates any of the others.
+
+## Catalogue and management
+
+- **One catalogue.** Add `plugin` as a project kind alongside addons and native mods. Reuse project pages, the existing `/api/v1/projects` routes, search, Discover, Browse, screenshots, releases, dependency planning, updates, rollback and removal. **DRED Plugins** is a section and kind filter on the website and in the app. Include plugins in **All** results and label them **DRED Plugin**. The ordinary `dred://install/<project id>` link opens the normal project review. The installed list shows plugin state and options. No separate marketplace or permanent plugin rail is needed.
+- **Check DRED at install time.** Let everyone discover the listing. Each release declares a minimum DRED version. When Install, Update, Update all, a dependency or a rollback selects a plugin release, compare the installed app's SemVer against that minimum before downloading or changing anything. Repeat the guard on the plugin download path using the existing `dred-app/<version>` request or an explicit app version so older clients without plugin support cannot install it into the game. A missing or malformed version fails safely. Show “Local Server needs DRED 0.2.0 or newer. You have 0.1.1.” with Update DRED and Cancel. These are sample versions. Let unrelated compatible updates proceed. A client version is compatibility information, never authorization.
+- **Installation.** Show publisher, version, source, requirements, footprint and requested access with reasons. Install and enable only after consent. The existing manager dispatches by kind to DRED's plugin store. Never interpret a plugin as a Lua addon, native mod or Mix module. Existing project support and ordinary addon permissions stay unchanged.
+- **Options.** Give installed plugins Settings, Enable or Disable, Update, Roll back and Remove through the standard actions. Also expose **Settings → Plugins**. Contributed rail entries go below Addons only while enabled. Disabling Local Server removes its entry. Activity and Settings remain reachable.
+
+## Extension contract
+
+Use one versioned host interface for all plugins. A plugin contributes a manifest, localised text, icons, declarative views and action bindings. DRED renders these through a fixed set of components. The proposed first release accepts reviewed official plugins only. A future publisher path needs its own review policy. The existing public addon uploader cannot submit executable plugins.
+
+Illustrative manifest fields, with sample versions and a subset of the actions, follow.
+
+```json
+{
+  "kind": "plugin",
+  "id": "com.bezgelor.local-server",
+  "version": "1.0.0",
+  "hostApi": 1,
+  "minDred": "0.2.0",
+  "targets": ["windows-x86_64", "linux-x86_64", "macos-arm64", "macos-x86_64"],
+  "views": ["overview", "settings", "backups", "logs"],
+  "rail": { "name": "Local Server", "icon": "server" },
+  "settings": { "developerMode": { "type": "boolean", "default": false } },
+  "optionalViews": [{ "id": "developer", "requires": "developerMode" }],
+  "permissions": ["client.readSelected", "runtime.manage", "world.backup", "launcher.local"],
+  "optionalPermissions": ["testWorld.manage", "build.runSelected", "report.export"],
+  "service": { "id": "com.bezgelor.local", "protocol": 1 }
+}
+```
+
+- **Host boundary.** No plugin JavaScript in the privileged webview, dynamic libraries in the DRED process, shell strings, unrestricted file paths or direct Tauri access. The Rust host registers rail entries, views, settings, notifications and activity by stable ID. It validates typed requests against the signed manifest, current grants and enabled state on every call. Reject duplicate IDs, unsupported schemas and unknown capabilities.
+- **Service boundary.** Where native work is required, DRED supervises a separately verified process through a versioned private pipe. The service ID resolves to a reviewed package and permitted operations. Pass scoped directory handles or validated resource IDs. Only the host displays permission prompts and selects paths. Native helpers can run with the user's rights, so keep that warning visible and review each helper version. A process boundary alone does not sandbox native code.
+- **Lifecycle.** Resolve and verify → stage → activate → register contributions. Call deactivate before disable, update, removal or quit. Ask before stopping a running world, finish or safely cancel work, revoke grants and remove the plugin's interface. Cancelling keeps the previous state. Never start a world on app startup. Quarantine a repeatedly failing plugin and offer recovery through Installed or a startup option that suppresses all plugins.
+- **Storage.** Keep versions, per-user options, grants and data under separate plugin IDs. Keep worlds, snapshots and backups outside the versioned plugin and runtime folders. Disable preserves them. Remove preserves them by default, clears grants and resets Developer mode. Reinstall offers to reconnect existing data. Erasure requires a separate path-specific confirmation.
+- **Updates.** Bind publisher, plugin ID, release version, target, host compatibility, permissions, file sizes and digests in the signed release record. Reuse DRED’s signed release records with the project kind and permissions covered by the signature. Check signatures and paths before staging. Updates require consent for new permissions and must preserve an off switch. Activate atomically, retain the previous compatible version and recover without downgrading a database in place.
+- **Trust changes.** A known withdrawal blocks new installs and activation. Stop affected services safely and explain how to recover data. With no network, previously verified, compatible and enabled plugins may still work. Disabling or removing a plugin is always possible offline.
+
+## Acceptance
+
+1. On a clean profile there are no installed plugins, contributed rail icons, server packages, developer grants or background services. Opening Browse or following a link runs nothing.
+2. Install Local Server and a minimal second test plugin together. Give the test plugin a read-only view and a setting. Neither needs a hard-coded rail branch. Disable, roll back, crash or remove either without disturbing its neighbour or addon management.
+3. Verify unsigned, modified, incompatible, withdrawn and path-escaping bundles are refused. Test denied capabilities, permission changes, failed updates, offline restart and a deep link from an untrusted site.
+4. Ensure a plugin cannot read another plugin's files or settings through the host. Fail direct developer requests while the option is off, even if a saved view or an old link asks for them.
+5. Exercise [Local Server's release checklist](LOCAL-SERVER.md#release-checklist-for-every-target) on each supported platform, including disable, reinstall, backup recovery and safe mode. Older clients see the same listings. Test missing, malformed, too old, exactly matching and newer app versions at install time.

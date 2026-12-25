@@ -75,6 +75,9 @@ Settled by Kaihanga (2026-12-17):
   (section 7), with the richer set: builds DRED manages, releases cut from signed tags, and issues and CI beside
   the source. Authors already shipping through Discord and GitHub can list a project without moving it (section 7.1).
 
+* **Decision 14, DRED plugins** (Kaihanga, 2026-12-25). Optional desktop features are installable project kinds.
+  Local Server is the first plugin. Check the DRED version on install. Developer mode is off by default (1.5).
+
 ---
 
 ## 1. What DRED holds
@@ -234,6 +237,14 @@ only check for keys on its own accounts; the moderator's link and the review of 
 An optional native dispatcher accepts a job on stdin for a separate runner such as CircleCI. Without a runner,
 staff see the pending tag in the review queue and an administrator starts the job by hand.
 
+### 1.5 DRED plugins (decision 14)
+
+[Plugins](PLUGINS.md) extend the desktop app. Add **DRED Plugins** to catalogue sections and kind filters.
+Reuse the existing project, search, release, install and update flows. Check the release’s minimum DRED version
+on install or update. Store plugins under DRED’s user data. Only enabled plugins contribute rail entries.
+The first is [Local Server](LOCAL-SERVER.md), which manages a separately distributed native Bezgelor package.
+Its [Developer mode](LOCAL-SERVER.md#developer-mode) is optional and off by default.
+
 ---
 
 ## 2. Prior art, briefly
@@ -314,12 +325,12 @@ needs the author's permission; DRED mirrors only what the licence allows (decisi
 
 ### 3.2 Projects and releases
 
-* **Project:** id (stable, URL-safe), kind (addon or module), name, summary, description (Markdown, sanitised),
+* **Project:** id (stable, URL-safe), kind (addon, module, native mod or plugin), name, summary, description (Markdown, sanitised),
   categories, owners (one or more accounts), licence (SPDX, required), links (source, issues, Discord), a picture (one
   square, cut from the middle of the upload and scaled down to 256 pixels), screenshots
   (re-encoded on upload to PNG or JPEG, size-limited; the re-encoding is what strips metadata), state (draft, listed, hidden, archived).
-* **Release:** version (strict SemVer, unique per project), channel (release, beta, alpha), the client API
-  version(s) it declares (from `toc.xml`), the Bezgelor versions it needs (if any), dependencies (from
+* **Release:** version (strict SemVer, unique per project), channel (release, beta, alpha), the minimum DRED version for plugins, the client API
+  version(s) an addon declares (from `toc.xml`), the Bezgelor versions it needs (if any), dependencies (from
   `dred.json`), changelog, the file (SHA-256, size), state (checking, held, published, withdrawn), who uploaded it,
   from which token and address. The server clears upload and staff audit address fields at 90 days, on startup
   and hourly. An address absent from the remaining upload history counts as new for review.
@@ -590,12 +601,12 @@ design. The structure follows the CurseForge app (checked 2026-12-17 from its he
 styling is DRED's own.
 
 * **Structure (from CurseForge, whose app most players know; Kaihanga's screenshots, 2026-12-19):** a narrow icon rail
-  (addons, then activity and settings at the bottom); on top a search field, which searches Browse, over the tabs **My
+  (addons, enabled plugin entries, then activity and settings at the bottom); on top a search field, which searches Browse, over the tabs **My
   Addons**, **Discover** and **Browse**. My Addons and Browse are tables with a name, one action, and facts in columns.
   Less common actions are in a "⋮" menu. An addon's page has a head with its facts and main button, then Overview,
   Gallery (when there are screenshots), Changelog and Versions. Back appears on the project page.
   For unmanaged addons the menu opens the folder or, after confirmation, moves it to a backup beside Addons.
-  Activity shows where to find the backup. Server modules get a tab when built (6.4).
+  Activity shows where to find the backup. DRED plugins share the catalogue and installed list (1.5).
   Left out: stars, groups and sync, which need accounts in the app or something new on the server, and comments: an
   addon's page sends players to its Discord instead (Kaihanga, 2026-12-19).
   A website "Install" button opens the app through a `dred://install/<project id>` link. The link only shows that
