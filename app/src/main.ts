@@ -3,6 +3,9 @@
 
 import { activityText, loadActivity, recentEntries, saveActivity, type Entry } from "./activity.js";
 
+import * as plugins from "./plugins.js";
+export { $, el, button, chip, call, busy, log, show, openPage, refresh, checkApp, state, pickCategory, size, type Project, type Child };
+
 interface TauriCore {
   invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T>;
 }
@@ -24,7 +27,7 @@ interface Mod { upstream: boolean; project: string; name: string; version: strin
 interface Prefs { minimize_to_tray: boolean; check_hours: number; auto_update: boolean; auto_native: boolean; channel: string; keep_backups: number; delete_saves: boolean }
 interface Trouble { project: string; missing: string[]; changed: string[] }
 interface Withdrawn { project: string; name: string; version: string; reason: string }
-interface Overview { server: string; addons_dir: string | null; addons_warning: string | null; client_dir: string | null; client_warning: string | null; wsmod_settings: boolean; mods: Mod[]; mod_trouble: Trouble[]; wine: boolean; prefs: Prefs; installed: Installed[]; outdated: Outdated[]; client_api: number; version: string; self_update: boolean }
+interface Overview { runtime_offered: boolean; runtime_ready: boolean; plugins: plugins.Installed[]; server: string; addons_dir: string | null; addons_warning: string | null; client_dir: string | null; client_warning: string | null; wsmod_settings: boolean; mods: Mod[]; mod_trouble: Trouble[]; wine: boolean; prefs: Prefs; installed: Installed[]; outdated: Outdated[]; client_api: number; version: string; self_update: boolean }
 interface Outdated { folder: string; api: number }
 interface NewApp { version: string; notes: string }
 interface Candidate { path: string; source: string; exists: boolean }
@@ -34,7 +37,7 @@ interface Listing { project: string; author: string; icon: string; latest: strin
 interface Updated { done: string[]; failed: string[] }
 interface Checked { updates: Update[]; listings: Listing[]; withdrawn: Withdrawn[] }
 interface Project { id: string; kind: string; name: string; author: string; icon: string; summary: string; description: string; license: string; categories: string[]; downloads: number; latest: Record<string, string>; discovery: boolean; external_url: string; updated_at: string; links: { page: string; source: string; issues: string; discord: string }; screenshots: { url: string; caption: string }[] }
-interface Release { version: string; channel: string; state: string; api_versions: number[]; client_build: number; changelog: string; withdrawn_reason: string; bezgelor: string; published_at: string; dependencies: { id: string; type: string }[]; file: { size: number } | null; build: { tag: string; commit: string; commit_url: string; log_url: string } | null; files: ModFile[]; trusted: boolean }
+interface Release { min_dred: string; version: string; channel: string; state: string; api_versions: number[]; client_build: number; changelog: string; withdrawn_reason: string; bezgelor: string; published_at: string; dependencies: { id: string; type: string }[]; file: { size: number } | null; build: { tag: string; commit: string; commit_url: string; log_url: string } | null; files: ModFile[]; trusted: boolean }
 interface ModMatch { upstream: ModFile | null; project: string; client: string; version: string; sha256: string; files: string[] }
 type LocalMod = { Match: ModMatch } | { Upstream: string } | { Conflict: string } | { Unavailable: string };
 interface Details { project: Project; releases: Release[]; local: LocalMod | null }
@@ -136,7 +139,7 @@ async function busy(b: HTMLButtonElement | null, run: () => Promise<unknown>, qu
   }
 }
 
-let state: Overview = { server: "", addons_dir: null, addons_warning: null, client_dir: null, client_warning: null, wsmod_settings: false, mods: [], mod_trouble: [], wine: false, prefs: { minimize_to_tray: false, check_hours: 1, auto_update: false, auto_native: false, channel: "release", keep_backups: 3, delete_saves: false }, installed: [], outdated: [], client_api: 0, version: "", self_update: false };
+let state: Overview = { runtime_offered: false, runtime_ready: false, plugins: [], server: "", addons_dir: null, addons_warning: null, client_dir: null, client_warning: null, wsmod_settings: false, mods: [], mod_trouble: [], wine: false, prefs: { minimize_to_tray: false, check_hours: 1, auto_update: false, auto_native: false, channel: "release", keep_backups: 3, delete_saves: false }, installed: [], outdated: [], client_api: 0, version: "", self_update: false };
 let updates: Update[] = [];
 let listings: Listing[] = []; // what the server lists for the installed addons
 let withdrawn: Withdrawn[] = []; // installed native mods whose version DRED pulled
@@ -178,6 +181,7 @@ async function refresh(): Promise<void> {
 
 function render(): void {
   renderCount();
+  plugins.render();
   renderInstalled();
   renderWithdrawn();
   renderPrefs();
@@ -188,7 +192,7 @@ function render(): void {
 
 // How many updates wait: the badge and the button.
 function renderCount(): void {
-  const n = updates.length;
+  const n = updates.length + plugins.available.size;
   const badge = $("update-count");
   badge.textContent = String(n);
   badge.hidden = n === 0;
@@ -322,6 +326,7 @@ function moreForUnmanaged(f: Folder): HTMLElement {
 
 function renderInstalled(): void {
   closeMenu();
+  plugins.installedRows();
   const box = $("installed-rows");
   if (!state.addons_dir) {
     box.replaceChildren(el("div", "banner offer", "Choose WildStar's addons folder first.", button("Choose the folder", "btn", async () => show("settings"))));
@@ -419,6 +424,7 @@ async function updateAll(auto: boolean): Promise<void> {
   const { done, failed } = await call<Updated>("update_all", { auto });
   if (done.length) log(`${auto ? "Updated on its own" : "Updated"}: ${done.join(", ")}.`, "ok");
   for (const f of failed) log(`Could not update ${f}`, "err");
+  if (!auto) await plugins.updateAll(failed);
   if (!auto && failed.length) errorDialog("Could not update", failed.join("\n\n"));
   await refresh();
   await lookForUpdates();
@@ -426,7 +432,8 @@ async function updateAll(auto: boolean): Promise<void> {
 
 async function lookForUpdates(): Promise<void> {
   ({ updates, listings, withdrawn } = await call<Checked>("updates"));
-  const n = updates.length;
+  await plugins.checkUpdates();
+  const n = updates.length + plugins.available.size;
   setOnline(true);
   render();
   log(n ? `${n} update${n === 1 ? "" : "s"} found.` : "Everything is up to date.", "ok");
@@ -696,8 +703,9 @@ async function search(): Promise<void> {
   const q = ($("search-q") as HTMLInputElement).value.trim();
   const sort = ($("search-sort") as HTMLSelectElement).value;
   const fits_client = ($("search-fits") as HTMLInputElement).checked;
+  const kind = ($("search-kind") as HTMLSelectElement).value;
   const turn = ++searches;
-  const list = await call<ProjectList>("search", { search: { q, category, sort, fits_client, page } });
+  const list = await call<ProjectList>("search", { search: { q, category, sort, kind, fits_client, page } });
   if (turn !== searches) return; // another was asked for meanwhile
   found = list;
   renderBrowse();
@@ -725,6 +733,7 @@ function channelFor(p: Project): string | undefined {
 
 // The one button an addon gets in a list or on a card, or why it gets none.
 function action(p: Project, cls = "btn ghost"): HTMLElement {
+  if (p.kind === "plugin") return plugins.action(p, cls);
   if (p.discovery) return el("span", "", "On its own page only");
   const u = updates.find((u) => u.project === p.id);
   if (u) return button("Update", "btn", () => update(u));
@@ -735,7 +744,7 @@ function action(p: Project, cls = "btn ghost"): HTMLElement {
 }
 
 // Installs a project new to the player; a native mod asks first.
-const start = (p: Project, channel: string): Promise<void> => (p.kind === "native" ? askMod(p.id, null, channel) : install(p.id, channel));
+const start = (p: Project, channel: string): Promise<void> => (p.kind === "plugin" ? plugins.install(p.id, p.latest[channel]) : p.kind === "native" ? askMod(p.id, null, channel) : install(p.id, channel));
 
 // The same on the addon's page, where the channel can be picked too.
 function offer(p: Project): HTMLElement {
@@ -768,7 +777,7 @@ const categoryChip = (c: string): HTMLElement => button(c, "chip pick", () => pi
 
 const named = (id: string, name: string): HTMLElement => button(name, "name", () => openPage(id));
 
-const nativeMark = (p: Project): Child => p.kind === "native" && chip("Native mod", "t-nat");
+const nativeMark = (p: Project): Child => p.kind === "plugin" ? chip("DRED Plugin", "t-ok") : p.kind === "native" && chip("Native mod", "t-nat");
 
 function projectRow(p: Project): HTMLElement {
   return row(
@@ -835,7 +844,7 @@ function renderDiscover(): void {
   const ready = (p: Project): boolean => Object.keys(p.latest).length > 0;
   const most = popular.filter(ready);
   const latest = recent.filter(ready);
-  const fresh = most.filter((p) => !haveOf(p.id)).slice(0, 6);
+  const fresh = most.filter((p) => !haveOf(p.id) && !plugins.find(p.id)).slice(0, 6);
   // The categories these lists hold, the fullest first.
   const count = new Map<string, number>();
   for (const p of new Map([...popular, ...recent].map((p) => [p.id, p])).values()) for (const c of p.categories) count.set(c, (count.get(c) ?? 0) + 1);
@@ -847,6 +856,7 @@ function renderDiscover(): void {
   if (fresh.length) body.append(banner(fresh));
   if (latest.length) body.append(shelf("Recently updated", "updated", latest));
   if (most.length) body.append(shelf("Most downloaded", "downloads", most));
+  body.append(el("div", "shelf", el("h3", "", "DRED Plugins"), button("Browse plugins", "arrow", plugins.browse)));
   if (categories.length) body.append(el("div", "shelf", el("h3", "", "Categories")), el("div", "chips", ...categories.map(([c]) => categoryChip(c))));
   if (!most.length) body.append(el("p", "note", "Nothing for your game version right now."));
   // The rows stay where the player scrolled them.
@@ -901,6 +911,7 @@ function renderPage(): void {
       el("div", "by", have ? `Installed: ${have.version}${have.held ? ", kept at this version" : ""}` : newest ? `Newest: ${newest.version}${newest.channel === "release" ? "" : ` (${newest.channel})`}` : "No version published yet"),
       el("div", "line under", el("div", "chips", ...p.categories.map(categoryChip)), el("span", "grow"), el("span", "num", facts)))),
   );
+  if (newest?.min_dred) body.append(el("div", "note", `Requires DRED ${newest.min_dred} or newer. This plugin is installed in DRED.`));
   if (!have && details.local) body.append(el("div", "banner", localNotice(p, details.local)));
   if (modOf(p.id)?.upstream) body.append(el("div", "banner", "Managing your original GitHub DLL. Future updates use DRED builds."));
   const mine = releases.find((r) => r.version === have?.version);
@@ -909,7 +920,7 @@ function renderPage(): void {
     Overview: () => overview(p),
     ...(p.screenshots.length ? { Gallery: () => [gallery(p)] } : {}),
     Changelog: () => changelog(releases),
-    Versions: () => [releases.length ? table([["Type", "98px"], ["Version", ""], ["Released", "100px"], [p.kind === "native" ? "Client build" : "Game API", "98px"], ["Size", "80px"], ["Action", "142px"]], releases.map((r) => versionRow(p, r, have))) : el("p", "note", "No version published yet.")],
+    Versions: () => [releases.length ? table([["Type", "98px"], ["Version", ""], ["Released", "100px"], [p.kind === "plugin" ? "DRED" : p.kind === "native" ? "Client build" : "Game API", "98px"], ["Size", "80px"], ["Action", "142px"]], releases.map((r) => versionRow(p, r, have))) : el("p", "note", "No version published yet.")],
   };
   if (!parts[tab]) tab = "Overview";
   const tabs = el("nav", "tabs");
@@ -967,11 +978,11 @@ function versionRow(p: Project, r: Release, have: Installed | Mod | undefined): 
     marks.append(chip(`${label[d.type] ?? d.type} ${d.id}`, d.type === "incompatible" ? "t-warn" : ""));
   }
   let act: Child = null;
-  if (r.version === have?.version) act = "Installed";
+  if (r.version === (have?.version ?? plugins.find(p.id)?.manifest.version)) act = "Installed";
   else if (!have && details?.local) {
     if ("Match" in details.local && details.local.Match.version === r.version) act = button("Manage", "btn ghost", () => askMod(p.id, r.version, r.channel));
-  } else if (!gone && r.trusted && r.file && !p.discovery) act = button("Install", "btn ghost", () => (p.kind === "native" ? askMod(p.id, r.version, r.channel) : installVersion(p, r.version)));
-  return row(el("td", "", chip(r.channel, r.channel === "release" ? "t-ok" : "t-warn")), el("td", "", el("div", "nm", r.version), marks), el("td", "", day(r.published_at)), el("td", "", p.kind === "native" ? String(r.client_build) : r.api_versions.join(", ") || "–"), el("td", "", r.file ? size(r.file.size) : "–"), el("td", "", act));
+  } else if (!gone && r.trusted && r.file && !p.discovery) act = button("Install", "btn ghost", () => (p.kind === "plugin" ? plugins.install(p.id, r.version) : p.kind === "native" ? askMod(p.id, r.version, r.channel) : installVersion(p, r.version)));
+  return row(el("td", "", chip(r.channel, r.channel === "release" ? "t-ok" : "t-warn")), el("td", "", el("div", "nm", r.version), marks), el("td", "", day(r.published_at)), el("td", "", p.kind === "plugin" ? r.min_dred + "+" : p.kind === "native" ? String(r.client_build) : r.api_versions.join(", ") || "–"), el("td", "", r.file ? size(r.file.size) : "–"), el("td", "", act));
 }
 
 async function showFolders(): Promise<void> {
@@ -1216,7 +1227,7 @@ function wire(): void {
     e.preventDefault();
     void busy(null, () => pickCategory(""));
   });
-  for (const id of ["search-sort", "search-fits"]) {
+  for (const id of ["search-sort", "search-fits", "search-kind"]) {
     $(id).addEventListener("change", () => {
       page = 1;
       void busy(null, search);
@@ -1261,6 +1272,7 @@ async function openAsked(): Promise<void> {
 window.addEventListener("DOMContentLoaded", () => {
   renderActivity();
   wire();
+  void window.__TAURI__.event.listen<string>("local-busy", (event) => errorDialog("Local Server is busy", event.payload));
   void window.__TAURI__.event.listen("open-project", () => void busy(null, openAsked));
   void busy(null, async () => {
     await refresh();

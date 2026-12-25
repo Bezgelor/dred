@@ -1,0 +1,118 @@
+//! The webview selects a catalogue release or a typed action, never an executable.
+use crate::{text, Answer, App};
+use dred_core::local::{Action, Runtime, Status};
+use dred_core::plugins::{Change, Host, Manifest};
+use dred_core::state::data_dir;
+use std::sync::Arc;
+use tauri::async_runtime::Mutex;
+use tauri::{State, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
+
+pub struct Plugins {
+    pub host: Mutex<Host>,
+    runtime: Arc<std::sync::Mutex<Runtime>>,
+}
+impl Plugins {
+    pub fn new(host: Host) -> Self {
+        Self { host: Mutex::new(host), runtime: Default::default() }
+    }
+    pub fn idle(&self) -> Answer<()> {
+        self.runtime.try_lock().map_err(|_| "Wait for Local Server to finish.")?.disconnect().map_err(text)
+    }
+}
+
+#[tauri::command]
+pub async fn review_plugin(app: State<'_, App>, id: String, version: String) -> Answer<Manifest> {
+    app.plugins.host.lock().await.review(&app.api, &id, &version).await.map_err(text)
+}
+#[tauri::command]
+pub async fn activate_plugin(app: State<'_, App>, manifest: Manifest) -> Answer<()> {
+    let mut host = app.plugins.host.lock().await;
+    if manifest.project == "local-server" {
+        app.plugins.idle()?
+    }
+    host.activate(manifest).map_err(text)
+}
+#[tauri::command]
+pub async fn change_plugin(app: State<'_, App>, id: String, action: Change) -> Answer<()> {
+    let mut host = app.plugins.host.lock().await;
+    if id == "local-server" {
+        app.plugins.idle()?
+    }
+    host.change(&id, action).map_err(text)
+}
+
+#[derive(serde::Serialize)]
+pub struct Reply {
+    status: Status,
+    report: Option<String>,
+}
+
+#[tauri::command]
+pub async fn local_action(window: WebviewWindow, app: State<'_, App>, action: Action) -> Answer<Reply> {
+    let host = app.plugins.host.lock().await;
+    host.local(action.developer()).map_err(text)?;
+    let selected = match action {
+        Action::Setup => {
+            let m = app.manager.lock().await;
+            if let Some(e) = m.client_warning() {
+                return Err(e);
+            }
+            Some(m.state.client_dir.clone().ok_or("Choose the WildStar client folder in Settings first.")?)
+        }
+        Action::InspectBuild => {
+            let selected = window
+                .dialog()
+                .file()
+                .set_parent(&window)
+                .set_title("Select a local Bezgelor build")
+                .blocking_pick_file();
+            Some(selected.ok_or("No build selected.")?.into_path().map_err(text)?.canonicalize().map_err(text)?)
+        }
+        _ => None,
+    };
+    let runtime = app.plugins.runtime.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut service = runtime.try_lock().map_err(|_| "Wait for the current operation.")?;
+        let export = matches!(action, Action::Report);
+        let status = service.request(&data_dir().join("local-server"), action, selected.as_deref()).map_err(text)?;
+        let report = if export { Some(status.report().map_err(text)?) } else { None };
+        Ok(Reply { status, report })
+    })
+    .await
+    .map_err(text)?
+}
+
+#[tauri::command]
+pub async fn export_report(window: WebviewWindow, app: State<'_, App>, contents: String) -> Answer<()> {
+    app.plugins.host.lock().await.local(true).map_err(text)?;
+    let file = window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Save test report")
+        .set_file_name("Bezgelor-test.md")
+        .add_filter("Markdown", &["md"])
+        .blocking_save_file();
+    if let Some(file) = file {
+        let path = file.into_path().map_err(text)?;
+        if path.extension().and_then(|s| s.to_str()) != Some("md") {
+            return Err("Save the report as a Markdown file.".into());
+        }
+        std::fs::write(path, contents).map_err(text)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn runtime_offer(app: State<'_, App>) -> Answer<dred_core::local::Distribution> {
+    app.plugins.host.lock().await.local(false).map_err(text)?;
+    dred_core::local::offer().await.map_err(text)
+}
+#[tauri::command]
+pub async fn install_runtime(app: State<'_, App>, reviewed: dred_core::local::Distribution) -> Answer<()> {
+    let host = app.plugins.host.lock().await;
+    host.local(false).map_err(text)?;
+    app.plugins.idle()?;
+    dred_core::local::install(&data_dir().join("local-server"), reviewed).await.map_err(text)
+}

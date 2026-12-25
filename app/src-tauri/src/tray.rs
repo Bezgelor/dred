@@ -36,7 +36,11 @@ fn icon(app: &AppHandle) -> tauri::Result<TrayIcon> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "tray-show" => restore(app),
-            "tray-quit" => app.exit(0),
+            "tray-quit" => {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.close();
+                }
+            }
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -74,6 +78,14 @@ fn has_host() -> bool {
 }
 
 pub fn window_event(window: &Window, event: &WindowEvent) {
+    if let WindowEvent::CloseRequested { api, .. } = event {
+        if let Err(message) = window.state::<App>().plugins.idle() {
+            use tauri::Emitter;
+            api.prevent_close();
+            restore(window.app_handle());
+            let _ = window.emit("local-busy", message);
+        }
+    }
     if !matches!(event, WindowEvent::Resized(_))
         || window.label() != "main"
         || !window.state::<App>().minimize_to_tray.load(Ordering::Relaxed)

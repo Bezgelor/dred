@@ -1,0 +1,141 @@
+// Local Server contributes a typed service, with a separate disposable world for contributors.
+import { el, button, chip, call, log, size, state, refresh as refreshApp, show, type Child } from "./main.js";
+import { consent } from "./plugins.js";
+
+interface Status {
+  stage: string; version: string; message: string; players: number | null;
+  uptime: number | null; memory: number | null; capabilities: string[];
+  points: {id: number; time: number; size: number}[]; events: string[];
+  digest: string | null; preview: number | null;
+  results: {step: string; outcome: string; ms: number}[];
+}
+interface Reply { status: Status; report: string | null }
+let personal: Status | undefined;
+let test: Status | undefined;
+let report = "";
+let working = false;
+let scenario = { pair: 0, level: 1, equipment: 0, location: 0, quest: 0, stage: 0 };
+
+export function resetLocal(): void {
+  personal = test = undefined;
+  report = "";
+}
+
+const pairs = ["Exile", "Dominion"].flatMap(f => ["Warrior", "Engineer", "Esper", "Medic", "Stalker", "Spellslinger"].map(c => f + " " + c));
+const section = (label: string, ...body: Child[]) => el("section", "card local-card", el("h2", "", label), ...body);
+const line = (...children: Child[]) => el("div", "line", ...children);
+const note = (s: string) => el("p", "note text", s);
+const numberField = (label: string, value: number, set: (n: number) => void, min = 0, max = 4294967295) => {
+  const input = el("input") as HTMLInputElement;
+  input.type = "number";
+  input.min = String(min);
+  input.max = String(max);
+  input.value = String(value);
+  input.oninput = () => set(input.valueAsNumber);
+  return el("label", "", label, input);
+};
+
+export function localView(tab: string, render: () => void): HTMLElement {
+  const dev = tab === "developer";
+  const status = dev ? test : personal;
+  const box = el("div", "local");
+  const supports = (op: string) => !!status?.capabilities.includes(op);
+  async function send(op: string, args: Record<string, unknown> = {}): Promise<void> {
+    if (working) return;
+    working = true;
+    try {
+      const reply = await call<Reply>("local_action", { action: {op, ...args} });
+      if (dev) { test = reply.status; report = reply.report ?? ""; }
+      else personal = reply.status;
+      log(`Local Server · ${op.replaceAll("_", " ")} · ${reply.status.stage}`, "ok");
+    } finally {
+      working = false;
+      render();
+    }
+  }
+  const act = (label: string, op: string, args: () => Record<string, unknown> = () => ({}), ask = "", primary = false) => {
+    const b = button(label, primary ? "btn" : "btn ghost", async () => {
+      if (ask && !await consent(label + "?", label, ask)) return;
+      await send(op, args());
+    });
+    b.disabled = working || (!["status","test_status"].includes(op) && !supports(op));
+    if (b.disabled) b.title = "Unavailable in the current server state";
+    return b;
+  };
+  const refresh = act("Check status", dev ? "test_status" : "status");
+  const heading = dev ? "Disposable test world" : "Personal world";
+  if (tab === "settings") {
+    box.append(section("Server files", note("Connections are limited to this computer. Your personal world and backups are separate from the runtime."),
+      note(state.client_dir ?? "Choose the WildStar client folder in Settings."),
+      line(refresh, act("Update server", "update", undefined, "Back up this world and update the runtime?"),
+      act("Remove runtime", "uninstall", undefined, "Remove the server software and keep saved worlds and backups?"))));
+    return box;
+  }
+  if (!state.runtime_ready) {
+    box.append(section(heading, chip("Package required", "t-warn"),
+      note("Local Server needs the signed Bezgelor package for this computer and a copy of WildStar build 16042. No server has started."),
+      note(state.client_dir ?? "Select your game client in Settings before setup."),
+      line(!dev && state.runtime_offered && button("Get server helper", "btn", installHelper), button("Open Settings", "btn ghost", async () => show("settings")))));
+    if (!dev) return box;
+  } else {
+    box.append(section(heading, line(chip(status?.stage ?? "Not checked", status?.stage === "running" ? "t-ok" : ""),
+      status && "Bezgelor " + status.version, el("span", "grow"), refresh),
+      note(status?.message ?? "Check status to contact the signed helper. This won’t start a world."),
+      status && line(status.players !== null && `${status.players} online`, status.uptime !== null && `${status.uptime} seconds up`,
+        status.memory !== null && size(status.memory) + " memory")));
+  }
+  const points = (status?.points ?? []).map(p => line(
+    el("time", "", new Date(p.time * 1000).toLocaleString()), size(p.size), el("span","grow"),
+    dev && act("Compare builds", "compare", () => ({id:p.id})),
+    act(dev ? "Reset to snapshot" : "Restore", dev ? "reset" : "restore", () => ({id:p.id}),
+      dev ? "Replace the disposable world with this snapshot?" : "Back up the current world and restore this copy?")));
+  if (tab === "backups") box.append(section("World backups", act("Back up now", "backup"), ...points,
+    !points.length && note("Check status to see available backups.")));
+  if (tab === "logs") box.append(section("Local activity", act("Refresh logs", "logs"), ...(status?.events ?? []).map(note)));
+  if (tab === "overview") {
+    box.append(section("Local play", note(state.client_dir ?? "Choose the WildStar client folder in Settings."),
+      line(supports("setup") && act("Install local server", "setup", undefined, "Prepare local server data from your game files? The helper runs with your account’s rights.", true),
+        supports("start") && act("Start server", "start", undefined, "", true),
+        supports("stop") && act("Stop server", "stop", undefined, "Save the world and disconnect any players?"),
+        act("Play", "play"), act("Admin portal", "portal"), act("Back up now", "backup"))),
+      section("Recent activity", ...(status?.events ?? []).slice(-5).map(note),
+        !status?.events.length && note("No recent events.")));
+  }
+  if (!dev) return box;
+  const pair = el("select") as HTMLSelectElement;
+  pairs.forEach((name, i) => pair.add(new Option(name, String(i), false, i === scenario.pair)));
+  pair.onchange = () => { scenario.pair = Number(pair.value); };
+  const digest = status?.digest;
+  const preview = status?.preview;
+  let caseId = 1;
+  box.append(section("Test workspace", note("Changes here apply only to your disposable world."),
+      line(act("Create test world", "create_test", undefined, "", true), act("Select my build", "inspect_build"), act("Stop test", "end_test")),
+      digest && note("Build SHA-256 · " + digest),
+      digest && act("Run my build", "run_build", () => ({digest}), "This build can run code with your account’s rights. Run only a build you trust. SHA-256 " + digest)),
+    section("Test characters & scenario", line(pair, act("Create character", "seed", () => ({pair:scenario.pair})),
+      act("Create all 12", "seed", () => ({pair:null}))),
+      el("div", "scenario", numberField("Level", scenario.level, n => scenario.level = n, 1, 50),
+        ...(["equipment","location","quest","stage"] as const).map(k => numberField(k === "stage" ? "Quest stage" : k + " ID", scenario[k], n => scenario[k] = n))),
+      line(act("Preview scenario", "preview", () => ({...scenario})),
+        preview != null && act("Apply preview", "apply", () => ({id:preview}), status!.message))),
+    section("Snapshots & comparison", act("Save snapshot", "snapshot"), ...points),
+    section("BotKit & Field Kit", line(act("Run smoke tests", "smoke"), act("Cancel checks", "cancel")),
+      state.installed.some(p => p.project === "bezgelor-field-kit") ?
+        line(numberField("Case ID", caseId, n => caseId = n, 1), act("Open Field Kit case", "field_kit", () => ({id:caseId}))) :
+        note("Install Bezgelor Field Kit to run in-game test cases. Headless checks work independently."),
+      ...(status?.results ?? []).map(r => line(r.step, chip(r.outcome, r.outcome === "pass" ? "t-ok" : "t-warn"), `${r.ms} ms`)),
+      act("Preview report", "report"), report && el("pre", "text", report), report && button("Save report", "btn", async () => {
+        await call("export_report", {contents:report});
+      })));
+  return box;
+}
+
+async function installHelper(): Promise<void> {
+  const reviewed = await call<{version:string; target:string; helper_size:number}>("runtime_offer");
+  if (!await consent(`Bezgelor helper ${reviewed.version}`, "Install helper",
+      note(`${reviewed.target} · ${size(reviewed.helper_size)} · Signed by Bezgelor`),
+      "This program manages local worlds with your account’s rights. The server and game data are installed separately.")) return;
+  await call("install_runtime", {reviewed});
+  log(`Installed the Bezgelor helper ${reviewed.version}.`, "ok");
+  await refreshApp();
+}

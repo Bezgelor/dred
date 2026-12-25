@@ -256,3 +256,18 @@ code{font:12px ui-monospace,Consolas,monospace;color:var(--warn);user-select:all
   #setup-options .desc{font-size:12px;margin:0}
   #view-setup{padding:14px 24px 0;gap:10px}
 }
+
+/* The host renders all plugin contributions using the standard controls. */
+.ri[data-plugin]{font-size:23px;font-weight:700}
+#view-browse .bar,.plugin-row .line,.local .line{flex-wrap:wrap}
+.plugin-row,.local,.local-card,.plugin-copy,#plugin-options,#installed-plugins{display:flex;flex-direction:column;gap:14px}
+.plugin-row,.local-card{padding:18px}
+.plugin-row .line,.local .line{display:flex;align-items:center;gap:12px}
+.plugin-row .name{font-size:16px}
+.plugin-copy p,.local p{margin:0;line-height:1.5}
+.plugin-copy .card{padding:14px;display:grid;gap:8px}
+.local .scenario{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px}
+.local label{display:grid;gap:6px;color:var(--steel2);text-transform:capitalize}
+.local input,.local select{border:1px solid var(--line);background:var(--iron);padding:8px;border-radius:3px;min-width:0}
+.local pre{white-space:pre-wrap;overflow-wrap:anywhere}
+#plugin-options>.btn,.local-card>.btn,.local-card>.chip{align-self:flex-start}

@@ -421,9 +421,79 @@ async function settings() {
   await picture("licences");
 }
 
+async function plugins() {
+  const rail = () => document.querySelector("[data-plugin=local-server]");
+  check(!rail(), "plugin enabled on a clean profile");
+  document.querySelector("[data-rail=settings]").click();
+  button("#plugin-options", "Browse DRED Plugins").click();
+  const listing = () => browsed("Local Server");
+  await until("plugin filter", () => listing() && !browsed("Treasure Ledger"));
+  const request = () => within(listing(), "Install").click();
+  request();
+  (await until("permission review", () => button("dialog", "Cancel"))).click();
+  check(!rail() && !(await call("overview")).plugins.length, "Cancel activated a plugin");
+  await until("review closed", () => !document.querySelector("dialog"));
+  request();
+  (await until("plugin consent", () => button("dialog", "Install and enable"))).click();
+  const view = text => button("#view-plugin", text);
+  await until("plugin installed", () => rail() && view("Overview"));
+  check(!view("Developer"), "developer mode should start off");
+  const denied = () => call("local_action", { action: {op:"create_test"} }).then(() => false, e => String(e).includes("disabled"));
+  check(await denied(), "developer command passed the host without consent");
+  const runtime = (await call("overview")).runtime_offered;
+  if (runtime) {
+    view("Get server helper").click();
+    (await until("confirm helper", () => button("dialog","Install helper"))).click();
+    await until("verified installation", () => view("Check status"));
+  }
+  if (runtime) {
+    view("Check status").click();
+    (await until("verified helper", () => view("Start server"))).click();
+    (await until("running world", () => view("Stop server"))).click();
+    (await until("stop confirmation", () => button("dialog", "Stop server"))).click();
+    await until("stopped world", () => view("Start server"));
+  }
+  view("Settings").click();
+  document.querySelector("#view-plugin .toggle").click();
+  (await until("developer confirmation", () => button("dialog", "Enable developer mode"))).click();
+  (await until("developer tab", () => view("Developer"))).click();
+  await picture("plugin-developer");
+  if (runtime) {
+    view("Check status").click();
+    await until("test tools", () => !view("Create test world").disabled);
+    const run = async (name, op) => {
+      view(name).click();
+      await until(name, () => byId("view-plugin").textContent.includes(op + " acknowledged"));
+    };
+    await run("Create test world", "create_test");
+    await run("Create all 12", "seed");
+    await run("Preview scenario", "preview");
+    check(view("Apply preview"), "no scenario confirmation");
+    await run("Save snapshot", "snapshot");
+    await run("Compare builds", "compare");
+    await run("Run smoke tests", "smoke");
+    await run("Preview report", "report");
+    const report = byId("view-plugin").querySelector("pre").textContent;
+    check(report.includes("Blocked") && !report.includes("private"), "unsafe or misleading test report");
+  }
+  document.querySelector("[data-rail=settings]").click();
+  const toggle = () => document.querySelector("#plugin-options .toggle");
+  check(toggle().checked, "settings lost developer mode");
+  toggle().click();
+  await until("developer access revoked", () => !toggle().checked);
+  check(await denied(), "developer access retained");
+  button("#plugin-options","Disable").click();
+  await until("rail removed", () => !rail());
+  button("#plugin-options","Enable").click();
+  await until("rail restored", rail);
+  button("#plugin-options","Remove").click();
+  (await until("remove confirmation", () => button("dialog","Remove"))).click();
+  await until("plugin removed", () => !rail() && !toggle());
+}
+
 try {
   const fresh = !(await call("overview")).installed.length;
-  for (const step of fresh ? [firstStart] : [link, discover, browse, install, mine, foundInPlace, secondLink, sortAndUpdate, nativeMod, removeAndBringBack, shelves, settings]) {
+  for (const step of fresh ? [firstStart] : [link, discover, browse, install, mine, foundInPlace, secondLink, sortAndUpdate, nativeMod, removeAndBringBack, shelves, settings, plugins]) {
     await step();
     await tell(`passed ${step.name}`);
   }

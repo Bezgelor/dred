@@ -70,6 +70,7 @@ pub struct ProjectList {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Release {
+    pub min_dred: String,
     pub project: String,
     pub version: String,
     pub channel: String,

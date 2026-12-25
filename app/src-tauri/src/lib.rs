@@ -2,6 +2,7 @@
 //! core and its answers back. Only the native save dialog chooses where to export Activity.
 
 mod link;
+mod plugins;
 mod tray;
 mod update;
 
@@ -23,6 +24,7 @@ use tauri_plugin_opener::OpenerExt;
 /// The manager does one change at a time; browsing uses its own client and
 /// never waits for one.
 struct App {
+    plugins: plugins::Plugins,
     manager: Mutex<Manager>,
     // A window event must never wait for a download holding the manager.
     minimize_to_tray: AtomicBool,
@@ -40,6 +42,9 @@ fn text<E: std::fmt::Display>(e: E) -> String {
 
 #[derive(Serialize)]
 struct Overview {
+    runtime_ready: bool,
+    runtime_offered: bool,
+    plugins: Vec<dred_core::plugins::Installed>,
     server: String,
     addons_dir: Option<PathBuf>,
     addons_warning: Option<String>,
@@ -62,8 +67,12 @@ struct Overview {
 
 #[tauri::command]
 async fn overview(app: State<'_, App>) -> Answer<Overview> {
+    let plugins = app.plugins.host.lock().await.list();
     let m = app.manager.lock().await;
     Ok(Overview {
+        runtime_ready: state::data_dir().join("local-server/runtime/manifest.json").is_file(),
+        runtime_offered: dred_core::local::offered(),
+        plugins,
         server: m.state.server.clone(),
         addons_dir: m.state.addons_dir.clone(),
         addons_warning: m.addons_warning(),
@@ -361,6 +370,7 @@ async fn app_update() -> Answer<Option<NewApp>> {
 /// Keep the manager locked until exit so no addon is left half changed.
 #[tauri::command]
 async fn install_app_update(handle: AppHandle, app: State<'_, App>, version: String) -> Answer<()> {
+    app.plugins.idle()?;
     let _busy = app.manager.lock().await;
     tauri::async_runtime::spawn_blocking(move || update::install(&version))
         .await
@@ -385,6 +395,11 @@ pub fn run() {
         Manager::open(&data).expect("a fresh state always opens")
     });
     let (api, keys) = (manager.api(), manager.keys());
+    let plugins = plugins::Plugins::new(dred_core::plugins::Host::new(
+        &state::data_dir(),
+        keys.clone(),
+        std::env::args_os().any(|a| a == "--no-plugins"),
+    ));
     let minimize_to_tray = AtomicBool::new(manager.state.prefs.minimize_to_tray);
     tauri::Builder::default()
         // First, so that a second start hands its link to the running app and exits.
@@ -392,7 +407,7 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .manage(App { manager: Mutex::new(manager), minimize_to_tray, api, keys, asked: Default::default() })
+        .manage(App { plugins, manager: Mutex::new(manager), minimize_to_tray, api, keys, asked: Default::default() })
         .on_window_event(tray::window_event)
         .setup(|app| {
             let handle = app.handle().clone();
@@ -410,6 +425,13 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             overview,
+            plugins::review_plugin,
+            plugins::activate_plugin,
+            plugins::change_plugin,
+            plugins::local_action,
+            plugins::export_report,
+            plugins::runtime_offer,
+            plugins::install_runtime,
             export_log,
             find_folders,
             open_link,

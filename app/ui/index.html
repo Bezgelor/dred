@@ -28,10 +28,12 @@
         <div class="bar"><button class="btn" id="update-all" hidden>Update all</button><button class="btn ghost" id="check">Check for updates</button><span class="grow"></span><input id="mine-q" type="search" placeholder="Filter installed" aria-label="Find in my addons and mods" autocomplete="off"></div>
         <div id="withdrawn" class="rows"></div>
         <div id="installed-rows"></div>
+        <div id="installed-plugins"></div>
       </section>
+      <section class="view" id="view-plugin" hidden></section>
       <section class="view" id="view-discover" hidden><div id="discover-body"></div></section>
       <section class="view" id="view-browse" hidden>
-        <div class="bar"><span id="browse-count"></span><span id="category" hidden></span><span class="grow"></span><label class="fits"><input type="checkbox" id="search-fits" checked> Made for my game version</label><label class="sort">Sort <select id="search-sort"><option value="updated">Latest update</option><option value="downloads">Downloads</option><option value="name">Name</option></select></label></div>
+        <div class="bar"><label class="sort">Show <select id="search-kind"><option value="">All</option><option value="addon">Addons</option><option value="native">Native mods</option><option value="plugin">DRED Plugins</option></select></label><span id="browse-count"></span><span id="category" hidden></span><span class="grow"></span><label class="fits"><input type="checkbox" id="search-fits" checked> Made for my game version</label><label class="sort">Sort <select id="search-sort"><option value="updated">Latest update</option><option value="downloads">Downloads</option><option value="name">Name</option></select></label></div>
         <div id="browse-rows"></div>
         <div class="pager"><button class="btn ghost" id="prev" hidden>‹ Back</button><span id="page-info"></span><button class="btn ghost" id="next" hidden>More ›</button></div>
       </section>
@@ -92,6 +94,10 @@
         <section class="group">
           <h2>Addons</h2>
           <div class="prefs" id="prefs-addons"></div>
+        </section>
+        <section class="group">
+          <h2>Plugins</h2>
+          <div id="plugin-options"></div>
         </section>
         <section class="group">
           <h2>Trust</h2>

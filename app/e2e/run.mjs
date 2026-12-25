@@ -220,6 +220,16 @@ async function walk() {
 
   console.log("Every screen");
   computer();
+  if (process.platform === "linux") {
+    const {publicKey,privateKey} = crypto.generateKeyPairSync("ed25519");
+    env.DRED_DEV_RUNTIME_PUBLIC_KEY = publicKey.export({type:"spki",format:"der"}).subarray(-32).toString("base64");
+    env.DRED_DEV_RUNTIME_FEED = server.base + "/runtime";
+    const helper = fs.readFileSync(path.join(here, "local-helper.cjs"));
+    const sum = crypto.createHash("sha256").update(helper).digest("hex");
+    const manifest = Buffer.from(JSON.stringify({target:"linux-x86_64", protocol:1, version:"1.2.9", min_dred:"0.2.0",
+      client_build:16042, helper_sha256:sum, helper_size:helper.length}));
+    server.runtime({ "manifest.json":manifest, "manifest.sig":crypto.sign(null,manifest,privateKey), [sum]:helper });
+  }
   write(path.join(addons, "FieldKit", "toc.xml"), "x");
   write(path.join(addons, "Ledger", "mine.lua"), "custom");
   write(path.join(addons, "ManualKit", "mine.lua"), "keep this");
