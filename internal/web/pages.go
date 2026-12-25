@@ -415,7 +415,7 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if v := viewerFrom(r); v != nil && v.Publisher && s.privileged(r, p) {
-		d.CanEdit = true
+		d.CanEdit = p.Kind != catalog.KindPlugin
 		d.ConnectGit = s.canConnectGit(v, p)
 		d.CanUpload = p.Kind == catalog.KindAddon
 	}

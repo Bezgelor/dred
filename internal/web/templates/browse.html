@@ -14,7 +14,7 @@
 </div>
 {{if not .D.Rows}}<p class="empty">No project matches.{{if .D.Active}} <a href="/projects">Show everything</a>{{end}}</p>
 {{else if .D.Cards}}<div class="grid">{{range .D.Rows}}<div class="cell">{{template "tile" .P}}{{template "get" .}}</div>{{end}}</div>
-{{else}}<table class="list"><thead><tr><th><a href="{{index .D.Heads "name"}}">Name</a></th><th><span class="sr">Get it</span></th><th class="n"><a href="{{index .D.Heads "downloads"}}">Downloads</a></th><th><a href="{{index .D.Heads "updated"}}">Updated</a></th><th>Category</th><th>Game</th><th><a href="{{index .D.Heads "author"}}">Author</a></th></tr></thead>
+{{else}}<table class="list"><thead><tr><th><a href="{{index .D.Heads "name"}}">Name</a></th><th><span class="sr">Get it</span></th><th class="n"><a href="{{index .D.Heads "downloads"}}">Downloads</a></th><th><a href="{{index .D.Heads "updated"}}">Updated</a></th><th>Category</th><th>Requires</th><th><a href="{{index .D.Heads "author"}}">Author</a></th></tr></thead>
 <tbody>{{range .D.Rows}}{{$p := .P}}<tr>
   <td class="what"><a class="ic" href="/p/{{.P.ID}}" tabindex="-1" aria-hidden="true">{{with icon .P}}<img src="{{.}}" alt="" loading="lazy">{{else}}{{initial .P.Name}}{{end}}</a>
     <div><div class="nm"><a href="/p/{{.P.ID}}">{{.P.Name}}</a>{{if eq .P.State "archived"}} <span class="chip t-warn">archive</span>{{else if ne .P.State "listed"}} <span class="chip t-bad">{{.P.State}}</span>{{end}}{{if .P.Discovery}} <span class="chip t-warn">not built or checked by DRED</span>{{else if eq .P.Kind "plugin"}} <span class="chip">DRED Plugin</span>{{else if eq .P.Kind "native"}} <span class="chip">native</span>{{else if eq .P.Kind "module"}} <span class="chip">server module</span>{{end}}</div><div class="desc">{{.P.Summary}}</div></div></td>
@@ -22,7 +22,7 @@
   <td class="n">{{if .P.Discovery}}–{{else}}{{count .P.Downloads}}{{end}}</td>
   <td class="when">{{date .P.UpdatedAt}}</td>
   <td class="cat">{{range $i, $c := .P.Categories}}{{if $i}}, {{end}}<a href="/projects?category={{$c}}">{{$c}}</a>{{end}}</td>
-  <td class="game">{{with .Latest}}{{if .ClientBuild}}{{.ClientBuild}}{{else}}{{with .APIVersions}}API {{ints .}}{{end}}{{end}}{{end}}</td>
+  <td class="game">{{with .Latest}}{{if .MinDred}}DRED {{.MinDred}}+{{else if .ClientBuild}}{{.ClientBuild}}{{else}}{{with .APIVersions}}API {{ints .}}{{end}}{{end}}{{end}}</td>
   <td class="who">{{if .P.Author}}<a href="/projects?author={{.P.Author}}">{{.P.Author}}</a>{{else}}{{range $i, $o := .P.Owners}}{{if $i}}, {{end}}<a href="/u/{{$o.ID}}">{{$o.DisplayName}}</a>{{end}}{{end}}</td>
 </tr>{{end}}</tbody></table>{{end}}
 {{if gt .D.Pages 1}}<div class="pager">{{if .D.PrevURL}}<a class="btn ghost" href="{{.D.PrevURL}}">Previous</a>{{end}}<span>page {{.D.Page}} of {{.D.Pages}}</span>{{if .D.NextURL}}<a class="btn ghost" href="{{.D.NextURL}}">Next</a>{{end}}</div>{{end}}

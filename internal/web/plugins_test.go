@@ -13,6 +13,12 @@ import (
 
 func TestPluginRelease(t *testing.T) {
 	a := newApp(t, nil)
+	if _, err := (projectForm{ID: "forged", Kind: "plugin", Name: "Forged", License: "MIT", State: "listed"}).validate(true); err == nil {
+		t.Fatal("accepted a plugin through project submission")
+	}
+	if _, err := plugins.Publish(context.Background(), a.store, a.blobs, a.now(), nil); err == nil {
+		t.Fatal("published without a signer")
+	}
 	_, key, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)

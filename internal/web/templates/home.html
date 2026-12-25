@@ -9,7 +9,7 @@
     <div class="nm"><a href="/p/{{.P.ID}}">{{.P.Name}}</a></div>
     <div class="by">{{template "byline" .P}}</div>
     <div class="desc">{{.P.Summary}}</div>
-    <div class="chips"><span title="downloads">&#8595; {{count .P.Downloads}}</span>{{range .P.Categories}}<span class="chip">{{.}}</span>{{end}}</div>
+    <div class="chips">{{if eq .P.Kind "plugin"}}<span class="chip">DRED Plugin</span>{{end}}<span title="downloads">&#8595; {{count .P.Downloads}}</span>{{range .P.Categories}}<span class="chip">{{.}}</span>{{end}}</div>
     <div class="acts"><a class="btn ghost" href="/p/{{.P.ID}}">View</a>{{with .Install}}<a class="btn" href="{{.}}">Install</a>{{end}}</div>
   </div>
 </article>{{end}}</div>
