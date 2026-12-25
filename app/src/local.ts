@@ -64,7 +64,7 @@ export function localView(tab: string, render: () => void): HTMLElement {
   };
   const refresh = act("Check status", dev ? "test_status" : "status");
   const heading = dev ? "Disposable test world" : "Personal world";
-  if (tab === "settings") {
+  if (tab === "settings" && state.runtime_ready) {
     box.append(section("Server files", note("Connections are limited to this computer. Your personal world and backups are separate from the runtime."),
       note(state.client_dir ?? "Choose the WildStar client folder in Settings."),
       line(refresh, act("Update server", "update", undefined, "Back up this world and update the runtime?"),
@@ -95,6 +95,8 @@ export function localView(tab: string, render: () => void): HTMLElement {
   if (tab === "overview") {
     box.append(section("Local play", note(state.client_dir ?? "Choose the WildStar client folder in Settings."),
       line(supports("setup") && act("Install local server", "setup", undefined, "Prepare local server data from your game files? The helper runs with your account’s rights.", true),
+        supports("create_account") && act("Create local account", "create_account", undefined,
+          "Open the private setup page for this world? Use a new password. Characters and logins on public servers are separate."),
         supports("start") && act("Start server", "start", undefined, "", true),
         supports("stop") && act("Stop server", "stop", undefined, "Save the world and disconnect any players?"),
         act("Play", "play"), act("Admin portal", "portal"), act("Back up now", "backup"))),
@@ -125,8 +127,13 @@ export function localView(tab: string, render: () => void): HTMLElement {
         note("Install Bezgelor Field Kit to run in-game test cases. Headless checks work independently."),
       ...(status?.results ?? []).map(r => line(r.step, chip(r.outcome, r.outcome === "pass" ? "t-ok" : "t-warn"), `${r.ms} ms`)),
       act("Preview report", "report"), report && el("pre", "text", report), report && button("Save report", "btn", async () => {
-        await call("export_report", {contents:report});
+        await call("export_report");
       })));
+  if (status && ["busy", "starting", "stopping"].includes(status.stage)) {
+    setTimeout(() => {
+      if (box.isConnected && !box.closest("[hidden]") && !working) refresh.click();
+    }, 2000);
+  }
   return box;
 }
 

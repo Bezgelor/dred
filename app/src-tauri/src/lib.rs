@@ -430,6 +430,7 @@ pub fn run() {
             plugins::change_plugin,
             plugins::local_action,
             plugins::export_report,
+            plugins::stop_and_quit,
             plugins::runtime_offer,
             plugins::install_runtime,
             export_log,

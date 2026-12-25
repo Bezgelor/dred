@@ -182,6 +182,7 @@ pub enum Action {
     Stop,
     Play,
     Portal,
+    CreateAccount,
     Backup,
     Restore { id: u32 },
     Logs,
@@ -213,6 +214,7 @@ impl Action {
                 | Self::Stop
                 | Self::Play
                 | Self::Portal
+                | Self::CreateAccount
                 | Self::Backup
                 | Self::Restore { .. }
                 | Self::Logs
@@ -435,8 +437,20 @@ impl Session {
 pub struct Runtime {
     pipe: Option<Pipe>,
     worlds: [Session; 2],
+    report: Option<String>,
 }
 impl Runtime {
+    pub fn report(&self) -> Result<&str> {
+        self.report.as_deref().ok_or_else(|| denied("Preview the report first."))
+    }
+    pub fn shutdown(&mut self, root: &Path) -> Result<()> {
+        for (i, action) in [(1, Action::EndTest), (0, Action::Stop)] {
+            if self.worlds[i].busy {
+                self.request(root, action, None)?;
+            }
+        }
+        self.disconnect()
+    }
     pub fn disconnect(&mut self) -> Result<()> {
         if self.worlds.iter().any(|s| s.busy) {
             return Err(denied("Stop the server and any test run first."));
@@ -446,6 +460,7 @@ impl Runtime {
     }
     pub fn request(&mut self, root: &Path, action: Action, folder: Option<&Path>) -> Result<Status> {
         action.validate()?;
+        self.report = None;
         let world = &mut self.worlds[usize::from(action.developer())];
         if !world.permits(&action) {
             return Err(denied("This action is unavailable. Check the world’s status first."));
@@ -462,6 +477,9 @@ impl Runtime {
                     return Err(denied(&status.message));
                 }
                 world.accept(&action, &status);
+                if matches!(action, Action::Report) {
+                    self.report = Some(status.report()?);
+                }
                 Ok(status)
             }
             Err(e) => {

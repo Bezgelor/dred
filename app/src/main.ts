@@ -777,11 +777,11 @@ const categoryChip = (c: string): HTMLElement => button(c, "chip pick", () => pi
 
 const named = (id: string, name: string): HTMLElement => button(name, "name", () => openPage(id));
 
-const nativeMark = (p: Project): Child => p.kind === "plugin" ? chip("DRED Plugin", "t-ok") : p.kind === "native" && chip("Native mod", "t-nat");
+const projectMark = (p: Project): Child => p.kind === "plugin" ? chip("DRED Plugin", "t-ok") : p.kind === "native" && chip("Native mod", "t-nat");
 
 function projectRow(p: Project): HTMLElement {
   return row(
-    el("td", "", el("div", "who", tile(p.id, p.name, p.icon), el("div", "", el("div", "nm", named(p.id, p.name), nativeMark(p)), el("small", "", p.summary)))),
+    el("td", "", el("div", "who", tile(p.id, p.name, p.icon), el("div", "", el("div", "nm", named(p.id, p.name), projectMark(p)), el("small", "", p.summary)))),
     el("td", "", action(p)),
     el("td", "", short.format(p.downloads)),
     el("td", "", day(p.updated_at)),
@@ -801,7 +801,7 @@ async function discover(): Promise<void> {
 }
 
 function card(p: Project): HTMLElement {
-  return el("div", "tcard", nativeMark(p), tile(p.id, p.name, p.icon, "card-art"), el("div", "in", el("div", "nm", named(p.id, p.name)), el("div", "by", p.author ? `by ${p.author}` : "\u00a0"), el("div", "num", `⇩ ${short.format(p.downloads)}`), el("span", "grow"), action(p)));
+  return el("div", "tcard", projectMark(p), tile(p.id, p.name, p.icon, "card-art"), el("div", "in", el("div", "nm", named(p.id, p.name)), el("div", "by", p.author ? `by ${p.author}` : "\u00a0"), el("div", "num", `⇩ ${short.format(p.downloads)}`), el("span", "grow"), action(p)));
 }
 
 function arrow(label: string, title: string, run: () => void): HTMLElement {
@@ -837,7 +837,7 @@ function banner(list: Project[]): HTMLElement {
     d.className = n === slide ? "mark on" : "mark";
     return d;
   }));
-  return el("div", "hero", arrow("‹", "Previous addon", () => turn(slide - 1)), tile(p.id, p.name, p.icon, "mid"), el("div", "about", el("div", "nm big", named(p.id, p.name), nativeMark(p)), el("div", "by", "Popular on DRED"), el("div", "desc", p.summary), marks), button("View", "btn ghost", () => openPage(p.id)), action(p, "btn"), arrow("›", "Next addon", () => turn(slide + 1)));
+  return el("div", "hero", arrow("‹", "Previous addon", () => turn(slide - 1)), tile(p.id, p.name, p.icon, "mid"), el("div", "about", el("div", "nm big", named(p.id, p.name), projectMark(p)), el("div", "by", "Popular on DRED"), el("div", "desc", p.summary), marks), button("View", "btn ghost", () => openPage(p.id)), action(p, "btn"), arrow("›", "Next addon", () => turn(slide + 1)));
 }
 
 function renderDiscover(): void {
@@ -907,7 +907,7 @@ function renderPage(): void {
   const facts = [`⇩ ${short.format(p.downloads)}`, newest && day(newest.published_at), newest?.file && size(newest.file.size), p.license].filter((x) => x).join("  ·  ");
   body.replaceChildren(
     el("div", "head", tile(p.id, p.name, p.icon, "mid"), el("div", "",
-      el("div", "line", el("span", "nm big", p.name), p.author && el("span", "by", `by ${p.author}`), nativeMark(p), el("span", "grow"), offer(p)),
+      el("div", "line", el("span", "nm big", p.name), p.author && el("span", "by", `by ${p.author}`), projectMark(p), el("span", "grow"), offer(p)),
       el("div", "by", have ? `Installed: ${have.version}${have.held ? ", kept at this version" : ""}` : newest ? `Newest: ${newest.version}${newest.channel === "release" ? "" : ` (${newest.channel})`}` : "No version published yet"),
       el("div", "line under", el("div", "chips", ...p.categories.map(categoryChip)), el("span", "grow"), el("span", "num", facts)))),
   );
@@ -1272,7 +1272,10 @@ async function openAsked(): Promise<void> {
 window.addEventListener("DOMContentLoaded", () => {
   renderActivity();
   wire();
-  void window.__TAURI__.event.listen<string>("local-busy", (event) => errorDialog("Local Server is busy", event.payload));
+  void window.__TAURI__.event.listen<string>("local-busy", (event) => void busy(null, async () => {
+    if (await plugins.consent("Local Server is busy", "Stop server and quit", event.payload,
+      "Players will disconnect. DRED will stay open until it is safe to quit.")) await call("stop_and_quit");
+  }));
   void window.__TAURI__.event.listen("open-project", () => void busy(null, openAsked));
   void busy(null, async () => {
     await refresh();

@@ -13,7 +13,7 @@ import (
 
 func TestPluginRelease(t *testing.T) {
 	a := newApp(t, nil)
-	if _, err := (projectForm{ID: "forged", Kind: "plugin", Name: "Forged", License: "MIT", State: "listed"}).validate(true); err == nil {
+	if _, err := (&projectForm{ID: "forged", Kind: "plugin", Name: "Forged", License: "MIT", State: "listed"}).validate(true); err == nil {
 		t.Fatal("accepted a plugin through project submission")
 	}
 	if _, err := plugins.Publish(context.Background(), a.store, a.blobs, a.now(), nil); err == nil {

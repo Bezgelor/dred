@@ -76,7 +76,7 @@ pub async fn local_action(window: WebviewWindow, app: State<'_, App>, action: Ac
         let mut service = runtime.try_lock().map_err(|_| "Wait for the current operation.")?;
         let export = matches!(action, Action::Report);
         let status = service.request(&data_dir().join("local-server"), action, selected.as_deref()).map_err(text)?;
-        let report = if export { Some(status.report().map_err(text)?) } else { None };
+        let report = if export { Some(service.report().map_err(text)?.to_owned()) } else { None };
         Ok(Reply { status, report })
     })
     .await
@@ -84,8 +84,16 @@ pub async fn local_action(window: WebviewWindow, app: State<'_, App>, action: Ac
 }
 
 #[tauri::command]
-pub async fn export_report(window: WebviewWindow, app: State<'_, App>, contents: String) -> Answer<()> {
+pub async fn export_report(window: WebviewWindow, app: State<'_, App>) -> Answer<()> {
     app.plugins.host.lock().await.local(true).map_err(text)?;
+    let contents = app
+        .plugins
+        .runtime
+        .try_lock()
+        .map_err(|_| "Wait for the current operation.")?
+        .report()
+        .map_err(text)?
+        .to_owned();
     let file = window
         .dialog()
         .file()
@@ -115,4 +123,21 @@ pub async fn install_runtime(app: State<'_, App>, reviewed: dred_core::local::Di
     host.local(false).map_err(text)?;
     app.plugins.idle()?;
     dred_core::local::install(&data_dir().join("local-server"), reviewed).await.map_err(text)
+}
+
+#[tauri::command]
+pub async fn stop_and_quit(handle: tauri::AppHandle, app: State<'_, App>) -> Answer<()> {
+    let _host = app.plugins.host.lock().await;
+    let runtime = app.plugins.runtime.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        runtime
+            .try_lock()
+            .map_err(|_| "Wait for Local Server to finish.".to_string())?
+            .shutdown(&data_dir().join("local-server"))
+            .map_err(text)
+    })
+    .await
+    .map_err(text)??;
+    handle.exit(0);
+    Ok(())
 }

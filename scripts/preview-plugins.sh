@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Run a Linux debug build against a disposable, signed catalogue on loopback.
+# Place this beside the two binaries, or set DRED_PREVIEW_BIN to their directory.
+set -euo pipefail
+umask 077
+bin=${DRED_PREVIEW_BIN:-$(cd "$(dirname "$0")" && pwd)}
+work=$(mktemp -d /tmp/dred-preview.XXXXXXXX)
+pids=()
+cleanup() {
+  for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
+  wait || true
+  rm -rf -- "$work"
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM
+export HOME="$work/home" XDG_CONFIG_HOME="$work/config" XDG_CACHE_HOME="$work/cache" XDG_DATA_HOME="$work/data"
+mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME/dred" "$work/Addons"
+port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
+base="http://127.0.0.1:$port"
+cat >"$work/site.json" <<JSON
+{"listen":"127.0.0.1:$port","base_url":"$base","data_dir":"$work/server","signer_socket":"$work/signer.sock"}
+JSON
+cat >"$XDG_DATA_HOME/dred/state.json" <<JSON
+{"server":"$base","addons_dir":"$work/Addons"}
+JSON
+site=(env -i "PATH=$PATH" "HOME=$HOME" "$bin/dred")
+"${site[@]}" signer init -key "$work/key" > "$work/key-info"
+"${site[@]}" signer serve -socket "$work/signer.sock" -key "$work/key" -log "$work/signatures" &
+pids+=("$!")
+for _ in {1..100}; do [[ -S "$work/signer.sock" ]] && break; sleep 0.1; done
+"${site[@]}" migrate -config "$work/site.json"
+"${site[@]}" publish-plugin -config "$work/site.json"
+"${site[@]}" serve -config "$work/site.json" > "$work/site.log" 2>&1 &
+pids+=("$!")
+for _ in {1..100}; do
+  if curl -fsS "$base/api/v1/projects/local-server" >/dev/null 2>&1; then break; fi
+  sleep 0.1
+done
+curl -fsS "$base/api/v1/projects/local-server" >/dev/null || { cat "$work/site.log"; exit 1; }
+DRED_APP_DEV_KEY=$(awk '/^key id/{id=$3} /^public key/{print id ":" $3}' "$work/key-info")
+export DRED_APP_DEV_KEY
+unset DRED_DEV_RUNTIME_FEED DRED_DEV_RUNTIME_PUBLIC_KEY
+printf 'Preview catalogue %s/p/local-server\nClose the preview to discard this temporary profile.\n' "$base"
+dbus-run-session -- "$bin/dred-app" dred://install/local-server
