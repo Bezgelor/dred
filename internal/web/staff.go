@@ -54,7 +54,7 @@ func (f *projectForm) validate(bezgelor bool) (catalog.Project, error) {
 	switch {
 	case !catalog.ValidProjectID(p.ID):
 		return p, errors.New(idRuleMsg)
-	case !p.Kind.Valid():
+	case !p.Kind.Valid() || p.Kind == catalog.KindPlugin:
 		return p, errors.New("Kind: addon, server module or native client mod.")
 	case p.Kind == catalog.KindNative && f.Host != "forge" && (strings.TrimSpace(f.ExternalURL) == "" || !validURL(strings.TrimSpace(f.ExternalURL))):
 		return p, errors.New("Author's page: a native client mod not kept on DRED's forge is listed for discovery only, so it needs the full http(s) address of the page players get it from.")

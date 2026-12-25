@@ -1,0 +1,1 @@
+ALTER TABLE releases ADD COLUMN min_dred TEXT NOT NULL DEFAULT '';

@@ -1,7 +1,7 @@
 {{define "content"}}{{$p := .D.P}}
 {{if $p.Discovery}}<p class="banner bad" id="discovery">Not built or checked by DRED. This native client mod is listed so you can find it: DRED did not build it, has not reviewed it and does not host it. It runs native code with your full rights on your computer. Get it from its author only if you trust them.</p>{{end}}
 {{if eq $p.State "archived"}}<p class="banner">Archived: kept for the record and no longer updated.</p>{{else if ne $p.State "listed"}}<p class="banner bad">This project is {{$p.State}}: only staff and its owners can see it.</p>{{end}}
-<p class="by crumbs"><a href="/projects">Browse</a> &#8250; <a href="/projects?kind={{$p.Kind}}">{{if eq $p.Kind "addon"}}Addons{{else if eq $p.Kind "module"}}Server modules{{else}}Native client mods{{end}}</a></p>
+<p class="by crumbs"><a href="/projects">Browse</a> &#8250; <a href="/projects?kind={{$p.Kind}}">{{if eq $p.Kind "addon"}}Addons{{else if eq $p.Kind "module"}}Server modules{{else if eq $p.Kind "plugin"}}DRED Plugins{{else}}Native client mods{{end}}</a></p>
 <div class="cols project">
 <div>
 <div class="head page">
@@ -20,9 +20,9 @@
   <div class="shots">{{range .D.Shots}}<figure><a href="/p/{{.ProjectID}}/s/{{.SHA256}}{{.Ext}}"><img src="/p/{{.ProjectID}}/s/{{.SHA256}}{{.Ext}}" width="{{.Width}}" height="{{.Height}}" alt="{{if .Caption}}{{.Caption}}{{else}}Screenshot of {{$p.Name}}{{end}}" loading="lazy"></a>{{with .Caption}}<figcaption>{{.}}</figcaption>{{end}}</figure>{{end}}</div>{{end}}
   <h2 id="versions">Versions</h2>
   {{if .D.Releases}}<table>
-    <tr><th>Version</th><th>Channel</th><th>{{if eq $p.Kind "native"}}Client build{{else}}API{{end}}</th><th>Published</th><th>Size</th><th>Downloads</th><th>State</th></tr>
+    <tr><th>Version</th><th>Channel</th><th>{{if eq $p.Kind "native"}}Client build{{else if eq $p.Kind "plugin"}}DRED{{else}}API{{end}}</th><th>Published</th><th>Size</th><th>Downloads</th><th>State</th></tr>
     {{range .D.Releases}}<tr{{if or (eq .State "withdrawn") (eq .State "deleted")}} class="withdrawn"{{end}}>
-      <td><a href="/p/{{$p.ID}}/v/{{.Version}}">{{.Version}}</a></td><td>{{.Channel}}</td><td>{{if eq $p.Kind "native"}}{{.ClientBuild}}{{else}}{{ints .APIVersions}}{{end}}</td>
+      <td><a href="/p/{{$p.ID}}/v/{{.Version}}">{{.Version}}</a></td><td>{{.Channel}}</td><td>{{if eq $p.Kind "native"}}{{.ClientBuild}}{{else if .MinDred}}{{.MinDred}}+{{else}}{{ints .APIVersions}}{{end}}</td>
       <td>{{date .PublishedAt}}</td><td>{{bytes .FileSize}}</td><td>{{count .Downloads}}</td>
       <td>{{if eq .State "published"}}<span class="chip t-ok">published</span>{{else if or (eq .State "withdrawn") (eq .State "deleted")}}<span class="chip t-bad">{{.State}}</span>{{else}}<span class="chip t-warn">{{.State}}</span>{{end}}</td></tr>{{end}}
   </table>{{else}}<p class="empty">No releases yet.</p>{{end}}
@@ -41,7 +41,7 @@
 </div>
 </div>
 <div>
-  <div class="act">{{if $p.Discovery}}{{with $p.ExternalURL}}<a class="btn big" href="{{.}}" rel="nofollow noopener noreferrer">Author's page</a><small>leaves DRED</small>{{end}}{{end}}{{with .D.Install}}<a class="btn big" id="install" href="{{.}}">Install</a><small>with the <a href="/get">DRED app</a></small>{{end}}{{with .D.Current}}<a class="btn {{if $.D.Install}}ghost{{else}}big{{end}}" href="/p/{{$p.ID}}/v/{{.Version}}/download">Download {{.Version}}</a><small>{{.Channel}} · {{bytes .FileSize}}</small>{{end}}
+  <div class="act">{{if $p.Discovery}}{{with $p.ExternalURL}}<a class="btn big" href="{{.}}" rel="nofollow noopener noreferrer">Author's page</a><small>leaves DRED</small>{{end}}{{end}}{{with .D.Install}}<a class="btn big" id="install" href="{{.}}">Install</a><small>with the <a href="/get">DRED app</a></small>{{end}}{{with .D.Current}}{{if .MinDred}}<small>Requires <a href="/get">DRED {{.MinDred}} or newer</a></small>{{else}}<a class="btn {{if $.D.Install}}ghost{{else}}big{{end}}" href="/p/{{$p.ID}}/v/{{.Version}}/download">Download {{.Version}}</a><small>{{.Channel}} · {{bytes .FileSize}}</small>{{end}}{{end}}
     {{if .D.ConnectGit}}<a class="btn ghost" href="/p/{{$p.ID}}/git">Connect Git</a>{{end}}
     {{if .D.CanUpload}}<a class="btn ghost" href="/p/{{$p.ID}}/upload">Upload release</a><a class="btn ghost" href="/p/{{$p.ID}}/import">Import from GitHub</a><a class="btn ghost" href="/p/{{$p.ID}}/tokens">Upload tokens</a>{{end}}
     {{if .D.CanEdit}}<a class="btn ghost" href="/p/{{$p.ID}}/edit">Edit</a>{{end}}</div>
@@ -55,8 +55,8 @@
     <div class="kv">Owners<b>{{range $i, $o := $p.Owners}}{{if $i}}, {{end}}<a href="/u/{{$o.ID}}">{{$o.DisplayName}}</a>{{else}}none yet{{end}}</b></div>
     <div class="kv">Id<b class="mono">{{$p.ID}}</b></div>
   </div>
-  {{with .D.Current}}<h3>Game versions</h3><div class="card chips">{{range .APIVersions}}<span class="chip">API {{.}}</span>{{end}}{{with .ClientBuild}}<span class="chip">client build {{.}}</span>{{end}}{{if and $.Bezgelor .Bezgelor}}<span class="chip">Bezgelor {{.Bezgelor}}</span>{{end}}</div>{{end}}
-  <h3>Categories</h3><div class="card chips"><span class="chip">{{$p.Kind}}</span>{{range $p.Categories}}<a class="chip" href="/projects?category={{.}}">{{.}}</a>{{end}}</div>
+  {{with .D.Current}}{{if not .MinDred}}<h3>Game versions</h3><div class="card chips">{{range .APIVersions}}<span class="chip">API {{.}}</span>{{end}}{{with .ClientBuild}}<span class="chip">client build {{.}}</span>{{end}}{{if and $.Bezgelor .Bezgelor}}<span class="chip">Bezgelor {{.Bezgelor}}</span>{{end}}</div>{{end}}
+  {{end}}<h3>Categories</h3><div class="card chips"><span class="chip">{{$p.Kind}}</span>{{range $p.Categories}}<a class="chip" href="/projects?category={{.}}">{{.}}</a>{{end}}</div>
   {{if .D.Latest}}<h3>{{if eq (len .D.Latest) 1}}Main file{{else}}Main files{{end}}</h3><div class="card">{{range .D.Latest}}<div class="kv">{{.Channel}}<b><a href="/p/{{$p.ID}}/v/{{.Release.Version}}">{{$p.Name}} {{.Release.Version}}</a></b></div>{{end}}</div>{{end}}
   {{if or $p.SourceURL .D.Issues $p.DiscordURL $p.Repo $p.ForgeRepo}}<h3>Links</h3><div class="card">
     {{if and $p.ForgeRepo $.ForgeURL}}<div class="kv">Forge<b><a href="{{$.ForgeURL}}/{{$p.ForgeRepo}}">{{$p.ForgeRepo}}</a></b></div>{{end}}

@@ -17,7 +17,7 @@
 {{else}}<table class="list"><thead><tr><th><a href="{{index .D.Heads "name"}}">Name</a></th><th><span class="sr">Get it</span></th><th class="n"><a href="{{index .D.Heads "downloads"}}">Downloads</a></th><th><a href="{{index .D.Heads "updated"}}">Updated</a></th><th>Category</th><th>Game</th><th><a href="{{index .D.Heads "author"}}">Author</a></th></tr></thead>
 <tbody>{{range .D.Rows}}{{$p := .P}}<tr>
   <td class="what"><a class="ic" href="/p/{{.P.ID}}" tabindex="-1" aria-hidden="true">{{with icon .P}}<img src="{{.}}" alt="" loading="lazy">{{else}}{{initial .P.Name}}{{end}}</a>
-    <div><div class="nm"><a href="/p/{{.P.ID}}">{{.P.Name}}</a>{{if eq .P.State "archived"}} <span class="chip t-warn">archive</span>{{else if ne .P.State "listed"}} <span class="chip t-bad">{{.P.State}}</span>{{end}}{{if .P.Discovery}} <span class="chip t-warn">not built or checked by DRED</span>{{else if eq .P.Kind "native"}} <span class="chip">native</span>{{else if eq .P.Kind "module"}} <span class="chip">server module</span>{{end}}</div><div class="desc">{{.P.Summary}}</div></div></td>
+    <div><div class="nm"><a href="/p/{{.P.ID}}">{{.P.Name}}</a>{{if eq .P.State "archived"}} <span class="chip t-warn">archive</span>{{else if ne .P.State "listed"}} <span class="chip t-bad">{{.P.State}}</span>{{end}}{{if .P.Discovery}} <span class="chip t-warn">not built or checked by DRED</span>{{else if eq .P.Kind "plugin"}} <span class="chip">DRED Plugin</span>{{else if eq .P.Kind "native"}} <span class="chip">native</span>{{else if eq .P.Kind "module"}} <span class="chip">server module</span>{{end}}</div><div class="desc">{{.P.Summary}}</div></div></td>
   <td class="get">{{template "get" .}}</td>
   <td class="n">{{if .P.Discovery}}–{{else}}{{count .P.Downloads}}{{end}}</td>
   <td class="when">{{date .P.UpdatedAt}}</td>
@@ -29,4 +29,4 @@
 </section></div>
 <script src="/static/browse.js" defer></script>
 {{end}}
-{{define "get"}}{{if .Install}}<a class="btn" href="{{.Install}}">Install</a>{{else if .Latest}}<a class="btn" href="/p/{{.P.ID}}/v/{{.Latest.Version}}/download" aria-label="Download {{.P.Name}} {{.Latest.Version}}">Download</a>{{else}}<a class="btn ghost" href="/p/{{.P.ID}}">View</a>{{end}}{{end}}
+{{define "get"}}{{if .Install}}<a class="btn" href="{{.Install}}">Install</a>{{else if and .Latest (ne .P.Kind "plugin")}}<a class="btn" href="/p/{{.P.ID}}/v/{{.Latest.Version}}/download" aria-label="Download {{.P.Name}} {{.Latest.Version}}">Download</a>{{else}}<a class="btn ghost" href="/p/{{.P.ID}}">View</a>{{end}}{{end}}

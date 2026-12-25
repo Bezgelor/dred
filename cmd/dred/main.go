@@ -36,6 +36,7 @@ import (
 	"dred/internal/config"
 	"dred/internal/fieldkit"
 	"dred/internal/pgstore"
+	"dred/internal/plugins"
 	"dred/internal/resign"
 	"dred/internal/signing"
 	"dred/internal/sqlitestore"
@@ -56,6 +57,7 @@ const usage = `usage:
   dred user add-local [-config FILE] NAME      (password on standard input)
   dred role grant     [-config FILE] PROVIDER:SUBJECT ROLE
   dred role revoke    [-config FILE] PROVIDER:SUBJECT ROLE
+  dred publish-plugin [-config FILE]    (publish the reviewed Local Server plugin)
   dred seed-fieldkit  [-config FILE] [-zip FILE] [-owner PROVIDER:SUBJECT]
   dred import         [-config FILE] -owner PROVIDER:SUBJECT [-yes] LIST.json    (check a list of addons; -yes lists and publishes them)
   dred build-native   [-config FILE] -owner PROVIDER:SUBJECT PROJECT TAG    (dispatch a CircleCI build or print private runner parameters including a secret token)
@@ -119,6 +121,28 @@ func run(args []string) error {
 			return errors.New(usage)
 		}
 		return changeRole(ctx, st, cmd == "role grant", fs.Arg(0), catalog.Role(fs.Arg(1)))
+	case "publish-plugin":
+		if cfg.SignerSocket == "" {
+			return errors.New("publish-plugin requires signer_socket")
+		}
+		sg, err := signing.Dial(ctx, cfg.SignerSocket)
+		if err != nil {
+			return err
+		}
+		bs, err := blob.New(cfg.FilesDir())
+		if err != nil {
+			return err
+		}
+		created, err := plugins.Publish(ctx, st, bs, time.Now(), sg)
+		if err != nil {
+			return err
+		}
+		if created {
+			fmt.Println("Local Server published")
+		} else {
+			fmt.Println("Local Server is already listed")
+		}
+		return nil
 	case "seed-fieldkit":
 		return seedFieldKit(ctx, cfg, st, *zipPath, *owner)
 	case "import":

@@ -134,7 +134,7 @@ type browseData struct {
 var sortNames = map[string]string{catalog.SortUpdated: "Latest update", catalog.SortDownloads: "Total downloads", catalog.SortNew: "Newest",
 	catalog.SortName: "Name", catalog.SortAuthor: "Author", catalog.SortRelevance: "Best match"}
 
-var kindNames = map[catalog.Kind]string{catalog.KindAddon: "Addons", catalog.KindNative: "Native client mods", catalog.KindModule: "Server modules"}
+var kindNames = map[catalog.Kind]string{catalog.KindPlugin: "DRED Plugins", catalog.KindAddon: "Addons", catalog.KindNative: "Native client mods", catalog.KindModule: "Server modules"}
 
 func (s *Server) browse(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -201,7 +201,7 @@ func (s *Server) browse(w http.ResponseWriter, r *http.Request) {
 		d.DiscoveryURL = with("discovery", "1")
 	}
 	d.Kinds = []browseLink{{Label: "Everything", URL: with("kind", ""), On: sq.Kind == ""}}
-	kinds := []catalog.Kind{catalog.KindAddon, catalog.KindNative}
+	kinds := []catalog.Kind{catalog.KindAddon, catalog.KindNative, catalog.KindPlugin}
 	if s.cfg.Bezgelor.Enabled {
 		kinds = append(kinds, catalog.KindModule)
 	}
@@ -518,7 +518,7 @@ func (s *Server) buildLog(w http.ResponseWriter, r *http.Request) {
 // release per day; nothing about who). The front web server may serve the
 // same files directly; this path keeps a lone DRED complete.
 func (s *Server) download(w http.ResponseWriter, r *http.Request) {
-	_, rel, ok, err := s.loadRelease(r)
+	p, rel, ok, err := s.loadRelease(r)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
@@ -530,6 +530,17 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 	if rel.State != catalog.ReleasePublished {
 		http.Error(w, "this release is "+string(rel.State)+": "+rel.WithdrawnReason, http.StatusGone)
 		return
+	}
+	if p.Kind == catalog.KindPlugin {
+		w.Header().Add("Vary", "User-Agent")
+		w.Header().Set("Cache-Control", "private, no-store")
+		ua, ok := strings.CutPrefix(r.UserAgent(), "dred-app/")
+		have, e1 := catalog.ParseVersion(ua)
+		need, e2 := catalog.ParseVersion(rel.MinDred)
+		if !ok || e1 != nil || e2 != nil || have.Compare(need) < 0 || len(rel.Signature) == 0 {
+			http.Error(w, "Install this plugin with DRED "+rel.MinDred+" or newer.", http.StatusUpgradeRequired)
+			return
+		}
 	}
 	f, err := s.blobs.Open(rel.FileSHA256, ".zip")
 	if err != nil {
@@ -552,7 +563,9 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Type", "application/zip")
 	h.Set("Content-Disposition", `attachment; filename="`+rel.FileName+`"`)
 	h.Set("X-Checksum-Sha256", rel.FileSHA256)
-	h.Set("Cache-Control", "public, max-age=31536000, immutable")
+	if p.Kind != catalog.KindPlugin {
+		h.Set("Cache-Control", "public, max-age=31536000, immutable")
+	}
 	http.ServeContent(w, r, "", st.ModTime(), f)
 }
 

@@ -1,0 +1,10 @@
+{
+  "kind":"plugin", "id":"com.bezgelor.local-server", "project":"local-server",
+  "version":"1.0.0", "hostApi":1, "minDred":"0.2.0",
+  "targets":["windows-x86_64","linux-x86_64","macos-aarch64","macos-x86_64"],
+  "name":"Local Server", "icon":"server", "service":"com.bezgelor.local",
+  "protocol":1, "views":["overview","backups","logs","settings"],
+  "description":"Set up a private Bezgelor world on this computer. Server packages and game data are installed separately.",
+  "permissions":["client.readSelected","runtime.manage","world.backup","launcher.local"],
+  "optionalPermissions":["testWorld.manage","build.runSelected","report.export"]
+}

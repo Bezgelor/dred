@@ -112,10 +112,13 @@ type Kind string
 const (
 	KindAddon  Kind = "addon"
 	KindModule Kind = "module" // a Bezgelor feature (decision 11), off unless configured
+	KindPlugin Kind = "plugin"
 	KindNative Kind = "native" // a native client mod (spec 1.4); until DRED builds them, discovery listings only
 )
 
-func (k Kind) Valid() bool { return k == KindAddon || k == KindModule || k == KindNative }
+func (k Kind) Valid() bool {
+	return k == KindAddon || k == KindModule || k == KindNative || k == KindPlugin
+}
 
 // ProjectState is a project's visibility.
 type ProjectState string
@@ -347,6 +350,7 @@ type Release struct {
 	FileName        string
 	State           ReleaseState
 	WithdrawnReason string
+	MinDred         string        // minimum desktop version for plugins
 	ClientBuild     int           // a native mod's target client build (spec 1.4); 0 for other kinds
 	Files           []ReleaseFile // every file it installs: a native mod's in the client folder, an addon's under the addons folder
 	FolderSHA256    string        // an addon's folder fingerprint (spec 6.1); empty for other kinds or until computed
