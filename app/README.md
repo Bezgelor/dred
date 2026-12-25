@@ -13,6 +13,8 @@ updates, rolls back and removes addons from a DRED server, and native mods in th
 | `notices.mjs` | Writes `src-tauri/licences.txt`, shown under Settings. Run it after a change to `Cargo.lock`. |
 | `release.mjs` | Signs the built installers and writes the update feed (docs/SIGNING.md). |
 
+For the optional Local Server extension, see [testing the plugin host](../docs/PLUGIN-HOST.md).
+
 ## Building
 
 You need Rust 1.93 or newer, Node with npm, and Tauri's system libraries (on Linux, webkit2gtk-4.1, libsoup3, gtk3 and libayatana-appindicator3).

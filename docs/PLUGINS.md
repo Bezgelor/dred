@@ -10,6 +10,8 @@ A player who just wants WildStar addons keeps the same app. A player who wants a
 
 [Try the catalogue and settings](mocks/local-server.html) from a checkout. Preview controls and sample values belong to the prototype only.
 
+[Current implementation and test procedure](PLUGIN-HOST.md)
+
 ## What the player installs
 
 | Kind | Where it belongs | What it can do |
