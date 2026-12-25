@@ -258,6 +258,8 @@ code{font:12px ui-monospace,Consolas,monospace;color:var(--warn);user-select:all
 }
 
 /* The host renders all plugin contributions using the standard controls. */
+.plugin-heading{flex-wrap:wrap}
+.plugin-heading h1{margin:6px 0}
 .ri[data-plugin]{font-size:23px;font-weight:700}
 #view-browse .bar,.plugin-row .line,.local .line{flex-wrap:wrap}
 .plugin-row,.local,.local-card,.plugin-copy,#plugin-options,#installed-plugins{display:flex;flex-direction:column;gap:14px}

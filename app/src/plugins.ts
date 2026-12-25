@@ -199,7 +199,7 @@ export function render(): void {
   if (!views.includes(tab)) tab = "overview";
   const title = (v: string) => v[0].toUpperCase() + v.slice(1);
   const tabs = el("nav", "tabs", ...views.map(v => button(title(v), v === tab ? "on" : "", async () => { tab = v; render(); })));
-  box.replaceChildren(el("div", "line", el("h1", "", m.name), chip("DRED Plugin"), el("small", "dim", m.version)), tabs);
+  box.replaceChildren(el("div", "bar plugin-heading", el("h1", "", m.name), chip("DRED Plugin"), el("small", "dim", "v" + m.version)), tabs);
   if (tab === "settings") box.append(row(p, true));
   if (m.service === "com.bezgelor.local") box.append(localView(tab, render));
   else if (tab === "overview") box.append(el("p", p.compact ? "note" : "card", m.description));

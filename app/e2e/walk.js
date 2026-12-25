@@ -457,6 +457,9 @@ async function plugins() {
   document.querySelector("#view-plugin .toggle").click();
   (await until("developer confirmation", () => button("dialog", "Enable developer mode"))).click();
   (await until("developer tab", () => view("Developer"))).click();
+  const badge = document.querySelector(".plugin-heading .chip").getBoundingClientRect();
+  const version = document.querySelector(".plugin-heading small").getBoundingClientRect();
+  check(version.left - badge.right >= 8, "plugin badge touches version");
   await picture("plugin-developer");
   if (runtime) {
     view("Check status").click();
