@@ -125,8 +125,22 @@ identify test fixtures or verify the compiled-in version. Only use
 reviewed builds of the corresponding server version with no fixture code.
 Test with `node --test scripts/runtime-release.test.mjs`.
 
-For the Bezgelor plugin, compile DRED with
-`DRED_RUNTIME_FEED=https://dred.bezgelor.com/runtimes/local-server`.
+The Windows and Linux desktop jobs share
+`DRED_RUNTIME_FEED=https://dred.bezgelor.com/runtimes/local-server` in
+[the build configuration](../.circleci/config.yml). The URL alone does
+not enable downloads. Before building a release, pin the same reviewed
+`DRED_RUNTIME_PUBLIC_KEY` in both desktop jobs. Manual builds need both
+variables set before starting Cargo.
+Compare the public pin against the saved offline copy. The release host
+needs only the signed manifests, signatures and packages. Changing the pin
+requires another desktop build. The Praeco updater has its own key.
+
+Before the first release, restore the encrypted backup in a private temporary
+directory. Sign a fresh random challenge with the restored key and verify
+the signature against the original public key. Keep the recovery copy on
+separate storage and the passphrase in a password manager. Never sign a
+test package with the production key.
+
 The website reads `<data_dir>/runtimes/local-server/<target>/`.
 Only the digest filenames at that level and the two manifest files in
 `active/` are public. Keep keys outside the data directory.

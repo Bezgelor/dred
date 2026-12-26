@@ -42,6 +42,10 @@ jobs:
       image: windows-server-2022-gui:2026.10.2
       shell: powershell.exe -ExecutionPolicy Bypass
     resource_class: windows.medium
+    # Both desktop jobs use the same origin. Downloads stay disabled
+    # until a matching public verification key is pinned at build time.
+    environment:
+      DRED_RUNTIME_FEED: &runtime_feed "https://dred.bezgelor.com/runtimes/local-server"
     working_directory: ~/dred
     steps:
       - checkout
@@ -132,7 +136,10 @@ jobs:
     docker: [{image: "ubuntu:22.04"}]
     resource_class: large
     working_directory: ~/dred
-    environment: {DEBIAN_FRONTEND: noninteractive, APPIMAGE_EXTRACT_AND_RUN: "1"}
+    environment:
+      DEBIAN_FRONTEND: noninteractive
+      APPIMAGE_EXTRACT_AND_RUN: "1"
+      DRED_RUNTIME_FEED: *runtime_feed
     steps:
       - run:
           name: System packages
