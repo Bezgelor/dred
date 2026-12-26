@@ -49,7 +49,19 @@ DRED stores the original signed package and settings under its per-user plugins 
 
 ## Native service handoff
 
-The production helper and packages are tracked in [Bezgelor #3561](https://github.com/jrimmer/bezgelor/issues/3561). The desktop currently supports a signed bootstrap executable. The native implementation must manage the server payload, PostgreSQL, local extraction, account setup, launch, backups, recovery and game-specific tests. These are integration requirements. The included test process cannot run a world.
+The [Bezgelor package](https://github.com/jrimmer/bezgelor/issues/3561)
+runs the local database, server and launcher. Developer is present from
+installation. Check status reads the current state. Create test world needs
+confirmation and the selected client. It provisions an independent login
+and database. Stop the current world before using the other one. Backups
+belong to the personal world and snapshots belong to the disposable world.
+The previous world remains available as a recovery point after a restore.
+
+Local service checks probe the health, auth, realm and world listeners.
+A successful probe tells you that the port accepts a connection. Only
+a game protocol test can establish that a character can log in. The
+simulated helper in the desktop walk additionally offers scenario, build
+comparison and character actions that the native package does not implement.
 
 A distribution build can pin `DRED_RUNTIME_FEED` (HTTPS base URL) and `DRED_RUNTIME_PUBLIC_KEY` (base64 Ed25519 public key) **at compile time**. Without a pin and a feed DRED offers no download. No plugin can supply either value. Debug builds can use `DRED_DEV_RUNTIME_FEED` on HTTP loopback and `DRED_DEV_RUNTIME_PUBLIC_KEY` at runtime.
 
@@ -87,6 +99,47 @@ once release signing and hosting are provisioned.
    install, launch, shutdown, update and a failed update in a disposable
    profile on each target. Verify that a bad signature or hash leaves the
    current world usable. Only then promote the tested files to the stable feed.
+
+### Staging an approved release
+
+Use an encrypted Ed25519 PKCS#8 private key on an offline signing machine.
+Store a backup separately and verify it against the same public key using
+a throwaway staging directory. The command reads the passphrase on stdin.
+Supply the public pin independently from the app's release configuration.
+Use a new output directory for each run. Substitute the reviewed version
+and final binaries for the examples. Use an increasing three-part package
+version (major.minor.patch), independent of the upstream source tag.
+Embed the same package version in both helpers and record the exact
+upstream revision with the build artifacts.
+
+```sh
+export DRED_RUNTIME_PUBLIC_KEY="$REVIEWED_PUBLIC_PIN"
+read -rs -p 'Runtime signing passphrase ' passphrase
+printf '%s' "$passphrase" | node scripts/runtime-release.mjs \
+    "$KEY_FILE" "$RUNTIME_VERSION" "$LINUX_PACKAGE" "$WINDOWS_PACKAGE" "$NEW_DIRECTORY"
+unset passphrase
+```
+
+The signer checks the executable family and architecture. It cannot
+identify test fixtures or verify the compiled-in version. Only use
+reviewed builds of the corresponding server version with no fixture code.
+Test with `node --test scripts/runtime-release.test.mjs`.
+
+For the Bezgelor plugin, compile DRED with
+`DRED_RUNTIME_FEED=https://dred.bezgelor.com/runtimes/local-server`.
+The website reads `<data_dir>/runtimes/local-server/<target>/`.
+Only the digest filenames at that level and the two manifest files in
+`active/` are public. Keep keys outside the data directory.
+Copy the signed package into its target directory first. Store the two
+manifest files together in a fresh version directory under that target.
+Use a relative `active` symlink and rename a new link over it to change
+offers atomically. Keep the prior version directory to reverse a promotion.
+If the offer changes between requests, signature verification can fail.
+Check again before proceeding. The client rechecks the exact offer the
+player reviewed before installing.
+
+A server upgrade copies both current worlds. Recovery points stay with
+the previous installation to preserve schema compatibility.
 
 An update to the server repository alone cannot trigger an install. DRED
 compares the installed version with the version in the signed feed. Removing

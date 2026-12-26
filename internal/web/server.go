@@ -261,6 +261,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /staff/audit", s.staff(s.auditLog))
 
 	mux.HandleFunc("GET /app/{name}", s.limited(s.appFile))
+	mux.HandleFunc("GET /runtimes/local-server/{target}/{name}", s.limited(s.runtimeFile))
 	mux.HandleFunc("GET /get", s.getApp)
 	mux.HandleFunc("GET /release-notes", s.releaseNotes)
 

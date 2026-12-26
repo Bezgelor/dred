@@ -1,0 +1,74 @@
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { generateKeyPairSync, verify, createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { stage } from "./runtime-release.mjs";
+
+test("both runtime offers pin their exact platform, version, bytes and signer", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "dred-release-"));
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const pin = Buffer.from(publicKey.export({ format: "jwk" }).x, "base64url").toString("base64");
+  const linux = join(dir, "linux"),
+    windows = join(dir, "windows"),
+    out = join(dir, "release");
+  const elf = Buffer.alloc(80),
+    pe = Buffer.alloc(80);
+  elf.write("7f454c460201", "hex");
+  elf.writeUInt16LE(62, 18);
+  pe.write("MZ");
+  pe.writeUInt32LE(64, 60);
+  pe.writeUInt32LE(0x4550, 64);
+  pe.writeUInt16LE(0x8664, 68);
+  writeFileSync(linux, elf);
+  writeFileSync(windows, pe);
+  assert.throws(() => stage(privateKey, "wrong", "1.2.3", linux, windows, out), /Wrong runtime key/);
+  assert.throws(() => stage(privateKey, pin, "1.2.3", windows, linux, out), /Linux/);
+  assert.throws(() => stage(privateKey, pin, "1.2.03", linux, windows, out), /major/);
+  const keyPath = join(dir, "test.pem");
+  const passphrase = "temporary test key";
+  writeFileSync(
+    keyPath,
+    privateKey.export({ type: "pkcs8", format: "pem", cipher: "aes-256-cbc", passphrase }),
+    { mode: 0o600 },
+  );
+  const cli = fileURLToPath(new URL("./runtime-release.mjs", import.meta.url));
+  const run = (input) =>
+    spawnSync(process.execPath, [cli, keyPath, "1.2.3", linux, windows, out], {
+      input,
+      encoding: "utf8",
+      env: { ...process.env, DRED_RUNTIME_PUBLIC_KEY: pin },
+    });
+  assert.notEqual(run("mistyped").status, 0);
+  const result = run(passphrase + "\n");
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, "");
+  const release = () => stage(privateKey, pin, "1.2.3", linux, windows, out);
+  assert.throws(release, /EEXIST/);
+  for (const [target, bytes] of [
+    ["linux-x86_64", elf],
+    ["windows-x86_64", pe],
+  ]) {
+    const read = (name) => readFileSync(join(out, target, name));
+    const sig = read("active/manifest.sig"),
+      json = read("active/manifest.json");
+    assert.equal(sig.length, 64);
+    assert.ok(verify(null, json, publicKey, sig));
+    assert.ok(!verify(null, Buffer.concat([json, Buffer.from(" ")]), publicKey, sig));
+    const digest = createHash("sha256").update(bytes).digest("hex");
+    assert.deepEqual(JSON.parse(json), {
+      protocol: 1,
+      target,
+      version: "1.2.3",
+      min_dred: "0.2.0",
+      client_build: 16042,
+      helper_size: 80,
+      helper_sha256: digest,
+    });
+    assert.deepEqual(read(digest), bytes);
+  }
+});

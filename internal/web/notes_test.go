@@ -69,6 +69,14 @@ func TestReleaseNotes(t *testing.T) {
 			t.Errorf("wrong notes for %s", tc.filter)
 		}
 	}
+	if _, body := b.get("/release-notes"); strings.Contains(body, "Desktop 0.2.0") {
+		t.Error("plugin release visible before its installers")
+	}
+	put("DRED_0.2.0_linux_amd64.AppImage", "linux")
+	put("downloads.json", `{"version":"0.2.0","platforms":{"linux-x86_64":{"url":"/app/DRED_0.2.0_linux_amd64.AppImage"}}}`)
+	if _, body := b.get("/release-notes"); !strings.Contains(body, "Desktop 0.2.0") || !strings.Contains(body, "Open Developer") {
+		t.Error("missing Local Server notes")
+	}
 }
 
 func TestReleaseHistory(t *testing.T) {

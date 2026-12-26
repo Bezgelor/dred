@@ -29,6 +29,11 @@ var websiteNotes = []releaseNote{
 }
 
 var desktopNotes = []releaseNote{
+	{"Desktop", "0.2.0", "2026-12-26", "DRED plugins and Local Server", []string{
+		"Find DRED Plugins in Browse. Review permissions before installing. Disable or remove a plugin from Settings.",
+		"Local Server manages a private Bezgelor world on this computer. The server download is separate and needs WildStar build 16042.",
+		"Open Developer to create a separate test world, save snapshots and check local services. Opening the tab starts nothing.",
+	}},
 	{"Desktop", "0.1.2", "2026-12-23", "Install WSMod when WildStar is in Program Files", []string{
 		"Windows can ask for approval when you install, update or remove a native mod. Run DRED normally.",
 		"Setup and Settings warn you when Windows protects the game folder. Start updates that need approval from My Addons. Background checks leave them pending and record the reason in Activity.",
