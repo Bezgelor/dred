@@ -139,6 +139,20 @@ pub async fn install_runtime(app: State<'_, App>, reviewed: dred_core::local::Di
 }
 
 #[tauri::command]
+pub async fn check_server_update(app: State<'_, App>) -> Answer<Option<dred_core::local::Upgrade>> {
+    app.plugins.host.lock().await.local(false).map_err(text)?;
+    dred_core::local::check_upgrade(&data_dir().join("local-server")).await.map_err(text)
+}
+
+#[tauri::command]
+pub async fn update_server(app: State<'_, App>, reviewed: dred_core::local::Upgrade) -> Answer<()> {
+    let host = app.plugins.host.lock().await;
+    host.local(false).map_err(text)?;
+    app.plugins.idle()?;
+    dred_core::local::upgrade(&data_dir().join("local-server"), reviewed).await.map_err(text)
+}
+
+#[tauri::command]
 pub async fn stop_and_quit(handle: tauri::AppHandle, app: State<'_, App>) -> Answer<()> {
     let _host = app.plugins.host.lock().await;
     let runtime = app.plugins.runtime.clone();

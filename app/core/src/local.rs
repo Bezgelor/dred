@@ -85,7 +85,7 @@ fn authenticate(bytes: &[u8], sig: &[u8], key: Option<[u8; 32]>) -> Result<Distr
 fn helper_name() -> String {
     format!("bezgelor-local{}", std::env::consts::EXE_SUFFIX)
 }
-fn verified(path: &Path, key: Option<[u8; 32]>) -> Result<PathBuf> {
+fn metadata(path: &Path, key: Option<[u8; 32]>) -> Result<Distribution> {
     let mut bytes = Vec::new();
     fs::File::open(path.join("manifest.json"))
         .map_err(|_| denied(UNAVAILABLE))?
@@ -96,7 +96,10 @@ fn verified(path: &Path, key: Option<[u8; 32]>) -> Result<PathBuf> {
     if bytes.len() as u64 > LIMIT {
         return Err(bad());
     }
-    let m = authenticate(&bytes, &sig, key)?;
+    authenticate(&bytes, &sig, key)
+}
+fn verified(path: &Path, key: Option<[u8; 32]>) -> Result<PathBuf> {
+    let m = metadata(path, key)?;
     let helper = path.join(helper_name());
     if !helper.is_absolute() || !helper.symlink_metadata()?.is_file() {
         return Err(bad());
@@ -169,6 +172,109 @@ pub async fn install(root: &Path, reviewed: Distribution) -> Result<()> {
     })();
     if result.is_err() {
         let _ = fs::remove_dir_all(stage);
+    }
+    result
+}
+
+/// A new executable and its migrated world become visible together. The initial
+/// install stays at the original path, including for existing DRED profiles.
+fn active(root: &Path) -> Result<PathBuf> {
+    let id = match fs::read_to_string(root.join("current")) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(root.to_owned()),
+        other => other?,
+    };
+    if !id.starts_with("server-") || !id[7..].bytes().all(|b| b.is_ascii_digit() || b == b'-') {
+        return Err(bad());
+    }
+    Ok(root.join(id))
+}
+
+pub fn installed(root: &Path) -> bool {
+    active(root).is_ok_and(|p| p.join("runtime/manifest.json").is_file())
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+pub struct Upgrade {
+    current: String,
+    package: Distribution,
+}
+
+fn newer(current: &str, offered: &str) -> Result<bool> {
+    Ok(Version::parse(offered).ok_or_else(bad)? > Version::parse(current).ok_or_else(bad)?)
+}
+
+pub async fn check_upgrade(root: &Path) -> Result<Option<Upgrade>> {
+    let current = metadata(&active(root)?.join("runtime"), public_key())?.version;
+    let package = offer().await?;
+    Ok(newer(&current, &package.version)?.then_some(Upgrade { current, package }))
+}
+
+fn prepare(old: &Path, new: &Path) -> Result<()> {
+    let exe = verified(&new.join("runtime"), public_key())?;
+    let mut cmd = Command::new(exe);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    let mut child = cmd
+        .current_dir(new.join("runtime"))
+        .arg("--prepare-update")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let sent = serde_json::to_writer(child.stdin.take().unwrap(), &old.join("personal"));
+    let result = child.wait_with_output()?;
+    sent?;
+    if !result.status.success()
+        || result.stdout != b"prepared-v1\n"
+        || old.join("personal").exists() != new.join("personal").is_dir()
+    {
+        return Err(denied("Could not prepare the new server. Check disk space and local ports. Your previous server and world are still selected."));
+    }
+    Ok(())
+}
+
+pub async fn upgrade(root: &Path, reviewed: Upgrade) -> Result<()> {
+    let old = active(root)?;
+    let m = metadata(&old.join("runtime"), public_key())?;
+    if reviewed.current != m.version || !newer(&m.version, &reviewed.package.version)? {
+        return Err(denied("Check for server updates again."));
+    }
+    // An independently started supervisor uses this same lock. Never copy a live DB.
+    let lock = fs::File::options().write(true).create(true).truncate(false).open(old.join("personal.lock"))?;
+    let mut retries = 20;
+    loop {
+        match lock.try_lock() {
+            Ok(()) => break,
+            Err(std::fs::TryLockError::WouldBlock) if retries > 0 => {
+                retries -= 1;
+                thread::sleep(Duration::from_millis(50));
+            }
+            _ => return Err(denied("Stop Local Server and any test world before updating.")),
+        }
+    }
+    if active(root)? != old {
+        return Err(denied("The active world changed. Check for updates again."));
+    }
+    let id = format!("server-{}-{}", crate::state::now(), std::process::id());
+    let new = root.join(&id);
+    fs::create_dir(&new)?;
+    let result = async {
+        install(&new, reviewed.package).await?;
+        prepare(&old, &new)?;
+        let temp = new.join("activate");
+        let mut f = fs::File::create_new(&temp)?;
+        f.write_all(id.as_bytes())?;
+        f.sync_all()?;
+        drop(f);
+        crate::state::rename(&temp, &root.join("current"))?;
+        Ok(())
+    }
+    .await;
+    if result.is_err() {
+        let _ = fs::remove_dir_all(&new);
     }
     result
 }
@@ -485,7 +591,7 @@ impl Runtime {
             return Err(denied("This action is unavailable. Check the world’s status first."));
         }
         if self.pipe.is_none() {
-            let exe = verified(&root.join("runtime"), public_key())?;
+            let exe = verified(&active(root)?.join("runtime"), public_key())?;
             self.pipe = Some(Pipe::start(&exe)?);
         }
         let result = self.pipe.as_mut().unwrap().send(&action, folder);
@@ -553,6 +659,20 @@ mod tests {
         m.min_dred = "9.0.0".into();
         sign(&m);
         assert!(verified(dir.path(), pin).is_err());
+    }
+    #[test]
+    fn update_selection_uses_numeric_versions_and_confines_paths() {
+        assert!(newer("1.2.9", "1.2.10").unwrap());
+        assert!(!newer("1.2.10", "1.2.9").unwrap());
+        assert!(!newer("1.2.10", "1.2.10").unwrap());
+        assert!(newer("1.2.9", "2.0").is_err());
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        assert_eq!(active(root).unwrap(), root);
+        fs::write(root.join("current"), "server-../other").unwrap();
+        assert!(active(root).is_err());
+        fs::write(root.join("current"), "server-123-4").unwrap();
+        assert_eq!(active(root).unwrap(), root.join("server-123-4"));
     }
     #[test]
     fn shutdown_waits_until_the_world_is_saved() {

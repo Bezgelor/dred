@@ -1,6 +1,6 @@
 // Only the host supplies controls. A signed manifest contributes data, never HTML or code.
 import { $, el, button, chip, call, busy, log, show, openPage, refresh, checkApp, state, pickCategory, type Project, type Child } from "./main.js";
-import { localView, resetLocal } from "./local.js";
+import { localView, resetLocal, checkServer, serverUpdate, updateServer, serverNotice } from "./local.js";
 
 interface Manifest {
   id: string; project: string; name: string; version: string; minDred: string;
@@ -74,8 +74,12 @@ export async function install(id: string, version: string): Promise<void> {
   if (!previous) open(id);
 }
 
+const localEnabled = () => !!find("local-server")?.enabled && state.runtime_ready && state.runtime_offered;
+export const updateCount = () => available.size + Number(localEnabled() && !!serverUpdate);
+
 export async function checkUpdates(): Promise<void> {
   available.clear();
+  if (localEnabled()) await checkServer();
   for (const {manifest: m} of state.plugins) {
     try {
       const {project, releases} = await call<{project:Project; releases: {version:string; state:string}[]}>("details", { id:m.project });
@@ -95,6 +99,10 @@ export async function updateAll(failed: string[]): Promise<void> {
   for (const [id, version] of [...available]) {
     try { await install(id, version); }
     catch (e) { failed.push(`${id} · ${String(e)}`); }
+  }
+  if (localEnabled() && serverUpdate) {
+    try { await updateServer(); }
+    catch (e) { failed.push("Local Server · " + String(e)); }
   }
 }
 
@@ -164,6 +172,7 @@ function row(p: Installed, settings: boolean): HTMLElement {
       !p.withdrawn && button(p.enabled ? "Disable" : "Enable", "btn ghost", () => change(p, p.enabled ? "disable" : "enable")),
       p.previous && button(`Roll back to ${p.previous}`, "btn ghost", () => install(id, p.previous!)),
       button("Remove", "btn ghost", () => change(p, "remove"))),
+    m.service === "com.bezgelor.local" && localEnabled() && serverNotice(),
     settings && options(p));
 }
 
@@ -201,6 +210,7 @@ export function render(): void {
   const tabs = el("nav", "tabs", ...views.map(v => button(title(v), v === tab ? "on" : "", async () => { tab = v; render(); })));
   box.replaceChildren(el("div", "bar plugin-heading", el("h1", "", m.name), chip("DRED Plugin"), el("small", "dim", "v" + m.version)), tabs);
   if (tab === "settings") box.append(row(p, true));
+  else if (m.service === "com.bezgelor.local" && localEnabled() && serverUpdate) box.append(serverNotice()!);
   if (m.service === "com.bezgelor.local") box.append(localView(tab, render));
   else if (tab === "overview") box.append(el("p", p.compact ? "note" : "card", m.description));
 }

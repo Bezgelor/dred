@@ -182,6 +182,7 @@ async function walk() {
   const manual = path.join(client, "version.dll");
   let modified;
   let tell;
+  let publishServer;
   const server = await serve((m) => tell(m));
   const start = async (t) => void (tell = t);
   const on = async (m, exe) => {
@@ -210,6 +211,7 @@ async function walk() {
     if (m === "mod adopted") return assert.equal(fs.statSync(manual).mtimeMs, modified, "adoption replaced the DLL");
     if (m === "mod on") return assert.equal(fs.statSync(path.join(client, "version.dll")).size, 420000);
     if (m === "mod off") return assert(!has(client, "version.dll"), "a mod that is off is still in place");
+    if (m === "new server") return publishServer("1.2.10");
     if (m === "withdraw") return server.withdraw();
     if (m === "break files" || m === "mend files") return server.breakFiles(m === "break files");
     assert.equal(m, "link");
@@ -224,11 +226,14 @@ async function walk() {
     const {publicKey,privateKey} = crypto.generateKeyPairSync("ed25519");
     env.DRED_DEV_RUNTIME_PUBLIC_KEY = publicKey.export({type:"spki",format:"der"}).subarray(-32).toString("base64");
     env.DRED_DEV_RUNTIME_FEED = server.base + "/runtime";
-    const helper = fs.readFileSync(path.join(here, "local-helper.cjs"));
+    publishServer = version => {
+    const helper = Buffer.from(fs.readFileSync(path.join(here, "local-helper.cjs"),"utf8").replaceAll("1.2.9",version));
     const sum = crypto.createHash("sha256").update(helper).digest("hex");
-    const manifest = Buffer.from(JSON.stringify({target:"linux-x86_64", protocol:1, version:"1.2.9", min_dred:"0.2.0",
+    const manifest = Buffer.from(JSON.stringify({target:"linux-x86_64", protocol:1, version, min_dred:"0.2.0",
       client_build:16042, helper_sha256:sum, helper_size:helper.length}));
     server.runtime({ "manifest.json":manifest, "manifest.sig":crypto.sign(null,manifest,privateKey), [sum]:helper });
+    };
+    publishServer("1.2.9");
   }
   write(path.join(addons, "FieldKit", "toc.xml"), "x");
   write(path.join(addons, "Ledger", "mine.lua"), "custom");

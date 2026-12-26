@@ -1,5 +1,10 @@
 #!/usr/bin/env node
 // A pipe peer for the Linux desktop walk. No database or game required.
+if (process.argv[2] === "--prepare-update") {
+  require("node:fs").readFileSync(0);
+  console.log("prepared-v1");
+  process.exit(0);
+}
 const rl = require("node:readline").createInterface({input: process.stdin});
 let running = false;
 rl.on("line", line => {

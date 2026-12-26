@@ -452,6 +452,17 @@ async function plugins() {
     (await until("running world", () => view("Stop server"))).click();
     (await until("stop confirmation", () => button("dialog", "Stop server"))).click();
     await until("stopped world", () => view("Start server"));
+    await tell("new server");
+    byId("check").click();
+    (await until("server update discovered", () => view("Update server"))).click();
+    (await until("decline upgrade", () => button("dialog","Cancel"))).click();
+    await until("cancelled", () => !document.querySelector("dialog"));
+    check((await call("local_action",{action:{op:"status"}})).status.version === "1.2.9", "cancel changed servers");
+    view("Update server").click();
+    (await until("reviewed server update", () => button("dialog","Back up and update"))).click();
+    await until("activated", () => !view("Update server") && view("Check status"));
+    view("Check status").click();
+    await until("updated server", () => view("Start server") && byId("view-plugin").textContent.includes("1.2.10"));
   }
   view("Settings").click();
   document.querySelector("#view-plugin .toggle").click();

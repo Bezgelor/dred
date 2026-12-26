@@ -72,7 +72,10 @@ export function localView(tab: string, render: () => void): HTMLElement {
   if (tab === "settings" && state.runtime_ready) {
     box.append(section("Server files", note("Connections are limited to this computer. Your personal world and backups are separate from the runtime."),
       note(state.client_dir ?? "Choose the WildStar client folder in Settings."),
-      line(refresh, act("Update server", "update", undefined, "Back up this world and update the runtime?"),
+      line(refresh, state.runtime_offered && button("Check for server updates", "btn ghost", async () => {
+        await checkServer(true);
+        await refreshApp();
+      }),
       act("Remove runtime", "uninstall", undefined, "Remove the server software and keep saved worlds and backups?"))));
     return box;
   }
@@ -149,5 +152,42 @@ async function installHelper(): Promise<void> {
       "This program manages local worlds with your account’s rights. The server and game data are installed separately.")) return;
   await call("install_runtime", {reviewed});
   log(`Installed the Bezgelor helper ${reviewed.version}.`, "ok");
+  await refreshApp();
+}
+
+interface Upgrade { current: string; package: { version: string; helper_size: number } }
+export let serverUpdate: Upgrade | null = null;
+
+export async function checkServer(manual = false): Promise<void> {
+  try {
+    serverUpdate = await call<Upgrade | null>("check_server_update");
+    if (manual && !serverUpdate) log("Your local server is up to date.", "ok");
+  } catch (e) {
+    if (manual) throw e;
+    log("Could not check for server updates. " + String(e), "err");
+  }
+}
+
+export function serverNotice(): HTMLElement | null {
+  if (!serverUpdate) return null;
+  const {current, package: next} = serverUpdate;
+  return el("div", "line", chip("Server update", "t-ok"),
+    el("span", "", `Bezgelor ${current} → ${next.version}`), el("span", "grow"),
+    button("Update server", "btn", updateServer));
+}
+
+export async function updateServer(): Promise<void> {
+  const reviewed = serverUpdate;
+  if (!reviewed) return;
+  const next = reviewed.package;
+  if (!await consent("Update Bezgelor to " + next.version + "?", "Back up and update",
+    note(`Installed ${reviewed.current} · Signed download · ${size(next.helper_size)}`),
+    "Stop your server and any test world first. DRED will update a copy of your world and keep the previous server and saves. Make sure you have room for both copies.",
+    "If preparation fails, the current version stays selected.")) return;
+  log("Preparing a copy of your local world for Bezgelor " + next.version + "…");
+  await call("update_server", {reviewed});
+  serverUpdate = null;
+  resetLocal();
+  log("Updated Bezgelor to " + next.version + ". The previous world is saved.", "ok");
   await refreshApp();
 }

@@ -192,7 +192,7 @@ function render(): void {
 
 // How many updates wait: the badge and the button.
 function renderCount(): void {
-  const n = updates.length + plugins.available.size;
+  const n = updates.length + plugins.updateCount();
   const badge = $("update-count");
   badge.textContent = String(n);
   badge.hidden = n === 0;
@@ -433,7 +433,7 @@ async function updateAll(auto: boolean): Promise<void> {
 async function lookForUpdates(): Promise<void> {
   ({ updates, listings, withdrawn } = await call<Checked>("updates"));
   await plugins.checkUpdates();
-  const n = updates.length + plugins.available.size;
+  const n = updates.length + plugins.updateCount();
   setOnline(true);
   render();
   log(n ? `${n} update${n === 1 ? "" : "s"} found.` : "Everything is up to date.", "ok");

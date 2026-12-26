@@ -70,7 +70,7 @@ async fn overview(app: State<'_, App>) -> Answer<Overview> {
     let plugins = app.plugins.host.lock().await.list();
     let m = app.manager.lock().await;
     Ok(Overview {
-        runtime_ready: state::data_dir().join("local-server/runtime/manifest.json").is_file(),
+        runtime_ready: dred_core::local::installed(&state::data_dir().join("local-server")),
         runtime_offered: dred_core::local::offered(),
         plugins,
         server: m.state.server.clone(),
@@ -438,6 +438,8 @@ pub fn run() {
             plugins::stop_and_quit,
             plugins::runtime_offer,
             plugins::install_runtime,
+            plugins::check_server_update,
+            plugins::update_server,
             export_log,
             find_folders,
             open_link,
