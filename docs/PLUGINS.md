@@ -104,18 +104,43 @@ Use one lock per world plus a shared reservation for conflicting game
 ports. Explain which world to stop if both plugins need the same ports.
 Never stop another world automatically.
 
-### First packaging test
+### Linux runtime proof
 
-The [active upstream branch](https://github.com/NexusForever/NexusForever/tree/game_rework)
-targets WildStar build 16042 and lists .NET 10, a MySQL-compatible database
-and a message broker. The [master branch](https://github.com/NexusForever/NexusForever/blob/master/README.md)
-documents a different stack. Pin the exact tested commit. Start the proof
-with a self-contained .NET build, private MariaDB and local RabbitMQ.
-Keep these processes on loopback and independent of system services.
-Measure the compressed package against the current 256 MiB limit before
-committing to a single download. Check the matching revision of the
-[optional world database](https://github.com/NexusForever/NexusForever.WorldDatabase)
-and each component's redistribution terms before packaging it.
+The tested [game_rework revision](https://github.com/NexusForever/NexusForever/tree/a5befcbc474887e510721c5a7ca878f13e877925)
+targets .NET 11 and WildStar build 16042. Pair it with the tested
+[world database](https://github.com/NexusForever/NexusForever.WorldDatabase/tree/693c527017be4586a229a9b79c954fe7026e9070).
+The older server at `f9bb26e` accepted a login but failed 46 of 71 world
+imports. The migration process can exit successfully after individual SQL
+failures. Verify the applied files before starting a realm.
+
+On Debian 13 x86-64, .NET 11.0.1, MariaDB 11.8.9 and RabbitMQ 4.0.5 ran
+on loopback in an isolated VM. Seven compiled script modules loaded with
+dynamic scripts disabled. All 71 migrations applied, populating 78,397
+entities. Game tables, English text and four base maps came from a local
+client. A protocol client signed in, created a veteran using creation
+entry 338 and entered world 426. After restarting all nine application
+services it found the same character and rejoined. The graphical client,
+Windows and the DRED adapter still need testing.
+
+Before packaging, address these findings from the proof.
+
+- Wait for realm discovery. The authentication server returned result 18
+  while the world port was already listening.
+- Check for duplicate inserts into the character query database during
+  first login. Confirm that a new character becomes searchable.
+- Handle shutdown failures. The world host logged a fatal disposal error
+  after reporting a successful stop. Block replacement until the process
+  exits cleanly and a restore test verifies the save.
+- Measure memory on real clients. A 5 GiB Linux VM had less than 100 MiB
+  available after world entry. Review the map generator's SharpCompress
+  dependency before shipping any extraction tool.
+
+### Packaging checks
+
+Bundle a private database and broker independently of system services.
+Measure the complete package including .NET against the current 256 MiB
+limit. Check redistribution terms for each component. Extract game assets
+from the player's installation and exclude them from the package.
 
 Keep setup, account creation, client launch, backups and migrations specific
 to that stack. Never share credentials, saves or PostgreSQL with Bezgelor.
