@@ -506,7 +506,7 @@ async function plugins() {
   await until("rail restored", rail);
   button("#plugin-options","Remove").click();
   (await until("remove confirmation", () => button("dialog","Remove"))).click();
-  await until("plugin removed", () => !rail() && !toggle());
+  await until("plugin removed", () => !rail() && !button("#plugin-options", "Remove"));
 }
 
 try {
