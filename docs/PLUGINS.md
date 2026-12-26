@@ -132,8 +132,9 @@ Before packaging, address these findings from the proof.
   after reporting a successful stop. Block replacement until the process
   exits cleanly and a restore test verifies the save.
 - Measure memory on real clients. A 5 GiB Linux VM had less than 100 MiB
-  available after world entry. Review the map generator's SharpCompress
-  dependency before shipping any extraction tool.
+  available after world entry and later stopped responding. An 8 GiB VM
+  completed restart and re-entry with over 4 GiB available. Review the
+  map generator's SharpCompress dependency before shipping any extraction tool.
 
 ### Packaging checks
 
