@@ -40,5 +40,27 @@ curl -fsS "$base/api/v1/projects/local-server" >/dev/null || { cat "$work/site.l
 DRED_APP_DEV_KEY=$(awk '/^key id/{id=$3} /^public key/{print id ":" $3}' "$work/key-info")
 export DRED_APP_DEV_KEY
 unset DRED_DEV_RUNTIME_FEED DRED_DEV_RUNTIME_PUBLIC_KEY
+if (( $# )); then
+  if [[ $1 != --test-runtime || $# -lt 2 || $# -gt 3 || $(uname -m) != x86_64 ]]; then
+    echo "Usage on Linux x86-64: $0 [--test-runtime BASE.bin [NEW.bin]]" >&2
+    exit 2
+  fi
+  shift
+  echo "Using the selected executables with a temporary test key. Only use trusted local builds."
+  node "$(dirname "$0")/preview-runtime.mjs" "$work" "$@" &
+  feed=$!
+  pids+=("$feed")
+  for _ in {1..100}; do
+    [[ -s "$work/url" ]] && break
+    kill -0 "$feed" 2>/dev/null || exit 1
+    sleep 0.1
+  done
+  DRED_DEV_RUNTIME_PUBLIC_KEY=$(<"$work/public")
+  DRED_DEV_RUNTIME_FEED=$(<"$work/url")
+  export DRED_DEV_RUNTIME_PUBLIC_KEY DRED_DEV_RUNTIME_FEED
+  if (( $# == 2 )); then
+    printf 'After setup, offer 0.1.1 by running this in another terminal\ntouch %q/update\n' "$work"
+  fi
+fi
 printf 'Preview catalogue %s/p/local-server\nClose the preview to discard this temporary profile.\n' "$base"
 dbus-run-session -- "$bin/dred-app" dred://install/local-server

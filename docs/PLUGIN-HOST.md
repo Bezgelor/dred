@@ -16,6 +16,29 @@ The launcher starts a catalogue on loopback with a temporary SQLite database, si
 
 For a persistent test catalogue, start the release signer as described in [SIGNING.md](SIGNING.md). Run `dred migrate -config dred.json` followed by `dred publish-plugin -config dred.json`. This command publishes only the reviewed manifest compiled into the binary. Repeating it for identical bytes does nothing. Running migrations alone never lists a plugin. Use a debug client with the corresponding test public key. Keep production signing material off development machines.
 
+### Preview with the real Linux server
+
+On Linux x86-64, build the two proof packages following the instructions in
+`deploy/linux/README.md` in the Bezgelor checkout. Set `DRED_PREVIEW_BIN` to
+the directory containing the two debug binaries. From the DRED checkout, run
+
+```bash
+scripts/preview-plugins.sh --test-runtime "$proof/base.bin" "$proof/new.bin"
+```
+
+Use only trusted builds. The preview uses Node to sign the selected files
+with a temporary key in memory and serve them on loopback. It labels them
+0.1.0 and 0.1.1. This tests the installation path with local software.
+It does not authenticate the origin of the builds.
+
+Select a private copy of the game's Client64 directory in Settings. Install
+and enable Local Server, download the first package and set up a test world.
+Use a throwaway login. Stop the server, run the printed touch command and
+check for updates in Local Server settings. Cancel once, then accept the
+offer and check that the login still works. Closing the preview removes the
+temporary profile including both worlds. Game files and an explicitly
+configured Wine prefix live outside that profile.
+
 ## Catalogue contract
 
 The project kind is `plugin`. Release JSON includes `min_dred`. Existing search, project, releases and download endpoints are shared. App compatibility is checked before fetching the archive. The download endpoint requires a compatible `dred-app/x.y.z` user agent and returns 426 without counting rejected requests. This is a compatibility check. Trust comes from the pinned release signature and file digest.
@@ -34,11 +57,41 @@ For each target, serve three objects below the feed root and target directory, f
 
 - `manifest.json` contains protocol 1, version, target, min_dred, client_build 16042, helper_size and helper_sha256. See [Distribution](../app/core/src/local.rs).
 - `manifest.sig` is a raw 64-byte Ed25519 signature over the exact JSON bytes.
-- The hex digest names the helper executable. DRED verifies it in staging before activation and again before execution. The helper is responsible for verifying the larger server package independently.
+- The hex digest names the helper executable. DRED verifies it in staging before activation and again before execution. In the Windows and Linux proofs, the executable includes the server payload. Its digest covers both the supervisor and the archive.
 
 DRED launches the helper with `--control-stdio` only after an explicit action. The pipe uses newline-delimited JSON, a monotonically increasing request number, protocol 1, world (`personal` or `disposable`), a tagged action and an optional host-selected path. Each response must match the request and protocol, fit in 128 KiB and arrive within 15 seconds. Long operations return a changing stage and accept status requests. Each world advertises its own next actions. The host checks these, developer grants, the last selected build digest and scenario preview ID. An EOF requests shutdown. The helper must enforce its own world isolation, session permissions and safe shutdown.
 
 The built-in report preview uses typed run results, platform, versions, timings and a validated digest. Free-form helper messages and logs stay out of the Markdown export. The full design also calls for CI build selection, richer comparisons, optional redacted logs, JSON export and recovery after repeated service failures. Those are still open.
+
+## Publishing a runtime
+
+The catalogue plugin and runtime have independent versions. Use the catalogue
+command above for the plugin. Use the following procedure for server releases
+once release signing and hosting are provisioned.
+
+1. Build clean packages for `windows-x86_64` and `linux-x86_64` from the reviewed
+   source. Set `BEZGELOR_SERVER_VERSION` when compiling the supervisor. Use
+   the same version in that platform's manifest. Exclude test fixtures, player
+   files, local accounts and extracted game data.
+2. Finalize the executable before measuring its size and SHA-256. Have the
+   release signer sign the exact manifest bytes with a dedicated runtime key.
+   Keep the private key separate from the download host, developer builds,
+   catalogue keys and Praeco. The current client trusts one runtime key.
+   A replacement key requires a desktop update. Provide a tested recovery
+   procedure before enabling public distribution.
+3. Stage the digest-named package first. Publish the manifest and signature
+   together under the target directory. Serve directly over HTTPS without
+   redirects. Cache immutable packages by digest and revalidate the manifest
+   and signature. Keep the previous package available during upgrades.
+4. Build the desktop release with the public key and feed URL above. Exercise
+   install, launch, shutdown, update and a failed update in a disposable
+   profile on each target. Verify that a bad signature or hash leaves the
+   current world usable. Only then promote the tested files to the stable feed.
+
+An update to the server repository alone cannot trigger an install. DRED
+compares the installed version with the version in the signed feed. Removing
+an offer stops new upgrades. A fix for an installed release needs a higher
+version and a compatible migration.
 
 ## Checks
 

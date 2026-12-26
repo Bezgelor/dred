@@ -31,7 +31,7 @@ In **Browse → DRED Plugins**, open Local Server and select Install. The [share
 3. **Create your local account.** Explain that public characters and credentials stay on the public server. Ask for the local login and a new password. A one-time local bootstrap creates a verified game account with the local administrator role. No email delivery, public sign-in or DRED account is required. Keep the portal's two-step requirement for admin pages and guide the player through enrolment. Never enable a development mailbox or automatic admin rights for other players.
 4. **Start server.** Show progress until login, realm, world and portal respond. Then offer **Play**. Launch with the local profile for this session only. Leave the player's usual public launcher settings untouched.
 
-### Server updates in the Windows proof
+### Server updates in the Windows and Linux proofs
 
 Regular update checks look for a newer signed Bezgelor package when the plugin
 is enabled and the server is installed. The update count, My Addons and Local
