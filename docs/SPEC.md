@@ -76,7 +76,7 @@ Settled by Kaihanga (2026-12-17):
   the source. Authors already shipping through Discord and GitHub can list a project without moving it (section 7.1).
 
 * **Decision 14, DRED plugins** (Kaihanga, 2026-12-25). Optional desktop features are installable project kinds.
-  Local Server is the first plugin. Check the DRED version on install. Developer mode is off by default (1.5).
+  Local Server is the first plugin. Check the DRED version on install. The Developer tab is visible and its tools start on request (1.5).
 
 ---
 
@@ -243,7 +243,7 @@ staff see the pending tag in the review queue and an administrator starts the jo
 Reuse the existing project, search, release, install and update flows. Check the release’s minimum DRED version
 on install or update. Store plugins under DRED’s user data. Only enabled plugins contribute rail entries.
 The first is [Local Server](LOCAL-SERVER.md), which manages a separately distributed native Bezgelor package.
-Its [Developer mode](LOCAL-SERVER.md#developer-mode) is optional and off by default.
+The [Developer tab](LOCAL-SERVER.md#developer) is always present. Its tools wait for an explicit action.
 
 ---
 

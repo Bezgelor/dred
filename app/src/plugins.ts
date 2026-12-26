@@ -8,7 +8,7 @@ interface Manifest {
   permissions: string[]; optionalPermissions: string[];
 }
 export interface Installed {
-  manifest: Manifest; withdrawn: boolean; enabled: boolean; developer: boolean; compact: boolean; previous: string | null;
+  manifest: Manifest; withdrawn: boolean; enabled: boolean; compact: boolean; previous: string | null;
 }
 
 const access: Record<string,string> = {
@@ -65,7 +65,9 @@ export async function install(id: string, version: string): Promise<void> {
     el("p", "by", `Bezgelor · DRED ${m.minDred}+ · Signed plugin`), el("p", "", m.description),
     el("div", "card", ...m.permissions.map(key => el("p", "", access[key]))),
     el("p", "note", "Source · github.com/Bezgelor/dred"),
-    !!m.optionalPermissions.length && el("p", "note", "Developer mode will be off. Installing this plugin starts no server."))) return;
+    !!m.optionalPermissions.length && el("div", "note",
+      "Developer tools run only when you use them. Installing this plugin starts no server.",
+      ...m.optionalPermissions.map(key => el("p", "", access[key]))))) return;
   await call("activate_plugin", { manifest: m });
   log(`Installed ${m.name} ${version}.`, "ok");
   available.delete(id);
@@ -127,8 +129,6 @@ export function action(project: Project, cls: string): HTMLElement {
 
 async function change(p: Installed, action: string): Promise<void> {
   const m = p.manifest;
-  if (action === "developer_on" && !await consent("Enable developer mode?", "Enable developer mode",
-    ...m.optionalPermissions.map(key => el("p", "", access[key])))) return;
   if (action === "remove" && !await consent(`Remove ${m.name}?`, "Remove", "Worlds and backups will stay on this computer.")) return;
   await call("change_plugin", {id: m.project, action});
   if (action === "remove") available.delete(m.project);
@@ -137,7 +137,6 @@ async function change(p: Installed, action: string): Promise<void> {
       if (!$("view-plugin").hidden) show("installed");
       current = "";
     }
-    if (action === "developer_off") tab = "overview";
     resetLocal();
   }
   log(`${m.name} · ${action.replaceAll("_", " ")}`, "ok");
@@ -145,19 +144,16 @@ async function change(p: Installed, action: string): Promise<void> {
 }
 
 function options(p: Installed): HTMLElement {
-  const m = p.manifest;
-  const dev = m.optionalPermissions.length > 0;
-  const on = dev ? p.developer : p.compact;
+  const on = p.compact;
   const toggle = el("input", "toggle") as HTMLInputElement;
   toggle.type = "checkbox";
   toggle.checked = on;
   toggle.disabled = !p.enabled;
   toggle.addEventListener("click", event => {
     event.preventDefault();
-    void busy(null, () => change(p, dev ? on ? "developer_off" : "developer_on" : on ? "expanded" : "compact"));
+    void busy(null, () => change(p, on ? "expanded" : "compact"));
   });
-  return el("div", "line", el("label", "line", toggle, dev ? "Developer mode" : "Compact view"),
-    dev && el("span", "note", "Use a separate test world for builds, scenarios and checks."));
+  return el("div", "line", el("label", "line", toggle, "Compact view"));
 }
 
 function row(p: Installed, settings: boolean): HTMLElement {
@@ -173,7 +169,7 @@ function row(p: Installed, settings: boolean): HTMLElement {
       p.previous && button(`Roll back to ${p.previous}`, "btn ghost", () => install(id, p.previous!)),
       button("Remove", "btn ghost", () => change(p, "remove"))),
     m.service === "com.bezgelor.local" && localEnabled() && serverNotice(),
-    settings && options(p));
+    settings && !m.service && options(p));
 }
 
 export function installedRows(): void {
@@ -204,7 +200,6 @@ export function render(): void {
   if (!p?.enabled) { box.replaceChildren(); if (!box.hidden) show("installed"); return; }
   const m = p.manifest;
   const views = [...m.views];
-  if (p.developer) views.splice(1, 0, "developer");
   if (!views.includes(tab)) tab = "overview";
   const title = (v: string) => v[0].toUpperCase() + v.slice(1);
   const tabs = el("nav", "tabs", ...views.map(v => button(title(v), v === tab ? "on" : "", async () => { tab = v; render(); })));

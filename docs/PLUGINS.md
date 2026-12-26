@@ -4,7 +4,7 @@
 
 **First plugin** — [Local Server](LOCAL-SERVER.md) for Bezgelor. [DRED tracking issue](https://github.com/Bezgelor/dred/issues/2) · [Bezgelor package work](https://github.com/jrimmer/bezgelor/issues/3561)
 
-A player who just wants WildStar addons keeps the same app. A player who wants a private world opens **DRED Plugins**, chooses **Local Server**, reviews its permissions and selects **Install and enable**. Its icon appears below Addons. Opening it offers server setup. A contributor can separately turn on **Developer mode** under the plugin's settings. All three choices are local to the current OS user.
+A player who just wants WildStar addons keeps the same app. A player who wants a private world opens **DRED Plugins**, chooses **Local Server**, reviews its permissions and selects **Install and enable**. Its icon appears below Addons. Opening it offers server setup. The Developer tab is always available. Opening it starts no work.
 
 ![DRED Plugins catalogue with the Local Server listing](mocks/plugins.png)
 
@@ -46,10 +46,8 @@ Illustrative manifest fields, with sample versions and a subset of the actions, 
   "hostApi": 1,
   "minDred": "0.2.0",
   "targets": ["windows-x86_64", "linux-x86_64", "macos-arm64", "macos-x86_64"],
-  "views": ["overview", "settings", "backups", "logs"],
+  "views": ["overview", "backups", "logs", "settings", "developer"],
   "rail": { "name": "Local Server", "icon": "server" },
-  "settings": { "developerMode": { "type": "boolean", "default": false } },
-  "optionalViews": [{ "id": "developer", "requires": "developerMode" }],
   "permissions": ["client.readSelected", "runtime.manage", "world.backup", "launcher.local"],
   "optionalPermissions": ["testWorld.manage", "build.runSelected", "report.export"],
   "service": { "id": "com.bezgelor.local", "protocol": 1 }
@@ -59,7 +57,7 @@ Illustrative manifest fields, with sample versions and a subset of the actions, 
 - **Host boundary.** No plugin JavaScript in the privileged webview, dynamic libraries in the DRED process, shell strings, unrestricted file paths or direct Tauri access. The Rust host registers rail entries, views, settings, notifications and activity by stable ID. It validates typed requests against the signed manifest, current grants and enabled state on every call. Reject duplicate IDs, unsupported schemas and unknown capabilities.
 - **Service boundary.** Where native work is required, DRED supervises a separately verified process through a versioned private pipe. The service ID resolves to a reviewed package and permitted operations. Pass scoped directory handles or validated resource IDs. Only the host displays permission prompts and selects paths. Native helpers can run with the user's rights, so keep that warning visible and review each helper version. A process boundary alone does not sandbox native code.
 - **Lifecycle.** Resolve and verify → stage → activate → register contributions. Call deactivate before disable, update, removal or quit. Ask before stopping a running world, finish or safely cancel work, revoke grants and remove the plugin's interface. Cancelling keeps the previous state. Never start a world on app startup. Quarantine a repeatedly failing plugin and offer recovery through Installed or a startup option that suppresses all plugins.
-- **Storage.** Keep versions, per-user options, grants and data under separate plugin IDs. Keep worlds, snapshots and backups outside the versioned plugin and runtime folders. Disable preserves them. Remove preserves them by default, clears grants and resets Developer mode. Reinstall offers to reconnect existing data. Erasure requires a separate path-specific confirmation.
+- **Storage.** Keep versions, per-user options, grants and data under separate plugin IDs. Keep worlds, snapshots and backups outside the versioned plugin and runtime folders. Disable preserves them. Remove preserves them by default and clears grants. Reinstall offers to reconnect existing data. Erasure requires a separate path-specific confirmation.
 - **Updates.** Bind publisher, plugin ID, release version, target, host compatibility, permissions, file sizes and digests in the signed release record. Reuse DRED’s signed release records with the project kind and permissions covered by the signature. Check signatures and paths before staging. Updates require consent for new permissions and must preserve an off switch. Activate atomically, retain the previous compatible version and recover without downgrading a database in place.
 - **Trust changes.** A known withdrawal blocks new installs and activation. Stop affected services safely and explain how to recover data. With no network, previously verified, compatible and enabled plugins may still work. Disabling or removing a plugin is always possible offline.
 
@@ -68,5 +66,31 @@ Illustrative manifest fields, with sample versions and a subset of the actions, 
 1. On a clean profile there are no installed plugins, contributed rail icons, server packages, developer grants or background services. Opening Browse or following a link runs nothing.
 2. Install Local Server and a minimal second test plugin together. Give the test plugin a read-only view and a setting. Neither needs a hard-coded rail branch. Disable, roll back, crash or remove either without disturbing its neighbour or addon management.
 3. Verify unsigned, modified, incompatible, withdrawn and path-escaping bundles are refused. Test denied capabilities, permission changes, failed updates, offline restart and a deep link from an untrusted site.
-4. Ensure a plugin cannot read another plugin's files or settings through the host. Fail direct developer requests while the option is off, even if a saved view or an old link asks for them.
+4. Ensure one plugin cannot read another plugin’s files or settings through the host. Open Developer and verify that the helper stays idle. Reject operations for the wrong world or without a matching capability.
 5. Exercise [Local Server's release checklist](LOCAL-SERVER.md#release-checklist-for-every-target) on each supported platform, including disable, reinstall, backup recovery and safe mode. Older clients see the same listings. Test missing, malformed, too old, exactly matching and newer app versions at install time.
+
+## NexusForever as a separate server plugin
+
+NexusForever is a separate catalogue entry with its own plugin ID, service,
+version, signing policy, feed, install directory and rail icon. Installing
+or removing one server must leave the other server and its data untouched.
+The proposed IDs are `nexus-forever` and `com.nexusforever.local`.
+These identifiers are reserved for design purposes. DRED 0.2.0 does not
+allow an unregistered service to run.
+
+Reuse the signed catalogue, per-plugin enable and removal controls, version
+checks, status display, recovery point interface, update confirmation,
+report export and supervised control pipe. Select a compiled service adapter
+by its approved ID. The manifest cannot select an executable or feed URL.
+Use one lock per world plus a shared reservation for conflicting game ports.
+Explain which world to stop if both plugins need the same ports.
+
+The [upstream project](https://github.com/NexusForever/NexusForever)
+targets WildStar build 16042. Its adapter must package the matching .NET
+runtime, a private MySQL-compatible database, a local message broker and
+the required services. Pin the server and matching world data, verify each
+component's redistribution terms and provide corresponding source and notices.
+Keep setup, account creation, client launch, backups and migrations specific
+to that stack. Never point it at Bezgelor credentials, saves or PostgreSQL.
+Check both install orders, offline restart and independent upgrades and removal
+on Windows and Linux before publishing this plugin.

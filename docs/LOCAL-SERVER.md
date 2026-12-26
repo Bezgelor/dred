@@ -2,7 +2,7 @@
 
 **Design proposal · 25 December 2026**
 
-**Decision** — Kaihanga chose native packages for Windows, Linux and macOS. Local Server is the first optional [DRED plugin](PLUGINS.md). Find it through the regular catalogue, install it through the existing manager and check DRED compatibility when installing. Developer mode is off by default. The first release described below is a proposal. No packages ship with this document.
+**Decision** — Kaihanga chose native packages for Windows, Linux and macOS. Local Server is the first optional [DRED plugin](PLUGINS.md). Find it through the regular catalogue, install it through the existing manager and check DRED compatibility when installing. Developer is always visible. Each tool waits for an explicit action. The first release described below is a proposal. No packages ship with this document.
 
 A player with a copy of WildStar can create a private Bezgelor world, start it, play, stop it and come back to the same characters tomorrow. After setup, that whole sequence must work offline. An addon author can use the same world to test a change without touching a public realm.
 
@@ -64,15 +64,15 @@ The proof uses a local feed with a test key. No public feed is configured.
 
 **Overview** shows the actions above, **Back up now** and recent events. Report unknown measurements as unavailable. Play is enabled only when the local realm is ready and the launcher can target it. An unavailable launcher leaves the server manageable and explains what needs configuring.
 
-**Settings** includes the [Developer mode](#developer-mode) switch, initially off. It also shows the installation and save locations, network scope, update availability, client folder and removal options. **Backups** lists timestamp, reason, size, server version and verification status with actions to create, restore or delete a backup. **Logs** shows timestamped local events and a redacted export of the last 24 hours. Summarise major actions in DRED Activity. A failed player action gets an OK dialog with a remedy. Background failures stay in the log and leave a visible state on this screen.
+**Settings** shows the installation and save locations, network scope, update availability, client folder and removal options. **Backups** lists timestamp, reason, size, server version and verification status with actions to create, restore or delete a backup. **Logs** shows timestamped local events and a redacted export of the last 24 hours. Summarise major actions in DRED Activity. A failed player action gets an OK dialog with a remedy. Background failures stay in the log and leave a visible state on this screen.
 
 At 1180 × 760 the primary actions and latest backup should be visible without scrolling. At the 900 × 600 minimum, retain the controls and scroll the content vertically. Use text alongside status colours, keyboard focus, accessible labels and announced progress.
 
-## Developer mode
+## Developer
 
-**Off by default.** Open **Local Server → Settings → Developer mode** or **Settings → Plugins → Local Server**. Both controls use one per-user option. Installing, enabling, updating or rolling back the plugin must never turn it on. The Developer tab, background jobs, test accounts, build selection and test APIs stay absent or inactive until the user opts in. The host and helper enforce this independently of the UI.
+**Local Server → Developer** is always available. Opening it starts no helper, creates no database and requests no permissions. Choose **Check status** to see the tools the installed package supports. Only **Create test world** starts setup, after confirmation. Test accounts use a separate sign-up. A local build needs its own confirmation before execution.
 
-Enabling explains the extra tools and offers **Create test world**. It grants no blanket permission to run code. Use one disposable workspace alongside the personal world. Give it a separate ID, database, credentials, logs, saves, snapshots and launch profile. Start only one world at a time. Prompt to save and stop the personal world before switching. The test screen and every destructive dialog identify the selected world and build. Never import a public account, copy personal secrets, connect to a live database or relax the existing server's disposable-world guards.
+Use one disposable workspace alongside the personal world. Give it a separate ID, database, credentials, logs, saves, snapshots and launch profile. Start only one world at a time. Prompt to save and stop the personal world before switching. The test screen and every destructive dialog identify the selected world and build. Never import a public account, copy personal secrets, connect to a live database or relax the existing server's disposable-world guards.
 
 ![Developer tools with build comparison, a scenario, snapshots and test results](mocks/local-server-developer.png)
 
@@ -89,9 +89,9 @@ Enabling explains the extra tools and offers **Create test world**. It grants no
 
 For example, start a quest with a level 12 Exile warrior, save the world just before turning it in and record the expected reward. Reproduce the missing reward on the release. Run the candidate from a fresh copy of that snapshot and compare the two quest outcomes. Attach the reviewed report to the fix.
 
-### Leaving developer mode
+### Stopping a test
 
-If a run is active, offer **Stop test and turn off** or **Cancel**. Stop the test process safely, close the control channel, clear transient approvals, revoke optional capabilities and remove the tab. Keep snapshots and reports until explicitly deleted. Reopen the personal overview without starting it. A failed shutdown blocks the transition and gives a recovery action. Disable, removal, safe mode and restart must never resume a contributor build automatically.
+Changing tabs never starts or stops a world. Choose **Stop test** to disconnect and save. Keep snapshots and reports until explicitly deleted. Disable, removal, safe mode and restart must never resume a contributor build automatically.
 
 ### Helper interface
 
@@ -166,5 +166,5 @@ Download to a temporary file, verify the manifest and archive, then extract into
 - [ ] Verify manual backup while playing, clean shutdown, crash recovery, upgrade, failed migration, interrupted activation, corrupted backup refusal, successful restore and reinstall with saves retained.
 - [ ] Test the real game on every target. Record OS, CPU, package version and client launch method. Separate automated smoke tests from a witnessed login and a persistent character.
 - [ ] Verify the [plugin acceptance tests](PLUGINS.md#acceptance), including install-time version checks, removal and reinstallation with saved worlds.
-- [ ] Check that Developer mode starts off, survives normal settings changes, and denies hidden and direct developer commands while off. Exercise both Cancel and Stop test and turn off.
+- [ ] Visit Developer with no helper and with a verified package. Verify no work starts on entry, cancel setup, then create a test world. Confirm that the test login, saves and snapshots are independent of the personal world.
 - [ ] Seed all twelve combinations, apply and replay a scenario, compare two builds from clean copies, run headless and Field Kit checks, inspect the redacted report, and confirm personal and public data never changed.

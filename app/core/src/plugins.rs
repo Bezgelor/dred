@@ -56,13 +56,17 @@ impl Manifest {
             || !self.targets.contains(&target)
             || self.id != format!("com.bezgelor.{}", self.project)
             || self.views.is_empty()
-            || !self.views.iter().all(|v| matches!(v.as_str(), "overview" | "settings" | "logs" | "backups"))
+            || !self
+                .views
+                .iter()
+                .all(|v| matches!(v.as_str(), "overview" | "settings" | "logs" | "backups" | "developer"))
         {
             return Err(refuse("This plugin does not match its listing, host API or platform."));
         }
         match self.id.as_str() {
             LOCAL
                 if self.service == "com.bezgelor.local"
+                    && self.views == ["overview", "backups", "logs", "settings", "developer"]
                     && self.protocol == 1
                     && self.permissions
                         == ["client.readSelected", "runtime.manage", "world.backup", "launcher.local"]
@@ -135,7 +139,6 @@ struct Saved {
     withdrawn: bool,
     package: Package,
     enabled: bool,
-    developer: bool,
     compact: bool,
     previous: Option<String>,
 }
@@ -144,7 +147,6 @@ pub struct Installed {
     pub withdrawn: bool,
     pub manifest: Manifest,
     pub enabled: bool,
-    pub developer: bool,
     pub compact: bool,
     pub previous: Option<String>,
 }
@@ -153,8 +155,6 @@ pub struct Installed {
 pub enum Change {
     Enable,
     Disable,
-    DeveloperOn,
-    DeveloperOff,
     Compact,
     Expanded,
     Remove,
@@ -211,14 +211,7 @@ impl Host {
                 let id = name.to_str()?.strip_prefix("plugin-")?.strip_suffix(".json")?;
                 let (s, manifest) = self.read(id).ok()?;
                 let enabled = s.enabled && !s.withdrawn && !self.safe;
-                Some(Installed {
-                    withdrawn: s.withdrawn,
-                    manifest,
-                    enabled,
-                    developer: enabled && s.developer,
-                    compact: s.compact,
-                    previous: s.previous,
-                })
+                Some(Installed { withdrawn: s.withdrawn, manifest, enabled, compact: s.compact, previous: s.previous })
             })
             .collect();
         plugins.sort_by(|a, b| a.manifest.id.cmp(&b.manifest.id));
@@ -251,8 +244,7 @@ impl Host {
             return Err(refuse("Review this release again."));
         }
         let id = &reviewed.project;
-        let mut saved =
-            Saved { withdrawn: false, package, enabled: true, developer: false, compact: false, previous: None };
+        let mut saved = Saved { withdrawn: false, package, enabled: true, compact: false, previous: None };
         if self.path(id)?.try_exists()? {
             let (old, m) = self.read(id)?;
             saved.previous = Some(m.version);
@@ -268,7 +260,6 @@ impl Host {
         if m.version == version && !saved.withdrawn {
             saved.withdrawn = true;
             saved.enabled = false;
-            saved.developer = false;
             self.pending = None;
             self.save(id, &saved)?;
         }
@@ -280,24 +271,21 @@ impl Host {
             fs::remove_file(path)?;
             return Ok(());
         }
-        let (mut saved, m) = self.read(id)?;
+        let (mut saved, _) = self.read(id)?;
         match action {
             Change::Disable => {
                 saved.enabled = false;
-                saved.developer = false;
             }
             Change::Enable if !self.safe && !saved.withdrawn => saved.enabled = true,
-            Change::DeveloperOn if !self.safe && saved.enabled && m.id == LOCAL => saved.developer = true,
-            Change::DeveloperOff => saved.developer = false,
             Change::Compact => saved.compact = true,
             Change::Expanded => saved.compact = false,
             _ => return Err(refuse("Enable this plugin first.")),
         }
         self.save(id, &saved)
     }
-    pub fn local(&self, dev: bool) -> Result<()> {
+    pub fn local(&self) -> Result<()> {
         let (s, m) = self.read("local-server")?;
-        if self.safe || !s.enabled || s.withdrawn || m.id != LOCAL || (dev && !s.developer) {
+        if self.safe || !s.enabled || s.withdrawn || m.id != LOCAL {
             return Err(refuse("The requested Local Server tool is disabled."));
         }
         Ok(())
@@ -361,30 +349,28 @@ mod tests {
         let (keys, p) = package(id, "plugin.json", "1.0.0");
         let mut h = Host::new(tmp.path(), keys.clone(), false);
         assert!(h.list().is_empty());
-        assert!(h.local(false).is_err());
+        assert!(h.local().is_err());
         install(&mut h, p.clone());
         install(&mut h, package("guide", "plugin.json", "1.0.0").1);
         h.change("guide", Change::Compact).unwrap();
-        assert!(h.change("guide", Change::DeveloperOn).is_err());
-        h.local(false).unwrap();
-        assert!(h.local(true).is_err());
-        h.change(id, Change::DeveloperOn).unwrap();
+        h.local().unwrap();
+        assert!(serde_json::from_str::<Change>(r#""developer_on""#).is_err());
         let mut h = Host::new(tmp.path(), keys.clone(), false);
-        h.local(true).unwrap();
+        h.local().unwrap();
         let safe = Host::new(tmp.path(), keys, true);
-        assert!(safe.local(false).is_err());
+        assert!(safe.local().is_err());
         assert!(safe.list().iter().all(|x| !x.enabled));
         install(&mut h, package(id, "plugin.json", "1.1.0").1);
-        assert!(h.local(true).is_err());
+        h.local().unwrap();
         assert_eq!(h.list()[1].previous.as_deref(), Some("1.0.0"));
         install(&mut h, p);
         h.change(id, Change::Disable).unwrap();
-        assert!(h.local(false).is_err());
+        assert!(h.local().is_err());
         h.change(id, Change::Enable).unwrap();
-        assert!(h.local(true).is_err());
+        h.local().unwrap();
         h.withdraw(id, "1.0.0").unwrap();
         assert!(h.change(id, Change::Enable).is_err());
-        assert!(h.local(false).is_err());
+        assert!(h.local().is_err());
         assert!(h.list()[1].withdrawn);
         h.change(id, Change::Remove).unwrap();
         assert_eq!(h.list().len(), 1);

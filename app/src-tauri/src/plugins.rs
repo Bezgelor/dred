@@ -70,9 +70,9 @@ pub struct Reply {
 #[tauri::command]
 pub async fn local_action(window: WebviewWindow, app: State<'_, App>, action: Action) -> Answer<Reply> {
     let host = app.plugins.host.lock().await;
-    host.local(action.developer()).map_err(text)?;
+    host.local().map_err(text)?;
     let selected = match action {
-        Action::Setup => Some(app.manager.lock().await.client().map_err(text)?),
+        Action::Setup | Action::CreateTest => Some(app.manager.lock().await.client().map_err(text)?),
         Action::InspectBuild => {
             let selected = window
                 .dialog()
@@ -98,7 +98,7 @@ pub async fn local_action(window: WebviewWindow, app: State<'_, App>, action: Ac
 
 #[tauri::command]
 pub async fn export_report(window: WebviewWindow, app: State<'_, App>) -> Answer<()> {
-    app.plugins.host.lock().await.local(true).map_err(text)?;
+    app.plugins.host.lock().await.local().map_err(text)?;
     let contents = app
         .plugins
         .runtime
@@ -127,27 +127,27 @@ pub async fn export_report(window: WebviewWindow, app: State<'_, App>) -> Answer
 
 #[tauri::command]
 pub async fn runtime_offer(app: State<'_, App>) -> Answer<dred_core::local::Distribution> {
-    app.plugins.host.lock().await.local(false).map_err(text)?;
+    app.plugins.host.lock().await.local().map_err(text)?;
     dred_core::local::offer().await.map_err(text)
 }
 #[tauri::command]
 pub async fn install_runtime(app: State<'_, App>, reviewed: dred_core::local::Distribution) -> Answer<()> {
     let host = app.plugins.host.lock().await;
-    host.local(false).map_err(text)?;
+    host.local().map_err(text)?;
     app.plugins.idle()?;
     dred_core::local::install(&data_dir().join("local-server"), reviewed).await.map_err(text)
 }
 
 #[tauri::command]
 pub async fn check_server_update(app: State<'_, App>) -> Answer<Option<dred_core::local::Upgrade>> {
-    app.plugins.host.lock().await.local(false).map_err(text)?;
+    app.plugins.host.lock().await.local().map_err(text)?;
     dred_core::local::check_upgrade(&data_dir().join("local-server")).await.map_err(text)
 }
 
 #[tauri::command]
 pub async fn update_server(app: State<'_, App>, reviewed: dred_core::local::Upgrade) -> Answer<()> {
     let host = app.plugins.host.lock().await;
-    host.local(false).map_err(text)?;
+    host.local().map_err(text)?;
     app.plugins.idle()?;
     dred_core::local::upgrade(&data_dir().join("local-server"), reviewed).await.map_err(text)
 }

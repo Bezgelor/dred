@@ -94,7 +94,7 @@ button.link:hover{text-decoration:underline}
     <span class="badge"><svg width="15" height="16" viewBox="0 0 16 18" stroke="currentColor" fill="none" stroke-width="1.6"><rect x="2.5" y="8" width="11" height="8" rx="1.5"/><path d="M5 8V5a3 3 0 0 1 6 0v3M8 11v2"/></svg>This computer only</span>
   </div>
   <nav class="tabs" aria-label="Local server">
-    <button class="on" data-page="overview">Overview</button><button data-page="settings">Settings</button><button data-page="backups">Backups</button><button data-page="logs">Logs</button><button data-page="developer" hidden>Developer</button>
+    <button class="on" data-page="overview">Overview</button><button data-page="backups">Backups</button><button data-page="logs">Logs</button><button data-page="settings">Settings</button><button data-page="developer">Developer</button>
   </nav>
   <div class="tabbody" id="content"></div>
   <p role="status" id="result"></p>
@@ -161,10 +161,10 @@ button.link:hover{text-decoration:underline}
 const $ = s => document.querySelector(s);
 const scene = $('#scene'), content = $('#content');
 const play = '<svg width="12" height="14" viewBox="0 0 12 14" fill="currentColor"><path d="M1 0l11 7-11 7Z"/></svg>';
-let backedUp = false, fresh = false, developer = false;
+let backedUp = false, fresh = false;
 const settings = `<section><div class="subhead"><h3 class="kicker">Server settings</h3></div>
 <div class="copy"><strong>Network access</strong><p>This computer only · 127.0.0.1</p><strong>When DRED closes</strong><p>Ask before stopping a running server.</p><strong>Server updates</strong><p>Ask before installing. Back up the world first.</p></div></section>
-<section class="copy"><label class="choice"><input type="checkbox" id="dev"><strong>Developer mode</strong></label><p>Test builds and scenarios in a disposable world. Your personal saves stay separate.</p></section>`;
+`;
 const developerView = `<section class="copy"><div class="server-row"><h2>Test world</h2><span class="tag">Disposable · Local only</span></div>
 <p>Compare the same quest on two builds. Your personal world stays stopped.</p></section>
 <section class="station builds">
@@ -202,7 +202,6 @@ function show(page='overview') {
   $('.rail [aria-label="Local Server"]').hidden=browsing;
   $('[data-rail=addons]').classList.toggle('on',browsing);
   $('.tabs').hidden = scene.value==='first'||browsing;
-  $('.tabs [data-page=developer]').hidden=!developer;
   if (browsing) {
     content.style.marginTop='28px';
     content.innerHTML=catalogue;
@@ -230,15 +229,9 @@ function show(page='overview') {
   }
   if (page==='settings') {
     content.innerHTML=settings;
-    $('#dev').checked=developer;
-    $('#dev').onchange=e=>{
-      developer=e.target.checked;
-      $('.tabs [data-page=developer]').hidden=!developer;
-      message(developer?'The Developer tab is available.':'Developer mode is off.');
-    };
     return;
   }
-  if (page==='developer' && developer) {
+  if (page==='developer') {
     content.innerHTML=developerView;
     content.querySelectorAll('button').forEach(b=>b.onclick=()=>message('Preview only · '+b.textContent));
     return;
@@ -278,8 +271,7 @@ document.addEventListener('click',e=>{
 });
 scene.onchange=()=>{
   fresh=backedUp=false;
-  developer=scene.value==='developer';
-  show(developer?'developer':'overview');
+  show(scene.value==='developer'?'developer':'overview');
 };
 show();
 </script>

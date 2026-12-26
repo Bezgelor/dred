@@ -10,8 +10,8 @@ The launcher starts a catalogue on loopback with a temporary SQLite database, si
 
 1. Open **Browse → Show → DRED Plugins** or use the project page the launcher opens. Choose **Install**. Cancel once and check that no new icon appears.
 2. Choose **Install and enable**. Local Server appears below Addons. The overview says **Package required** until a native helper is available. Installation alone starts no server.
-3. In **Settings → Plugins**, enable **Developer mode** and review the additional access. The plugin's Settings tab controls the same option. Turning it off removes Developer and revokes its commands.
-4. Disable the plugin and check that its rail entry disappears. Enable it and verify Developer stays off. Remove it from My Addons. Saved worlds are independent of the extension.
+3. Open **Local Server → Developer**. No service starts. With a runtime installed, choose **Check status** to see supported tools. Cancel test world creation before confirming it on a second attempt.
+4. Disable the plugin and check that its rail entry disappears. Enable it and verify that Developer is present and no test restarts. Removing the extension preserves saved worlds.
 5. Start DRED with `--no-plugins` to suppress all extensions for a session.
 
 For a persistent test catalogue, start the release signer as described in [SIGNING.md](SIGNING.md). Run `dred migrate -config dred.json` followed by `dred publish-plugin -config dred.json`. This command publishes only the reviewed manifest compiled into the binary. Repeating it for identical bytes does nothing. Running migrations alone never lists a plugin. Use a debug client with the corresponding test public key. Keep production signing material off development machines.
@@ -45,7 +45,7 @@ The project kind is `plugin`. Release JSON includes `min_dred`. Existing search,
 
 Version 1 accepts a signed ZIP up to 64 KiB containing only `plugin.json`. See the [actual manifest](../internal/plugins/local-server.json). DRED compares the manifest identity, release version, minimum app version and platform to the selected release. It rejects unrecognised service capabilities and any plugin dependencies in this first version. Permissions, version and views are bound to the signed ZIP through its digest. The catalogue uploader cannot publish plugins.
 
-DRED stores the original signed package and settings under its per-user plugins directory. Offline loading rechecks the signature and package. An update or rollback goes through review again and clears optional grants. Rollback needs the previous version to remain published. A known withdrawal disables the installed copy across restarts. Manual **Update all** asks before each plugin. Background checks leave plugin updates for the player to review.
+DRED stores the original signed package and settings under its per-user plugins directory. Offline loading rechecks the signature and package. An update or rollback goes through review again. Rollback needs the previous version to remain published. A known withdrawal disables the installed copy across restarts. Manual **Update all** asks before each plugin. Background checks leave plugin updates for the player to review.
 
 ## Native service handoff
 

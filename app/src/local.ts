@@ -69,6 +69,11 @@ export function localView(tab: string, render: () => void): HTMLElement {
   };
   const refresh = act("Check status", dev ? "test_status" : "status");
   const heading = dev ? "Disposable test world" : "Personal world";
+  if (status && ["busy", "starting", "stopping"].includes(status.stage)) {
+    setTimeout(() => {
+      if (box.isConnected && !box.closest("[hidden]") && !working) refresh.click();
+    }, 2000);
+  }
   if (tab === "settings" && state.runtime_ready) {
     box.append(section("Server files", note("Connections are limited to this computer. Your personal world and backups are separate from the runtime."),
       note(state.client_dir ?? "Choose the WildStar client folder in Settings."),
@@ -76,7 +81,7 @@ export function localView(tab: string, render: () => void): HTMLElement {
         await checkServer(true);
         await refreshApp();
       }),
-      act("Remove runtime", "uninstall", undefined, "Remove the server software and keep saved worlds and backups?"))));
+      supports("uninstall") && act("Remove runtime", "uninstall", undefined, "Remove the server software and keep saved worlds and backups?"))));
     return box;
   }
   if (!state.runtime_ready) {
@@ -93,8 +98,8 @@ export function localView(tab: string, render: () => void): HTMLElement {
         status.memory !== null && size(status.memory) + " memory")));
   }
   const points = (status?.points ?? []).map(p => line(
-    el("time", "", new Date(p.time * 1000).toLocaleString()), size(p.size), el("span","grow"),
-    dev && act("Compare builds", "compare", () => ({id:p.id})),
+    el("time", "", new Date(p.time * 1000).toLocaleString()), p.size > 0 && size(p.size), el("span","grow"),
+    dev && supports("compare") && act("Compare builds", "compare", () => ({id:p.id})),
     act(dev ? "Reset to snapshot" : "Restore", dev ? "reset" : "restore", () => ({id:p.id}),
       dev ? "Replace the disposable world with this snapshot?" : "Back up the current world and restore this copy?")));
   if (tab === "backups") box.append(section("World backups", act("Back up now", "backup"), ...points,
@@ -112,36 +117,39 @@ export function localView(tab: string, render: () => void): HTMLElement {
         !status?.events.length && note("No recent events.")));
   }
   if (!dev) return box;
+  box.append(section("Test workspace",
+    note("Start with Check status. Your test world uses its own characters, database and login. Only one world can run at a time."),
+    line((!status || supports("create_test")) && act("Create test world", "create_test", undefined,
+        "Prepare a separate database and extract data from your selected WildStar client? This can take several minutes.", true),
+      supports("test_account") && act("Create test login", "test_account", undefined, "Open the private sign-up page for the test world?"),
+      supports("start_test") && act("Start test world", "start_test", undefined, "", true),
+      supports("play_test") && act("Play in test world", "play_test"),
+      supports("end_test") && act("Stop test", "end_test", undefined, "Save and disconnect the test world?"))));
+  if (!status) return box;
   const pair = el("select") as HTMLSelectElement;
   pairs.forEach((name, i) => pair.add(new Option(name, String(i), false, i === scenario.pair)));
   pair.onchange = () => { scenario.pair = Number(pair.value); };
   const digest = status?.digest;
   const preview = status?.preview;
   let caseId = 1;
-  box.append(section("Test workspace", note("Changes here apply only to your disposable world."),
-      line(act("Create test world", "create_test", undefined, "", true), act("Select my build", "inspect_build"), act("Stop test", "end_test")),
+  if (supports("inspect_build") || digest) box.append(section("Custom builds", act("Select my build", "inspect_build"),
       digest && note("Build SHA-256 · " + digest),
-      digest && act("Run my build", "run_build", () => ({digest}), "This build can run code with your account’s rights. Run only a build you trust. SHA-256 " + digest)),
-    section("Test characters & scenario", line(pair, act("Create character", "seed", () => ({pair:scenario.pair})),
+      digest && act("Run my build", "run_build", () => ({digest}), "This build can run code with your account’s rights. Run only a build you trust. SHA-256 " + digest)));
+  if (supports("seed") || supports("preview")) box.append(section("Test characters & scenario", line(pair, act("Create character", "seed", () => ({pair:scenario.pair})),
       act("Create all 12", "seed", () => ({pair:null}))),
       el("div", "scenario", numberField("Level", scenario.level, n => scenario.level = n, 1, 50),
         ...(["equipment","location","quest","stage"] as const).map(k => numberField(k === "stage" ? "Quest stage" : k + " ID", scenario[k], n => scenario[k] = n))),
       line(act("Preview scenario", "preview", () => ({...scenario})),
-        preview != null && act("Apply preview", "apply", () => ({id:preview}), status!.message))),
-    section("Snapshots & comparison", act("Save snapshot", "snapshot"), ...points),
-    section("BotKit & Field Kit", line(act("Run smoke tests", "smoke"), act("Cancel checks", "cancel")),
-      state.installed.some(p => p.project === "bezgelor-field-kit") ?
+        preview != null && act("Apply preview", "apply", () => ({id:preview}), status!.message))));
+  if (supports("snapshot") || points.length) box.append(section("Snapshots", act("Save snapshot", "snapshot"), ...points));
+  if (supports("smoke") || supports("report") || supports("field_kit")) box.append(section("Server checks", line(act("Check local services", "smoke"), supports("cancel") && act("Cancel checks", "cancel")),
+      supports("field_kit") && (state.installed.some(p => p.project === "bezgelor-field-kit") ?
         line(numberField("Case ID", caseId, n => caseId = n, 1), act("Open Field Kit case", "field_kit", () => ({id:caseId}))) :
-        note("Install Bezgelor Field Kit to run in-game test cases. Headless checks work independently."),
+        note("Install Bezgelor Field Kit to run in-game test cases. Headless checks work independently.")),
       ...(status?.results ?? []).map(r => line(r.step, chip(r.outcome, r.outcome === "pass" ? "t-ok" : "t-warn"), `${r.ms} ms`)),
       act("Preview report", "report"), report && el("pre", "text", report), report && button("Save report", "btn", async () => {
         await call("export_report");
       })));
-  if (status && ["busy", "starting", "stopping"].includes(status.stage)) {
-    setTimeout(() => {
-      if (box.isConnected && !box.closest("[hidden]") && !working) refresh.click();
-    }, 2000);
-  }
   return box;
 }
 

@@ -51,7 +51,7 @@ func Publish(ctx context.Context, st catalog.Store, blobs *blob.Store, now time.
 		return false, err
 	}
 	p := catalog.Project{ID: m.Project, Kind: catalog.KindPlugin, Name: m.Name, Author: "Bezgelor", Summary: m.Description,
-		Description: "Install this plugin in DRED to manage a private world, back up characters and opt into developer tools. You need your own WildStar client. No server starts when you install the plugin.",
+		Description: "Install this plugin in DRED to manage a private world, back up characters and test changes in a separate world. You need your own WildStar client. No server starts when you install the plugin.",
 		License:     "BSD-3-Clause", SourceURL: "https://github.com/Bezgelor/dred", Categories: []string{"tools"}, State: catalog.StateListed, CreatedAt: now, UpdatedAt: now}
 	if err = st.CreateProject(ctx, p, nil); err != nil {
 		if !errors.Is(err, catalog.ErrConflict) {

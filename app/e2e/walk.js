@@ -437,9 +437,11 @@ async function plugins() {
   (await until("plugin consent", () => button("dialog", "Install and enable"))).click();
   const view = text => button("#view-plugin", text);
   await until("plugin installed", () => rail() && view("Overview"));
-  check(!view("Developer"), "developer mode should start off");
-  const denied = () => call("local_action", { action: {op:"create_test"} }).then(() => false, e => String(e).includes("disabled"));
-  check(await denied(), "developer command passed the host without consent");
+  check(view("Developer"), "Developer tab missing on first install");
+  const denied = () => call("local_action", { action: {op:"create_test"} }).then(() => false, () => true);
+  view("Developer").click();
+  check(view("Create test world").disabled && await denied(), "opening Developer activated test tools");
+  view("Overview").click();
   const runtime = (await call("overview")).runtime_offered;
   if (runtime) {
     view("Get server helper").click();
@@ -465,8 +467,7 @@ async function plugins() {
     await until("updated server", () => view("Start server") && byId("view-plugin").textContent.includes("1.2.10"));
   }
   view("Settings").click();
-  document.querySelector("#view-plugin .toggle").click();
-  (await until("developer confirmation", () => button("dialog", "Enable developer mode"))).click();
+  check(!document.querySelector("#view-plugin .toggle"), "developer switch still present");
   (await until("developer tab", () => view("Developer"))).click();
   const badge = document.querySelector(".plugin-heading .chip").getBoundingClientRect();
   const version = document.querySelector(".plugin-heading small").getBoundingClientRect();
@@ -479,25 +480,28 @@ async function plugins() {
       view(name).click();
       await until(name, () => byId("view-plugin").textContent.includes(op + " acknowledged"));
     };
-    await run("Create test world", "create_test");
+    view("Create test world").click();
+    (await until("cancel test creation", () => button("dialog", "Cancel"))).click();
+    await until("cancelled test", () => !document.querySelector("dialog"));
+    check(!byId("view-plugin").textContent.includes("create_test acknowledged"), "created a test world after cancel");
+    view("Create test world").click();
+    (await until("confirm test creation", () => button("dialog", "Create test world"))).click();
+    await until("test world created", () => byId("view-plugin").textContent.includes("create_test acknowledged"));
     await run("Create all 12", "seed");
     await run("Preview scenario", "preview");
     check(view("Apply preview"), "no scenario confirmation");
     await run("Save snapshot", "snapshot");
     await run("Compare builds", "compare");
-    await run("Run smoke tests", "smoke");
+    await run("Check local services", "smoke");
     await run("Preview report", "report");
     const report = byId("view-plugin").querySelector("pre").textContent;
     check(report.includes("Blocked") && !report.includes("private"), "unsafe or misleading test report");
   }
   document.querySelector("[data-rail=settings]").click();
-  const toggle = () => document.querySelector("#plugin-options .toggle");
-  check(toggle().checked, "settings lost developer mode");
-  toggle().click();
-  await until("developer access revoked", () => !toggle().checked);
-  check(await denied(), "developer access retained");
+  check(!document.querySelector("#plugin-options .toggle"), "unexpected global developer switch");
   button("#plugin-options","Disable").click();
   await until("rail removed", () => !rail());
+  check(await denied(), "disabled plugin retained developer access");
   button("#plugin-options","Enable").click();
   await until("rail restored", rail);
   button("#plugin-options","Remove").click();

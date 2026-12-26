@@ -296,6 +296,9 @@ pub enum Action {
     Uninstall,
     CreateTest,
     TestStatus,
+    TestAccount,
+    StartTest,
+    PlayTest,
     EndTest,
     InspectBuild,
     RunBuild { digest: String },
@@ -362,6 +365,9 @@ pub struct Point {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Step {
+    AuthListener,
+    RealmListener,
+    WorldListener,
     Ready,
     Login,
     Realm,
@@ -585,7 +591,9 @@ impl Runtime {
     }
     pub fn request(&mut self, root: &Path, action: Action, folder: Option<&Path>) -> Result<Status> {
         action.validate()?;
-        self.report = None;
+        if action.developer() {
+            self.report = None;
+        }
         let world = &mut self.worlds[usize::from(action.developer())];
         if !world.permits(&action) {
             return Err(denied("This action is unavailable. Check the world’s status first."));
