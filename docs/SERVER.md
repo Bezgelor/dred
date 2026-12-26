@@ -172,6 +172,18 @@ Further submissions still need that review if earlier ones are pending or reject
 project is listed automatically and owners can list, draft or archive it. Only moderators can hide a project
 or restore a hidden one.
 
+### Archive or restore an addon
+
+On a listed addon, owners and staff can open **Edit**, enter an optional public reason (up to 500 characters)
+and choose **Archive addon**. The project and version pages stay public. Browse hides archived addons unless
+you choose **Include archived addons**. Direct downloads and new releases stop, including uploads by token,
+GitHub imports and builds from tags. The source repository on DRED becomes read-only. External repositories
+are unchanged. DRED leaves installed copies alone and sends no player notification.
+
+Use **Edit → Restore addon** to allow changes to the hosted source and offer the published versions again.
+Withdrawn versions stay withdrawn. If DRED cannot confirm a change on the forge, it leaves the listing as
+it was and reports the error. The archive reason can be edited while the addon is archived.
+
 ### Admin actions
 
 An admin (`dred.admin`) can ban an account from its author page (`/u/<number>`), with a reason for the audit log.
@@ -360,7 +372,10 @@ DRED hosts no downloads for that listing. Include discovery listings in browse a
 ## Read API
 
 The read API is JSON, needs no key, is limited per address and is cached for 60 seconds. It shows only listed and
-archived projects.
+archived projects. Project searches omit archived addons unless you specify `archived=1`. Channel and
+API filters require an available release. The archived addon record includes `state` and any `archive_reason`.
+It offers no latest version. The release list is empty and a request for a specific public version returns
+HTTP 410 while archived. Its history remains on the website.
 
 ```text
 GET /api/v1/projects?q=&kind=&category=&channel=&api=&sort=updated|downloads|new|name|author|relevance&page=

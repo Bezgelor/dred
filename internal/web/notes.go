@@ -16,6 +16,10 @@ type releaseNote struct {
 // Keep each list newest first. The website ships with the server. Desktop
 // releases appear only once the corresponding downloads are available.
 var websiteNotes = []releaseNote{
+	{"Website", "0.1.1", "2026-12-25", "Archive an addon", []string{
+		"Use Edit to archive an addon and explain why. Its page and version history stay visible. DRED stops offering downloads and updates and makes hosted source read-only.",
+		"Restore the addon from the same page to offer its published versions again. Withdrawn versions stay withdrawn.",
+	}},
 	{"Website", "0.1.0", "2026-12-23", "A home for release notes", []string{
 		"Check the footer for the website version and follow Release notes to see what changed on the site and in the app.",
 		"Project tabs now sit directly below the summary, even when a project has several author tools.",

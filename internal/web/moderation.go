@@ -258,6 +258,10 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 	next := "/staff/queue"
 	switch r.PostFormValue("action") {
 	case "approve":
+		if p.ArchivedAddon() {
+			s.errorPage(w, r, http.StatusConflict, "Archived addon", "Restore this addon before approving a release.")
+			return
+		}
 		next += "?" + url.Values{"approved": {p.ID}, "version": {rel.Version.String()}}.Encode()
 		// A held release is scanned again before it is public: the signatures
 		// may have learned something since the upload, or the first scan may
@@ -285,6 +289,10 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		err = s.store.ApproveRelease(r.Context(), rel.ID, at, keyID, sig)
+		if errors.Is(err, catalog.ErrArchived) {
+			s.errorPage(w, r, http.StatusConflict, "Archived addon", "Restore this addon before approving a release.")
+			return
+		}
 		if err == nil {
 			s.audit(r, actor, "release.approve", target, "held for: "+rel.HoldReason)
 			rel.State, rel.PublishedAt, rel.KeyID, rel.Signature = catalog.ReleasePublished, at, keyID, sig

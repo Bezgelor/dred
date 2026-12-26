@@ -115,6 +115,8 @@ func (s *Server) checkRelease(ctx context.Context, rel catalog.Release) {
 	case res.Infected:
 		s.log.Warn("scanner flagged an upload", "project", p.ID, "version", rel.Version.String(), "found", res.Detail)
 		s.condemn(ctx, p, rel, res.Detail, 0, "scan queue")
+	case p.ArchivedAddon():
+		s.holdChecked(ctx, p, rel, "the addon was archived during checks")
 	case rel.HoldReason != "":
 		s.holdChecked(ctx, p, rel, "")
 	default:
@@ -151,7 +153,10 @@ func (s *Server) publishChecked(ctx context.Context, p catalog.Project, rel cata
 		s.log.Error("signing a checked release", "project", p.ID, "version", rel.Version.String(), "err", err)
 		return // still checking: the next pass tries again
 	}
-	if err := s.store.FinishCheck(ctx, rel.ID, catalog.ReleasePublished, "", at, keyID, sig); err != nil {
+	if err := s.store.FinishCheck(ctx, rel.ID, catalog.ReleasePublished, "", at, keyID, sig); errors.Is(err, catalog.ErrArchived) {
+		s.holdChecked(ctx, p, rel, "the addon was archived during checks")
+		return
+	} else if err != nil {
 		if !errors.Is(err, catalog.ErrNotFound) {
 			s.log.Error("scan queue: publishing", "release", rel.ID, "err", err)
 		}

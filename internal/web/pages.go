@@ -34,12 +34,12 @@ type gallerySlide struct {
 }
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
-	recent, total, err := s.store.SearchProjects(r.Context(), catalog.SearchQuery{Sort: catalog.SortUpdated, Limit: shelfSize})
+	recent, total, err := s.store.SearchProjects(r.Context(), catalog.SearchQuery{Sort: catalog.SortUpdated, ExcludeArchivedAddons: true, Limit: shelfSize})
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-	popular, _, err := s.store.SearchProjects(r.Context(), catalog.SearchQuery{Sort: catalog.SortDownloads, Limit: shelfSize})
+	popular, _, err := s.store.SearchProjects(r.Context(), catalog.SearchQuery{Sort: catalog.SortDownloads, ExcludeArchivedAddons: true, Limit: shelfSize})
 	if err != nil {
 		s.serverError(w, r, err)
 		return
@@ -87,6 +87,7 @@ func searchFromQuery(q url.Values) (catalog.SearchQuery, int) {
 		sq.Sort = catalog.SortUpdated
 	}
 	sq.IncludeDiscovery = q.Get("discovery") == "1"
+	sq.ExcludeArchivedAddons = q.Get("archived") != "1"
 	if n, err := strconv.Atoi(q.Get("api")); err == nil && n > 0 {
 		sq.APIVersion = n
 	}
@@ -127,8 +128,9 @@ type browseData struct {
 	Heads        map[string]string       // a column's own order, for its heading
 	Active       []browseLink            // the filters in force; each link takes one away
 	Keep         []struct{ K, V string } // what the sort menu's form sends along
-	DiscoveryURL string                  // native mods DRED has not built too, when they are left out
-	AllURL       string                  // staff: drafts and hidden too
+	ArchiveURL   string
+	DiscoveryURL string // native mods DRED has not built too, when they are left out
+	AllURL       string // staff: drafts and hidden too
 }
 
 var sortNames = map[string]string{catalog.SortUpdated: "Latest update", catalog.SortDownloads: "Total downloads", catalog.SortNew: "Newest",
@@ -165,7 +167,7 @@ func (s *Server) browse(w http.ResponseWriter, r *http.Request) {
 			s.serverError(w, r, err)
 			return
 		}
-		if l := latestByChannel(rs); len(l) > 0 {
+		if l := latestByChannel(rs); len(l) > 0 && !p.ArchivedAddon() {
 			row.Latest = &l[0].Release
 		}
 		d.Rows = append(d.Rows, row)
@@ -173,7 +175,7 @@ func (s *Server) browse(w http.ResponseWriter, r *http.Request) {
 	// with is this list's address with k set to v, from its first page; an empty v leaves k out.
 	with := func(k, v string) string {
 		c := url.Values{}
-		for _, key := range []string{"q", "kind", "category", "channel", "api", "author", "discovery", "all", "sort", "view"} {
+		for _, key := range []string{"q", "kind", "category", "channel", "api", "author", "discovery", "archived", "all", "sort", "view"} {
 			if x := q.Get(key); x != "" {
 				c.Set(key, x)
 			}
@@ -196,6 +198,9 @@ func (s *Server) browse(w http.ResponseWriter, r *http.Request) {
 	d.ListURL, d.CardsURL = with("view", ""), with("view", "cards")
 	if staff && !sq.IncludeHidden {
 		d.AllURL = with("all", "1")
+	}
+	if sq.ExcludeArchivedAddons && (sq.Kind == "" || sq.Kind == catalog.KindAddon) && sq.Channel == "" && sq.APIVersion == 0 {
+		d.ArchiveURL = with("archived", "1")
 	}
 	if !sq.IncludeDiscovery && sq.Kind != catalog.KindNative && !sq.IncludeHidden {
 		d.DiscoveryURL = with("discovery", "1")
@@ -233,13 +238,14 @@ func (s *Server) browse(w http.ResponseWriter, r *http.Request) {
 		{"api", "API " + strconv.Itoa(sq.APIVersion), sq.APIVersion != 0},
 		{"author", "by " + sq.Author, sq.Author != ""},
 		{"discovery", "native mods DRED has not built", sq.IncludeDiscovery},
+		{"archived", "include archived addons", !sq.ExcludeArchivedAddons},
 		{"all", "drafts and hidden", sq.IncludeHidden},
 	} {
 		if f.on {
 			d.Active = append(d.Active, browseLink{Label: f.label, URL: with(f.key, "")})
 		}
 	}
-	for _, k := range []string{"q", "kind", "category", "channel", "api", "author", "discovery", "all", "view"} {
+	for _, k := range []string{"q", "kind", "category", "channel", "api", "author", "discovery", "archived", "all", "view"} {
 		if v := q.Get(k); v != "" {
 			d.Keep = append(d.Keep, struct{ K, V string }{k, v})
 		}
@@ -394,7 +400,10 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	d := projectData{P: p, Releases: rs, Latest: latestByChannel(rs), Dependents: deps, Issues: p.IssuesURL}
+	d := projectData{P: p, Releases: rs, Dependents: deps, Issues: p.IssuesURL}
+	if !p.ArchivedAddon() {
+		d.Latest = latestByChannel(rs)
+	}
 	if repo, err := github.ParseRepo(p.Repo); err == nil {
 		d.RepoName = repo.String()
 		if d.Issues == "" {
@@ -417,7 +426,7 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 	if v := viewerFrom(r); v != nil && v.Publisher && s.privileged(r, p) {
 		d.CanEdit = true
 		d.ConnectGit = s.canConnectGit(v, p)
-		d.CanUpload = p.Kind == catalog.KindAddon
+		d.CanUpload = p.Kind == catalog.KindAddon && !p.ArchivedAddon()
 	}
 	s.render(w, r, http.StatusOK, "project", p.Name, d)
 }
@@ -518,13 +527,17 @@ func (s *Server) buildLog(w http.ResponseWriter, r *http.Request) {
 // release per day; nothing about who). The front web server may serve the
 // same files directly; this path keeps a lone DRED complete.
 func (s *Server) download(w http.ResponseWriter, r *http.Request) {
-	_, rel, ok, err := s.loadRelease(r)
+	p, rel, ok, err := s.loadRelease(r)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
 	if !ok {
 		http.NotFound(w, r)
+		return
+	}
+	if p.ArchivedAddon() {
+		http.Error(w, "This addon has been archived.", http.StatusGone)
 		return
 	}
 	if rel.State != catalog.ReleasePublished {

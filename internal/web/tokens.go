@@ -160,6 +160,10 @@ func (s *Server) apiUpload(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "server error")
 		return
 	}
+	if p.ArchivedAddon() {
+		writeJSONError(w, http.StatusConflict, "This addon is archived.")
+		return
+	}
 	if p.Kind != catalog.KindAddon {
 		writeJSONError(w, http.StatusConflict, "only addon zips are taken")
 		return

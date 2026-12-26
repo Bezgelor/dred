@@ -119,7 +119,7 @@ func (s *Server) apiFingerprints(w http.ResponseWriter, r *http.Request) {
 	}{Matches: []fingerprintMatch{}}
 	for _, rel := range rels {
 		p, err := s.store.Project(r.Context(), rel.ProjectID)
-		if err != nil || !p.State.Public() {
+		if err != nil || !p.State.Public() || p.ArchivedAddon() {
 			continue
 		}
 		out.Matches = append(out.Matches, fingerprintMatch{Folder: rel.FolderSHA256, Project: rel.ProjectID, Version: rel.Version.String(),

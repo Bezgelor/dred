@@ -52,6 +52,8 @@ type apiProject struct {
 	ExternalURL string                `json:"external_url,omitempty"`
 	Upstream    []catalog.UpstreamDLL `json:"upstream,omitempty"`
 	Screenshots []apiScreenshot       `json:"screenshots,omitempty"`
+
+	ArchiveReason string `json:"archive_reason,omitempty"`
 }
 
 type apiScreenshot struct {
@@ -108,7 +110,7 @@ type apiBuild struct {
 }
 
 func (s *Server) toAPIProject(p catalog.Project, full bool) apiProject {
-	a := apiProject{ID: p.ID, Kind: p.Kind, Name: p.Name, Author: p.Author, Summary: p.Summary, License: p.License, Categories: p.Categories, State: string(p.State),
+	a := apiProject{ID: p.ID, Kind: p.Kind, Name: p.Name, Author: p.Author, Summary: p.Summary, License: p.License, Categories: p.Categories, State: string(p.State), ArchiveReason: p.ArchiveReason,
 		Links:     apiLinks{Page: s.cfg.BaseURL + "/p/" + p.ID, Source: p.SourceURL, Issues: p.IssuesURL, Discord: p.DiscordURL, Repo: p.Repo},
 		Downloads: p.Downloads, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, Owners: []apiOwner{}, Discovery: p.Discovery, ExternalURL: p.ExternalURL}
 	if a.Categories == nil {
@@ -198,9 +200,11 @@ func (s *Server) apiProjects(w http.ResponseWriter, r *http.Request) {
 		Page     int          `json:"page"`
 		PerPage  int          `json:"per_page"`
 	}{Projects: []apiProject{}, Total: total, Page: pg, PerPage: 50}
-	ids := make([]string, len(ps))
-	for i, p := range ps {
-		ids[i] = p.ID
+	ids := make([]string, 0, len(ps))
+	for _, p := range ps {
+		if !p.ArchivedAddon() {
+			ids = append(ids, p.ID)
+		}
 	}
 	latest, err := s.store.LatestVersions(r.Context(), ids)
 	if err != nil {
@@ -240,8 +244,11 @@ func (s *Server) publicProject(w http.ResponseWriter, r *http.Request) (catalog.
 	return p, true
 }
 
-func (s *Server) publicReleases(w http.ResponseWriter, r *http.Request, id string) ([]catalog.Release, bool) {
-	rs, err := s.store.Releases(r.Context(), id, false)
+func (s *Server) publicReleases(w http.ResponseWriter, r *http.Request, p catalog.Project) ([]catalog.Release, bool) {
+	if p.ArchivedAddon() {
+		return nil, true
+	}
+	rs, err := s.store.Releases(r.Context(), p.ID, false)
 	if err != nil {
 		s.log.Error("api releases", "err", err)
 		writeJSONError(w, http.StatusInternalServerError, "server error")
@@ -261,7 +268,7 @@ func (s *Server) apiProject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rs, ok := s.publicReleases(w, r, p.ID)
+	rs, ok := s.publicReleases(w, r, p)
 	if !ok {
 		return
 	}
@@ -296,7 +303,7 @@ func (s *Server) apiReleases(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rs, ok := s.publicReleases(w, r, p.ID)
+	rs, ok := s.publicReleases(w, r, p)
 	if !ok {
 		return
 	}
@@ -327,6 +334,10 @@ func (s *Server) apiRelease(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.log.Error("api release", "err", err)
 		writeJSONError(w, http.StatusInternalServerError, "server error")
+		return
+	}
+	if p.ArchivedAddon() {
+		writeJSONError(w, http.StatusGone, "This addon has been archived.")
 		return
 	}
 	writeJSON(w, http.StatusOK, s.toAPIRelease(r.Context(), rel))

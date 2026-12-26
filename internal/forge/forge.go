@@ -29,6 +29,8 @@ type Client struct {
 
 // Repo is a project's repository on the forge.
 type Repo struct {
+	Archived      bool   `json:"archived"`
+	Private       bool   `json:"private"`
 	FullName      string `json:"full_name"` // org/name
 	HTMLURL       string `json:"html_url"`
 	CloneURL      string `json:"clone_url"`
@@ -151,6 +153,19 @@ func (c *Client) SyncMirror(ctx context.Context, name string) error {
 // SetPrivate shows or hides a repository: private while its project is not public.
 func (c *Client) SetPrivate(ctx context.Context, name string, private bool) error {
 	return c.do(ctx, http.MethodPatch, "/repos/"+url.PathEscape(c.Org)+"/"+url.PathEscape(name), map[string]any{"private": private}, nil)
+}
+
+// SetArchive changes both settings together so an archived repository can
+// still be read. Check Forgejo applied the request before advertising success.
+func (c *Client) SetArchive(ctx context.Context, name string, archived, private bool) error {
+	var repo Repo
+	if err := c.do(ctx, http.MethodPatch, "/repos/"+url.PathEscape(c.Org)+"/"+url.PathEscape(name), map[string]bool{"archived": archived, "private": private}, &repo); err != nil {
+		return err
+	}
+	if repo.FullName != c.Org+"/"+name || repo.Archived != archived || repo.Private != private {
+		return errors.New("forge did not confirm repository settings")
+	}
+	return nil
 }
 
 // Repo reads a repository of the organisation. ErrNotFound: none by that name.

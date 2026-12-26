@@ -5,7 +5,7 @@
   <nav aria-label="Kind"><h2>Kind</h2>{{range .D.Kinds}}<a href="{{.URL}}"{{if .On}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>
   {{if .D.Categories}}<nav aria-label="Category"><h2>Category</h2>{{range .D.Categories}}<a href="{{.URL}}"{{if .On}} aria-current="true"{{end}}><span>{{.Label}}</span><small>{{.N}}</small></a>{{end}}</nav>{{end}}
   <nav aria-label="Releases"><h2>Releases</h2>{{range .D.Channels}}<a href="{{.URL}}"{{if .On}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>
-  {{if or .D.DiscoveryURL .D.AllURL}}<nav aria-label="Show more"><h2>Show more</h2>{{with .D.DiscoveryURL}}<a href="{{.}}">Native mods DRED has not built</a>{{end}}{{with .D.AllURL}}<a href="{{.}}">Drafts and hidden</a>{{end}}</nav>{{end}}
+  {{if or .D.DiscoveryURL .D.ArchiveURL .D.AllURL}}<nav aria-label="Show more"><h2>Show more</h2>{{with .D.DiscoveryURL}}<a href="{{.}}">Native mods DRED has not built</a>{{end}}{{with .D.ArchiveURL}}<a href="{{.}}">Include archived addons</a>{{end}}{{with .D.AllURL}}<a href="{{.}}">Drafts and hidden</a>{{end}}</nav>{{end}}
 </details>
 <section class="found" aria-label="Projects">
 <div class="bar"><b>{{.D.Total}} found</b>{{range .D.Active}}<a class="chip on" href="{{.URL}}" aria-label="Remove the filter {{.Label}}">{{.Label}} ×</a>{{end}}{{if .D.Active}}<a href="/projects">Clear all</a>{{end}}

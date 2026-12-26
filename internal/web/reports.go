@@ -197,11 +197,15 @@ func (s *Server) setProjectState(w http.ResponseWriter, r *http.Request) {
 		s.errorPage(w, r, http.StatusUnprocessableEntity, "A reason is needed", msg)
 		return
 	}
-	if err := s.store.SetProjectState(r.Context(), p.ID, state); err != nil {
+	if err := s.saveProject(r.Context(), p, state, func() error { return s.store.SetProjectState(r.Context(), p.ID, state) }); err != nil {
+		if errors.Is(err, errArchiveForge) || errors.Is(err, catalog.ErrConflict) {
+			s.errorPage(w, r, http.StatusConflict, "Project not changed", "Check the project and its hosted source, then retry.")
+			return
+		}
 		s.serverError(w, r, err)
 		return
 	}
-	s.syncForge(r.Context(), p, state)
+
 	s.audit(r, viewerFrom(r).User.ID, "project.state", "project:"+p.ID, string(p.State)+" to "+string(state)+": "+reason)
 	http.Redirect(w, r, "/p/"+p.ID, http.StatusSeeOther)
 }

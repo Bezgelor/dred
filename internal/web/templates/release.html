@@ -1,7 +1,8 @@
 {{define "content"}}{{$p := .D.P}}{{$r := .D.R}}
 <p class="by"><a href="/p/{{$p.ID}}">{{$p.Name}}</a> / <a href="/p/{{$p.ID}}#versions">versions</a></p>
 <h1 style="margin:4px 0 10px">{{$p.Name}} {{$r.Version}}</h1>
-{{if eq $r.State "withdrawn"}}<p class="banner bad">{{if $r.PublishedAt.IsZero}}Rejected{{else}}Withdrawn{{end}}{{with $r.WithdrawnReason}}: {{.}}{{end}}. Use another version.</p>
+{{if $p.ArchivedAddon}}{{template "archive-notice" $p}}{{end}}
+{{if eq $r.State "withdrawn"}}<p class="banner bad">{{if $r.PublishedAt.IsZero}}Rejected{{else}}Withdrawn{{end}}{{with $r.WithdrawnReason}}: {{.}}{{end}}{{if not $p.ArchivedAddon}}. Use another version.{{end}}</p>
 {{else if eq $r.State "deleted"}}<p class="banner bad" id="deleted">{{$r.WithdrawnReason}}. Its file has been deleted; use another version.</p>
 {{else if eq $r.State "checking"}}<p class="banner" id="checking">Waiting for the virus scan{{with $.D.Ahead}} ({{.}} ahead of it){{end}}. It is not public yet; this page shows the result when it is in.</p>
 {{else if eq $r.State "held"}}<p class="banner" id="held">Waiting for a moderator before it is public{{with $r.HoldReason}}: {{.}}{{end}}.</p>
@@ -14,7 +15,7 @@
     {{range $r.Dependencies}}<tr><td><a href="/p/{{.ProjectID}}">{{.ProjectID}}</a></td><td>{{.Version}}</td><td>{{.Type}}</td></tr>{{end}}</table>{{end}}
 </div>
 <aside class="side">
-  {{if eq $r.State "published"}}<a class="btn big" href="/p/{{$p.ID}}/v/{{$r.Version}}/download">Download</a>{{end}}
+  {{if and (eq $r.State "published") (not $p.ArchivedAddon)}}<a class="btn big" href="/p/{{$p.ID}}/v/{{$r.Version}}/download">Download</a>{{end}}
   <h3>Release</h3>
   <div class="card">
     <div class="kv">Version<b>{{$r.Version}}</b></div>

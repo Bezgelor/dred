@@ -615,10 +615,10 @@ func (s *Store) CreateProject(ctx context.Context, p catalog.Project, ownerIDs [
 		return err
 	}
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, `INSERT INTO projects (id, kind, name, name_key, author, summary, description, license, source_url, issues_url, discord_url, repo, forge_repo, discovery, external_url, state, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	_, err = tx.ExecContext(ctx, `INSERT INTO projects (id, kind, name, name_key, author, summary, description, license, source_url, issues_url, discord_url, repo, forge_repo, discovery, external_url, state, archive_reason, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		p.ID, string(p.Kind), p.Name, catalog.NameKey(p.Name), p.Author, p.Summary, p.Description, p.License, p.SourceURL, p.IssuesURL, p.DiscordURL, p.Repo, p.ForgeRepo,
-		b2i(p.Discovery), p.ExternalURL, string(p.State), unix(p.CreatedAt), unix(p.UpdatedAt))
+		b2i(p.Discovery), p.ExternalURL, string(p.State), p.ArchiveReason, unix(p.CreatedAt), unix(p.UpdatedAt))
 	if s.d.IsUnique(err) {
 		// The database names one failed constraint and need not pick the id's: a
 		// taken id wins, so "this project exists already" stays ErrConflict. Ask
@@ -648,14 +648,14 @@ func (s *Store) CreateProject(ctx context.Context, p catalog.Project, ownerIDs [
 	return tx.Commit()
 }
 
-const projectCols = `p.id, p.kind, p.name, p.author, p.summary, p.description, p.license, p.source_url, p.issues_url, p.discord_url, p.repo, p.forge_repo, p.icon, p.discovery, p.external_url, p.state, p.created_at, p.updated_at,
+const projectCols = `p.id, p.kind, p.name, p.author, p.summary, p.description, p.license, p.source_url, p.issues_url, p.discord_url, p.repo, p.forge_repo, p.icon, p.discovery, p.external_url, p.state,p.archive_reason, p.created_at, p.updated_at,
 	(SELECT CAST(COALESCE(SUM(d.count), 0) AS BIGINT) FROM download_counts d JOIN releases r ON r.id = d.release_id WHERE r.project_id = p.id) AS downloads`
 
 func scanProject(sc interface{ Scan(...any) error }) (catalog.Project, error) {
 	var p catalog.Project
 	var kind, state string
 	var c, u, disc int64
-	err := sc.Scan(&p.ID, &kind, &p.Name, &p.Author, &p.Summary, &p.Description, &p.License, &p.SourceURL, &p.IssuesURL, &p.DiscordURL, &p.Repo, &p.ForgeRepo, &p.Icon, &disc, &p.ExternalURL, &state, &c, &u, &p.Downloads)
+	err := sc.Scan(&p.ID, &kind, &p.Name, &p.Author, &p.Summary, &p.Description, &p.License, &p.SourceURL, &p.IssuesURL, &p.DiscordURL, &p.Repo, &p.ForgeRepo, &p.Icon, &disc, &p.ExternalURL, &state, &p.ArchiveReason, &c, &u, &p.Downloads)
 	p.Discovery = disc != 0
 	p.Kind, p.State, p.CreatedAt, p.UpdatedAt = catalog.Kind(kind), catalog.ProjectState(state), fromUnix(c), fromUnix(u)
 	return p, err
@@ -668,8 +668,8 @@ func (s *Store) UpdateProject(ctx context.Context, p catalog.Project) error {
 	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx, `UPDATE projects SET name = ?, name_key = ?, author = ?, summary = ?, description = ?, license = ?, source_url = ?, issues_url = ?, discord_url = ?,
-		external_url = ?, state = ? WHERE id = ?`,
-		p.Name, catalog.NameKey(p.Name), p.Author, p.Summary, p.Description, p.License, p.SourceURL, p.IssuesURL, p.DiscordURL, p.ExternalURL, string(p.State), p.ID)
+		external_url = ?, state = ?, archive_reason = ? WHERE id = ?`,
+		p.Name, catalog.NameKey(p.Name), p.Author, p.Summary, p.Description, p.License, p.SourceURL, p.IssuesURL, p.DiscordURL, p.ExternalURL, string(p.State), p.ArchiveReason, p.ID)
 	if s.d.IsUnique(err) {
 		return catalog.ErrNameTaken
 	}
@@ -857,6 +857,9 @@ func (s *Store) Categories(ctx context.Context) ([]catalog.CategoryCount, error)
 func (s *Store) SearchProjects(ctx context.Context, q catalog.SearchQuery) ([]catalog.Project, int, error) {
 	var where []string
 	var args []any
+	if q.ExcludeArchivedAddons || q.Channel != "" || q.APIVersion > 0 {
+		where = append(where, `NOT (p.kind = 'addon' AND p.state = 'archived')`)
+	}
 	if !q.IncludeHidden {
 		where = append(where, `p.state IN ('listed', 'archived')`)
 		if !q.IncludeDiscovery && q.Kind != catalog.KindNative {
@@ -971,6 +974,18 @@ func splitInts(s string) []int {
 	return out
 }
 
+// touchRelease checks the project in the same transaction as the release.
+// An archive can race an upload, a moderator's approval or a slow virus scan.
+// Only a publication advances the project's update date.
+func touchRelease(ctx context.Context, tx *txn, project string, at time.Time) error {
+	err := oneRow(tx.ExecContext(ctx, `UPDATE projects SET updated_at = CASE WHEN updated_at > ? THEN updated_at ELSE ? END
+        WHERE id = ? AND NOT (kind = 'addon' AND state = 'archived')`, unix(at), unix(at), project))
+	if errors.Is(err, catalog.ErrNotFound) {
+		return catalog.ErrArchived
+	}
+	return err
+}
+
 func (s *Store) CreateRelease(ctx context.Context, r catalog.Release) (catalog.Release, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -1005,11 +1020,12 @@ func (s *Store) CreateRelease(ctx context.Context, r catalog.Release) (catalog.R
 			return catalog.Release{}, err
 		}
 	}
+	var published time.Time
 	if r.State == catalog.ReleasePublished {
-		if _, err := tx.ExecContext(ctx, `UPDATE projects SET updated_at = CASE WHEN updated_at > ? THEN updated_at ELSE ? END WHERE id = ?`,
-			unix(r.PublishedAt), unix(r.PublishedAt), r.ProjectID); err != nil {
-			return catalog.Release{}, err
-		}
+		published = r.PublishedAt
+	}
+	if err := touchRelease(ctx, tx, r.ProjectID, published); err != nil {
+		return catalog.Release{}, err
 	}
 	return r, tx.Commit()
 }
@@ -1289,7 +1305,7 @@ func (s *Store) ApproveRelease(ctx context.Context, id int64, at time.Time, keyI
 	if _, err := tx.ExecContext(ctx, `UPDATE releases SET state = 'published', published_at = ?, key_id = ?, signature = ? WHERE id = ?`, unix(at), keyID, hex.EncodeToString(sig), id); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE projects SET updated_at = CASE WHEN updated_at > ? THEN updated_at ELSE ? END WHERE id = ?`, unix(at), unix(at), project); err != nil {
+	if err := touchRelease(ctx, tx, project, at); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -1328,7 +1344,7 @@ func (s *Store) FinishCheck(ctx context.Context, id int64, to catalog.ReleaseSta
 	if _, err := tx.ExecContext(ctx, `UPDATE releases SET state = 'published', hold_reason = '', published_at = ?, key_id = ?, signature = ? WHERE id = ?`, unix(at), keyID, hex.EncodeToString(sig), id); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE projects SET updated_at = CASE WHEN updated_at > ? THEN updated_at ELSE ? END WHERE id = ?`, unix(at), unix(at), project); err != nil {
+	if err := touchRelease(ctx, tx, project, at); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -1452,7 +1468,7 @@ func (s *Store) ResolveReport(ctx context.Context, id, by int64, resolution stri
 }
 
 func (s *Store) SetProjectState(ctx context.Context, id string, state catalog.ProjectState) error {
-	return oneRow(s.db.ExecContext(ctx, `UPDATE projects SET state = ? WHERE id = ?`, string(state), id))
+	return oneRow(s.db.ExecContext(ctx, `UPDATE projects SET state = ?, archive_reason = '' WHERE id = ?`, string(state), id))
 }
 
 func (s *Store) CreateProjectToken(ctx context.Context, t catalog.ProjectToken, hash string) (catalog.ProjectToken, error) {

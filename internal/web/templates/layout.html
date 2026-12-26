@@ -61,3 +61,5 @@
   </div>
   <div class="act"><a class="btn ghost" href="/p/{{.ID}}">View</a></div>
 </div>{{end}}
+
+{{define "archive-notice"}}<p class="banner"><strong>Archived.</strong> This addon is no longer available to install or update.{{with .ArchiveReason}}<br>{{.}}{{end}}</p>{{end}}

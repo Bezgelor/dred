@@ -94,8 +94,8 @@ PIDS="$PIDS $SIGNER"
 for i in $(seq 50); do [ -S "$WORK/signer.sock" ] && break; sleep 0.1; done
 [ -S "$WORK/signer.sock" ] || fail "the signing service did not start: $(cat "$WORK/signer.log")"
 ok "signer: key made once, service listening on its socket"
-"$BIN/dred" migrate -config "$WORK/dred.json" >"$WORK/migrate.log" 2>&1; grep -q "schema at version 20" "$WORK/migrate.log" || fail "migrate: $(cat "$WORK/migrate.log")"
-ok "migrate: schema at version 20"
+"$BIN/dred" migrate -config "$WORK/dred.json" >"$WORK/migrate.log" 2>&1; grep -q "schema at version 21" "$WORK/migrate.log" || fail "migrate: $(cat "$WORK/migrate.log")"
+ok "migrate: schema at version 21"
 "$BIN/dred" seed-fieldkit -config "$WORK/dred.json" | grep -q "listed bezgelor-field-kit" || fail "seed"
 "$BIN/dred" seed-fieldkit -config "$WORK/dred.json" | grep -q "nothing to do" || fail "seed is not idempotent"
 ok "seed-fieldkit: listed, and a second run changes nothing"
@@ -248,6 +248,23 @@ c "$DRED/api/v1/projects/e2e-forged/releases/1.0.0" | grep -q "\"source_sha256\"
 [ "$(curl -fs "$DRED/p/e2e-forged/v/1.0.0/build.log")" = "built by the e2e run" ] || fail "the build log is not published"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $JOBTOKEN" "$DRED/forge/builds/$BUILD/source")" = 410 ] || fail "the job's token works after the build"
 ok "forge: the build's result became release 1.0.0 of e2e-forged, signed; its token is spent"
+
+# The same owner can read the history but cannot push while archived.
+for action in archive restore; do
+    [ "$(code -X POST "$DRED/p/e2e-forged/edit" --data-urlencode "csrf=$CSRF" \
+        -d archive_action="$action" --data-urlencode "archive_reason=Now in the game")" = 303 ] || fail "$action addon"
+    git ls-remote "$FORGE/projects/e2e-forged.git" HEAD >/dev/null || fail "read source after $action"
+    download=$(curl -s -o /dev/null -w '%{http_code}' "$DRED/p/e2e-forged/v/1.0.0/download")
+    if [ "$action" = archive ]; then
+        [ "$download" = 410 ] || fail "archived download returned $download"
+        c "$DRED/p/e2e-forged" | grep -q "Now in the game" || fail "archive reason missing"
+        if g push -q origin HEAD:refs/heads/archive-test 2>"$WORK/archive.log"; then fail "owner can push to archived source"; fi
+    else
+        [ "$download" = 200 ] || fail "restored download returned $download"
+        g push -q origin HEAD:refs/heads/archive-test 2>"$WORK/restore.log" || fail "owner cannot push after restore"
+    fi
+done
+ok "archive blocks downloads and owner pushes, restore allows both again"
 
 # A native client mod kept on the forge (spec 1.4): a moderator sets its recipe
 # and files, a signed tag runs the native workflow, and the release waits for a

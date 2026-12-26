@@ -16,6 +16,7 @@ import (
 var (
 	ErrNotFound = errors.New("not found")
 	ErrConflict = errors.New("already exists")
+	ErrArchived = errors.New("addon is archived")
 	// ErrNameTaken: another project already has this name, ignoring case and spacing.
 	ErrNameTaken = errors.New("name already used")
 )
@@ -303,6 +304,13 @@ type Project struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	Downloads   int64 // all releases, all days
+
+	ArchiveReason string // public explanation for an archived addon
+}
+
+// ArchivedAddon keeps the addon archive policy separate from native mod withdrawals.
+func (p Project) ArchivedAddon() bool {
+	return p.Kind == KindAddon && p.State == StateArchived
 }
 
 // ReleaseFile is a file a native mod installs, by its name in the client folder.
@@ -539,6 +547,8 @@ type SearchQuery struct {
 	// IncludeDiscovery shows discovery-only listings, which are left out unless
 	// asked for (spec 1.4.1). Asking for the native kind asks for them too.
 	IncludeDiscovery bool
+
+	ExcludeArchivedAddons bool // omit from installable results and home page shelves
 }
 
 // Store is DRED's persistence. Implementations must be safe for concurrent use.

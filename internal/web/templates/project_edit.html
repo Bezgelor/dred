@@ -31,16 +31,39 @@
     <p class="hint">Native client mods only: where players get it. DRED links there and hosts nothing until a release is built from source and reviewed.</p>{{end}}
   </fieldset>
   <fieldset class="sect"><legend>Who can see it</legend>
-    {{if .D.AwaitingFirst}}
+    {{if .D.P.ArchivedAddon}}
+    <input type="hidden" name="state" value="archived">
+    <p>Archived. Everyone can still read the page and version history.</p>
+    <label for="archive_reason">Public archive reason <small>optional</small></label>
+    <textarea id="archive_reason" name="archive_reason" rows="3" maxlength="500">{{.D.F.ArchiveReason}}</textarea>
+    {{else if .D.AwaitingFirst}}
     <input type="hidden" name="state" value="draft">
     <p>Only you, other owners and staff can see this draft. It becomes public when a moderator approves its first release.</p>
     {{else}}
-    <label for="state">State</label><select id="state" name="state"{{if .D.Lock}} disabled{{end}}>{{range $s := (list "listed" "draft" "archived")}}<option value="{{$s}}"{{if eq $.D.F.State $s}} selected{{end}}>{{$s}}</option>{{end}}{{if or .Viewer.Staff .D.Lock}}<option value="hidden"{{if eq .D.F.State "hidden"}} selected{{end}}>hidden</option>{{end}}</select>
-    <p class="hint">{{if .D.Lock}}This project was hidden: a moderator hid this project, and only a moderator can list it again.{{else}}<b>listed</b>: everyone. <b>draft</b>: only you and staff. <b>archived</b>: kept for the record, no longer offered.{{end}}</p>
+    <label for="state">State</label><select id="state" name="state"{{if .D.Lock}} disabled{{end}}>{{$states := list "listed" "draft"}}{{if ne .D.P.Kind "addon"}}{{$states = list "listed" "draft" "archived"}}{{end}}{{range $s := $states}}<option value="{{$s}}"{{if eq $.D.F.State $s}} selected{{end}}>{{$s}}</option>{{end}}{{if or .Viewer.Staff .D.Lock}}<option value="hidden"{{if eq .D.F.State "hidden"}} selected{{end}}>hidden</option>{{end}}</select>
+    <p class="hint">{{if .D.Lock}}This project was hidden: a moderator hid this project, and only a moderator can list it again.{{else}}<b>listed</b>: everyone. <b>draft</b>: only you and staff.{{if ne .D.P.Kind "addon"}} <b>archived</b>: kept for the record.{{end}}{{end}}</p>
     {{end}}
   </fieldset>
   <p class="submit"><button class="btn big" type="submit">Save</button> <a class="btn ghost" href="/p/{{.D.P.ID}}">Cancel</a></p>
 </form>
+{{if and (eq .D.P.Kind "addon") .D.P.State.Public}}
+<form method="post" action="/p/{{.D.P.ID}}/edit" id="archive-addon">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  {{if .D.P.ArchivedAddon}}
+  <fieldset class="sect"><legend>Restore addon</legend>
+    <p class="hint">Offer published versions again and allow new releases. Withdrawn versions stay withdrawn.{{if .D.P.ForgeRepo}} The hosted source will accept changes again.{{end}}</p>
+    <button class="btn ghost" type="submit" name="archive_action" value="restore">Restore addon</button>
+  </fieldset>
+  {{else}}
+  <fieldset class="sect"><legend>Archive addon</legend>
+    <p class="hint">Keep the page and version history public. Stop installs, downloads and updates.{{if .D.P.ForgeRepo}} Make the hosted source read-only.{{end}} Existing installs stay in place. You can restore this addon here later.</p>
+    <label for="archive_reason">Public archive reason <small>optional</small></label>
+    <textarea id="archive_reason" name="archive_reason" rows="3" maxlength="500" placeholder="Why is this addon no longer needed?">{{.D.F.ArchiveReason}}</textarea>
+    <button class="btn ghost" type="submit" name="archive_action" value="archive">Archive addon</button>
+  </fieldset>
+  {{end}}
+</form>
+{{end}}
 {{with .D.Native}}<h2 id="native">Native build</h2>
 {{with .Error}}<p class="banner bad">{{.}}</p>{{end}}
 <p class="by">For moderators. {{if .Mirrored}}A mirror of <a href="{{.Mirrored}}" rel="noopener">{{.Mirrored}}</a>: a release published there (with the webhook below), or a tag built here, is built{{else if .OnForge}}A signed tag on the project's forge repository is built{{else}}This is a discovery listing. Give its source repository and DRED mirrors it onto the forge; its tags are then built{{end}} with this recipe, and the files listed are what the release installs in the client folder. Every release waits for a person, who reads the source changes before approving it.{{if not .Saved}} Nothing is set yet, so nothing is built.{{end}}</p>

@@ -2825,13 +2825,14 @@ func TestNewProjectsStayDraftsUntilFirstRelease(t *testing.T) {
 
 // fakeForge is a Forgejo that keeps repositories and whether each is private.
 type fakeForge struct {
-	mu      sync.Mutex
-	private map[string]bool
-	down    bool
-	deleted []string
-	users   map[string]map[string]any // handle: what DRED sent to make it
-	collab  map[string]bool           // "repo/handle"
-	banned  map[string]bool
+	archived map[string]bool
+	mu       sync.Mutex
+	private  map[string]bool
+	down     bool
+	deleted  []string
+	users    map[string]map[string]any // handle: what DRED sent to make it
+	collab   map[string]bool           // "repo/handle"
+	banned   map[string]bool
 }
 
 func (f *fakeForge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -2888,7 +2889,18 @@ func (f *fakeForge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		switch r.Method {
 		case "PATCH":
-			f.private[name] = *in.Private
+			if in.Private != nil {
+				f.private[name] = *in.Private
+			}
+			if v, ok := raw["archived"].(bool); ok {
+				if f.archived == nil {
+					f.archived = map[string]bool{}
+				}
+				f.archived[name] = v
+			}
+			fallthrough
+		case "GET":
+			json.NewEncoder(w).Encode(map[string]any{"full_name": "projects/" + name, "archived": f.archived[name], "private": f.private[name]})
 		case "DELETE":
 			delete(f.private, name)
 			f.deleted = append(f.deleted, name)
