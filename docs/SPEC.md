@@ -345,7 +345,7 @@ Every upload runs these, in order, in a job that never runs the uploaded content
 |---|---|---|
 | Size limit (addons 20 MB, modules 10 MB, pictures and screenshots 5 MB each) | yes | yes |
 | Archive safety: no absolute paths, `..`, drive letters, symlinks, hard links or alternate data streams; every file inside an addon folder; no names that differ only in case; entry count and expanded size limits (zip bombs) | yes | yes |
-| Extension allowlist: `.lua`, `.xml`, `.tga`, `.png`, `.dds`, `.ttf`, `.txt`, `.md`, `.json`; anything else refuses the upload | yes | source files only (`.ex`, `.exs`, `.eex`, `.heex`, `.md`, `.json`, migrations); no `.beam`, no native code, no `@on_load`, no NIF or port |
+| Extension allowlist: `.lua`, `.xml`, `.tga`, `.png`, `.dds`, `.ttf`, `.wav` (validated mono or stereo integer PCM), `.txt`, `.md`, `.json`; anything else refuses the upload | yes | source files only (`.ex`, `.exs`, `.eex`, `.heex`, `.md`, `.json`, migrations); no `.beam`, no native code, no `@on_load`, no NIF or port |
 | Manifest: `toc.xml` parses, its `Name` matches the folder, its `Version` matches `dred.json` and the release; `APIVersion` recorded. A zip may hold several addon folders (an interface pack), at most 50, each with its own `toc.xml` that is also for the main folder's `APIVersion`; the main folder is the one with `dred.json`, or else the one whose name begins all the others', and its `toc.xml` gives the release its version | yes | `use Bezgelor.Module` manifest extracted with a parser, not by compiling |
 | Dependencies exist and are published | yes | yes (hex dependencies listed for review) |
 | Duplicate: the same file hash as another project's release | flag | flag |

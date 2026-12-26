@@ -16,6 +16,9 @@ type releaseNote struct {
 // Keep each list newest first. The website ships with the server. Desktop
 // releases appear only once the corresponding downloads are available.
 var websiteNotes = []releaseNote{
+	{"Website", "0.1.2", "2026-12-26", "Custom sounds for addons", []string{
+		"Addon authors can include mono or stereo PCM WAV alerts. DRED checks the audio format and file length on upload. Existing desktop installations can use these addons.",
+	}},
 	{"Website", "0.1.1", "2026-12-25", "Archive an addon", []string{
 		"Use Edit to archive an addon and explain why. Its page and version history stay visible. DRED stops offering downloads and updates and makes hosted source read-only.",
 		"Restore the addon from the same page to offer its published versions again. Withdrawn versions stay withdrawn.",
