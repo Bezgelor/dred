@@ -74,23 +74,53 @@ Illustrative manifest fields, with sample versions and a subset of the actions, 
 NexusForever is a separate catalogue entry with its own plugin ID, service,
 version, signing policy, feed, install directory and rail icon. Installing
 or removing one server must leave the other server and its data untouched.
-The proposed IDs are `nexus-forever` and `com.nexusforever.local`.
-These identifiers are reserved for design purposes. DRED 0.2.0 does not
-allow an unregistered service to run.
+Use these proposed identities for DRED-maintained integrations.
 
-Reuse the signed catalogue, per-plugin enable and removal controls, version
-checks, status display, recovery point interface, update confirmation,
-report export and supervised control pipe. Select a compiled service adapter
-by its approved ID. The manifest cannot select an executable or feed URL.
-Use one lock per world plus a shared reservation for conflicting game ports.
-Explain which world to stop if both plugins need the same ports.
+| Identity | Bezgelor | NexusForever |
+|---|---|---|
+| Catalogue project | `local-server` | `nexus-forever` |
+| Plugin ID | `com.bezgelor.local-server` | `com.bezgelor.nexus-forever` |
+| Service ID | `com.bezgelor.local` | `com.nexusforever.local` |
+| Runtime feed path | `/runtimes/local-server/` | `/runtimes/nexus-forever/` |
 
-The [upstream project](https://github.com/NexusForever/NexusForever)
-targets WildStar build 16042. Its adapter must package the matching .NET
-runtime, a private MySQL-compatible database, a local message broker and
-the required services. Pin the server and matching world data, verify each
-component's redistribution terms and provide corresponding source and notices.
+Only Bezgelor ships in the first host. Set the new listing's minimum DRED
+version to the first build containing its adapter. Installing NexusForever
+must work on a clean profile without the Bezgelor plugin installed.
+
+### Shared controls and separate data
+
+Reuse the signed catalogue, enable and removal controls, version checks,
+status display, recovery point interface, update confirmation, report
+export and supervised control pipe. Render the same server tabs for each
+plugin, with actions drawn from that service's capabilities. Opening
+Developer must leave both servers idle.
+
+Bind each approved project, plugin and service together in the host.
+Select the pinned key, feed, executable name, protocol and data root
+from that binding. Reject a manifest mixing identifiers from different
+rows. Keep running processes, pending offers, view state and reports
+keyed by plugin. Preserve the existing Bezgelor directory on upgrade.
+Use one lock per world plus a shared reservation for conflicting game
+ports. Explain which world to stop if both plugins need the same ports.
+Never stop another world automatically.
+
+### First packaging test
+
+The [active upstream branch](https://github.com/NexusForever/NexusForever/tree/game_rework)
+targets WildStar build 16042 and lists .NET 10, a MySQL-compatible database
+and a message broker. The [master branch](https://github.com/NexusForever/NexusForever/blob/master/README.md)
+documents a different stack. Pin the exact tested commit. Start the proof
+with a self-contained .NET build, private MariaDB and local RabbitMQ.
+Keep these processes on loopback and independent of system services.
+Measure the compressed package against the current 256 MiB limit before
+committing to a single download. Check the matching revision of the
+[optional world database](https://github.com/NexusForever/NexusForever.WorldDatabase)
+and each component's redistribution terms before packaging it.
+
 Keep setup, account creation, client launch, backups and migrations specific
-to that stack. Never point it at Bezgelor credentials, saves or PostgreSQL.
-Check both install orders, offline restart and independent upgrades and removal
-on Windows and Linux before publishing this plugin.
+to that stack. Never share credentials, saves or PostgreSQL with Bezgelor.
+On Windows and Linux, test both installation orders and restart offline.
+Swap the two offers and verify rejection even for equal version numbers.
+Upgrade, disable and remove one plugin while the other has a saved world.
+Verify that the untouched world still accepts its original login and
+retains its characters.
