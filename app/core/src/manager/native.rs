@@ -90,7 +90,9 @@ impl Manager {
         }
     }
 
-    fn client(&self) -> Result<PathBuf> {
+    /// Check the saved executable location without probing write access. Local
+    /// Server only reads the client, including installations under Program Files.
+    pub fn client(&self) -> Result<PathBuf> {
         let d = self
             .state
             .client_dir
@@ -965,9 +967,11 @@ mod tests {
     fn client_access_is_checked_without_changing_the_game() {
         let (f, client) = game();
         let before = tree(&client);
+        assert_eq!(f.m.client().unwrap(), client);
         assert_eq!(f.m.client_warning(), None);
         assert_eq!(tree(&client), before);
         fs::remove_file(client.join("WildStar64.exe")).unwrap();
+        assert!(f.m.client().is_err());
         assert!(f.m.client_warning().unwrap().contains("WildStar64.exe"));
     }
 

@@ -72,13 +72,7 @@ pub async fn local_action(window: WebviewWindow, app: State<'_, App>, action: Ac
     let host = app.plugins.host.lock().await;
     host.local(action.developer()).map_err(text)?;
     let selected = match action {
-        Action::Setup => {
-            let m = app.manager.lock().await;
-            if let Some(e) = m.client_warning() {
-                return Err(e);
-            }
-            Some(m.state.client_dir.clone().ok_or("Choose the WildStar client folder in Settings first.")?)
-        }
+        Action::Setup => Some(app.manager.lock().await.client().map_err(text)?),
         Action::InspectBuild => {
             let selected = window
                 .dialog()
