@@ -439,6 +439,18 @@ pub struct Runtime {
     worlds: [Session; 2],
     report: Option<String>,
 }
+fn wait_stopped(mut status: Status, mut refresh: impl FnMut() -> Result<Status>) -> Result<()> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(120);
+    while matches!(status.stage, Stage::Stopping) && std::time::Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(250));
+        status = refresh()?;
+    }
+    if !matches!(status.stage, Stage::Stopped | Stage::Missing) {
+        return Err(denied("Local Server is still active. Check its status before quitting."));
+    }
+    Ok(())
+}
+
 impl Runtime {
     pub fn report(&self) -> Result<&str> {
         self.report.as_deref().ok_or_else(|| denied("Preview the report first."))
@@ -446,7 +458,14 @@ impl Runtime {
     pub fn shutdown(&mut self, root: &Path) -> Result<()> {
         for (i, action) in [(1, Action::EndTest), (0, Action::Stop)] {
             if self.worlds[i].busy {
-                self.request(root, action, None)?;
+                let poll = || if i == 0 { Action::Status } else { Action::TestStatus };
+                let current = self.request(root, poll(), None)?;
+                if !self.worlds[i].busy {
+                    continue;
+                }
+                let status =
+                    if matches!(current.stage, Stage::Stopping) { current } else { self.request(root, action, None)? };
+                wait_stopped(status, || self.request(root, poll(), None))?;
             }
         }
         self.disconnect()
@@ -534,6 +553,23 @@ mod tests {
         m.min_dred = "9.0.0".into();
         sign(&m);
         assert!(verified(dir.path(), pin).is_err());
+    }
+    #[test]
+    fn shutdown_waits_until_the_world_is_saved() {
+        let reply = |stage: &str| {
+            serde_json::from_value(serde_json::json!({
+                "protocol":1,"request":2,"stage":stage,"version":"0.1.0","message":""
+            }))
+            .unwrap()
+        };
+        let mut polls = 0;
+        wait_stopped(reply("stopping"), || {
+            polls += 1;
+            Ok(reply(if polls == 1 { "stopping" } else { "stopped" }))
+        })
+        .unwrap();
+        assert_eq!(polls, 2);
+        assert!(wait_stopped(reply("running"), || panic!("unexpected poll")).is_err());
     }
     #[test]
     fn world_grants_and_previews_are_scoped() {

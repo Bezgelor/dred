@@ -48,6 +48,11 @@ export function localView(tab: string, render: () => void): HTMLElement {
       if (dev) { test = reply.status; report = reply.report ?? ""; }
       else personal = reply.status;
       log(`Local Server · ${op.replaceAll("_", " ")} · ${reply.status.stage}`, "ok");
+    } catch (error) {
+      // A failed poll must not keep the old busy state on a two-second timer.
+      if (dev) test = undefined;
+      else personal = undefined;
+      throw error;
     } finally {
       working = false;
       render();
