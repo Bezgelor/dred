@@ -38,6 +38,7 @@ func Run(t *testing.T, open func(t *testing.T) catalog.Store) {
 		{"TwoStep", testTwoStep},
 		{"LinkedRepos", testLinkedRepos},
 		{"Upstream", testUpstream},
+		{"Archive", testArchive},
 		{"DiscoveryListings", testDiscoveryListings},
 		{"Moderation", testModeration},
 		{"ProjectTokens", testProjectTokens},
@@ -1465,5 +1466,53 @@ func testUpstream(t *testing.T, s catalog.Store) {
 	}
 	if ids, err := s.LinkedProjects(ctx); err != nil || len(ids) > 0 {
 		t.Fatalf("archived: %v %v", ids, err)
+	}
+}
+
+// Work started before archiving must not publish afterwards.
+func testArchive(t *testing.T, s catalog.Store) {
+	now := time.Unix(1800300000, 0).UTC()
+	owner := seedCatalogue(t, s)
+	const id = "gemini-lib"
+	p, err := s.Project(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := catalog.Release{ProjectID: id, Channel: catalog.ChannelRelease, Version: catalog.Version{Major: 3}, State: catalog.ReleaseChecking, UploadedBy: owner.ID, CreatedAt: now}
+	checking, err := s.CreateRelease(ctx, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.State = catalog.ReleaseHeld
+	r.Version.Major++
+	held, err := s.CreateRelease(ctx, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.State, p.ArchiveReason = catalog.StateArchived, "Built into the game"
+	if err := s.UpdateProject(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Project(ctx, id); err != nil || !got.ArchivedAddon() || got.ArchiveReason != p.ArchiveReason {
+		t.Fatalf("archive: %v %v", got, err)
+	}
+	r.Version.Major++
+	if _, err := s.CreateRelease(ctx, r); err == nil {
+		t.Error("new upload accepted")
+	}
+	if err := s.ApproveRelease(ctx, held.ID, now, "", nil); err == nil {
+		t.Error("held version approved")
+	}
+	if err := s.FinishCheck(ctx, checking.ID, catalog.ReleasePublished, "", now, "", nil); err == nil {
+		t.Error("scan published")
+	}
+	if err := s.FinishCheck(ctx, checking.ID, catalog.ReleaseHeld, "archived", now, "", nil); err != nil {
+		t.Errorf("hold after archive: %v", err)
+	}
+	if err := s.SetProjectState(ctx, id, catalog.StateListed); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ApproveRelease(ctx, held.ID, now, "", nil); err != nil {
+		t.Errorf("approval after restore: %v", err)
 	}
 }

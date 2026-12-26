@@ -52,6 +52,7 @@ type Server struct {
 	store       catalog.Store
 	blobs       *blob.Store
 	scanKick    chan struct{}  // wakes RunScans
+	projectMu   sync.Mutex     // project state and hosted source change together
 	scanMu      sync.Mutex     // guards scanning
 	scanning    map[int64]bool // releases being scanned now
 	circle      circleVerifier

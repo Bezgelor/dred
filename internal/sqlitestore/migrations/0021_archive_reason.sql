@@ -1,0 +1,1 @@
+ALTER TABLE projects ADD COLUMN archive_reason TEXT NOT NULL DEFAULT '';

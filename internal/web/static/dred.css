@@ -312,6 +312,8 @@ button:disabled{opacity:.5;cursor:default}
 .choice:has(:focus-visible){outline:2px solid var(--orange2);outline-offset:2px}
 .more{margin-top:16px}.more summary{cursor:pointer;color:var(--steel2);font-size:13.5px}
 .submit{display:flex;gap:10px;align-items:center}
+#archive-addon{margin-top:24px}
+#archive-addon .btn{margin-top:14px}
 #preview{margin-bottom:22px}#preview .tile{background:var(--iron2);border:1px solid var(--line);border-radius:4px;max-width:210px}
 #preview .desc{margin:6px 0 0}#preview .chips{flex-wrap:wrap}.unset{color:var(--dim);font-style:italic}
 /* Categories: chosen ones as chips, then a field that suggests the rest. */

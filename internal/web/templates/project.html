@@ -1,6 +1,6 @@
 {{define "content"}}{{$p := .D.P}}
 {{if $p.Discovery}}<p class="banner bad" id="discovery">Not built or checked by DRED. This native client mod is listed so you can find it: DRED did not build it, has not reviewed it and does not host it. It runs native code with your full rights on your computer. Get it from its author only if you trust them.</p>{{end}}
-{{if eq $p.State "archived"}}<p class="banner">Archived: kept for the record and no longer updated.</p>{{else if ne $p.State "listed"}}<p class="banner bad">This project is {{$p.State}}: only staff and its owners can see it.</p>{{end}}
+{{if $p.ArchivedAddon}}{{template "archive-notice" $p}}{{else if eq $p.State "archived"}}<p class="banner">Archived: kept for the record and no longer updated.</p>{{else if ne $p.State "listed"}}<p class="banner bad">This project is {{$p.State}}: only staff and its owners can see it.</p>{{end}}
 <p class="by crumbs"><a href="/projects">Browse</a> &#8250; <a href="/projects?kind={{$p.Kind}}">{{if eq $p.Kind "addon"}}Addons{{else if eq $p.Kind "module"}}Server modules{{else if eq $p.Kind "plugin"}}DRED Plugins{{else}}Native client mods{{end}}</a></p>
 <div class="cols project">
 <div>
@@ -24,7 +24,7 @@
     {{range .D.Releases}}<tr{{if or (eq .State "withdrawn") (eq .State "deleted")}} class="withdrawn"{{end}}>
       <td><a href="/p/{{$p.ID}}/v/{{.Version}}">{{.Version}}</a></td><td>{{.Channel}}</td><td>{{if eq $p.Kind "native"}}{{.ClientBuild}}{{else if .MinDred}}{{.MinDred}}+{{else}}{{ints .APIVersions}}{{end}}</td>
       <td>{{date .PublishedAt}}</td><td>{{bytes .FileSize}}</td><td>{{count .Downloads}}</td>
-      <td>{{if eq .State "published"}}<span class="chip t-ok">published</span>{{else if or (eq .State "withdrawn") (eq .State "deleted")}}<span class="chip t-bad">{{.State}}</span>{{else}}<span class="chip t-warn">{{.State}}</span>{{end}}</td></tr>{{end}}
+      <td>{{if and $p.ArchivedAddon (eq .State "published")}}<span class="chip t-warn">archived</span>{{else if eq .State "published"}}<span class="chip t-ok">published</span>{{else if or (eq .State "withdrawn") (eq .State "deleted")}}<span class="chip t-bad">{{.State}}</span>{{else}}<span class="chip t-warn">{{.State}}</span>{{end}}</td></tr>{{end}}
   </table>{{else}}<p class="empty">No releases yet.</p>{{end}}
   {{if .D.Relations}}<h2 id="relations">Relations</h2>
   <div class="pair">{{with .D.Current}}{{if .Dependencies}}<div class="card"><b>Needs</b>{{range .Dependencies}}<div class="kv"><a href="/p/{{.ProjectID}}">{{.ProjectID}}</a><b>{{.Version}} · {{.Type}}</b></div>{{end}}</div>{{end}}{{end}}

@@ -49,7 +49,7 @@ func TestReleaseNotes(t *testing.T) {
 		t.Error("legacy updater must not offer a build signed by a new key")
 	}
 	for path, wants := range map[string][]string{
-		"/release-notes": {"Website 0.1.0", "Desktop 0.1.2", "Desktop 0.1.1", "Desktop 0.1.0", `href="/get"`, `id="website-0.1.0"`, `id="desktop-0.1.2"`},
+		"/release-notes": {"Website 0.1.1", "Archive an addon", "Website 0.1.0", "Desktop 0.1.2", "Desktop 0.1.1", "Desktop 0.1.0", `href="/get"`, `id="website-0.1.0"`, `id="desktop-0.1.2"`},
 		"/get":           {"DRED_0.1.2_linux_amd64.AppImage", "DRED_0.1.2_windows_x64-setup.exe", `href="/release-notes#desktop-0.1.2"`, "0.1.1"},
 	} {
 		_, body := b.get(path)

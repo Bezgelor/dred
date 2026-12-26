@@ -199,6 +199,9 @@ func (s *Server) startBuild(r *http.Request, fullName, repo, branch, tag, pusher
 	if err != nil || p.ForgeRepo != fullName {
 		return catalog.Build{}, http.StatusNotFound, "no project on DRED has this repository"
 	}
+	if p.ArchivedAddon() {
+		return catalog.Build{}, http.StatusAccepted, "the addon is archived"
+	}
 	if p.Kind != catalog.KindAddon && !builtNative(p) {
 		return catalog.Build{}, http.StatusAccepted, "builds of " + string(p.Kind) + " projects are not ready yet"
 	}

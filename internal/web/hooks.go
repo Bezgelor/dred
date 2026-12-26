@@ -137,6 +137,10 @@ func (s *Server) githubHook(w http.ResponseWriter, r *http.Request) {
 		writeHookReply(w, http.StatusNotFound, hookReply{Error: "no such project"})
 		return
 	}
+	if p.ArchivedAddon() {
+		writeHookReply(w, http.StatusAccepted, hookReply{Skipped: "This addon is archived."})
+		return
+	}
 	if mirrored(p) {
 		if _, path, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(p.Repo, "https://"), "http://"), "/"); !strings.EqualFold(path, ev.Repository.FullName) {
 			writeHookReply(w, http.StatusConflict, hookReply{Error: "this project mirrors " + p.Repo + ", not " + ev.Repository.FullName})

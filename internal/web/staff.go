@@ -27,6 +27,7 @@ var (
 )
 
 type projectForm struct {
+	ArchiveReason                                                                                                           string
 	Host                                                                                                                    string // "forge": keep the source in a new repository on DRED's forge
 	ID, Kind, Name, Author, Summary, Description, License, SourceURL, IssuesURL, DiscordURL, ExternalURL, Categories, State string
 	Error                                                                                                                   string
@@ -166,6 +167,9 @@ const maxProjectsPerAuthor = 10
 // listed or draft only (hiding is for moderators), and no more than a few.
 func (s *Server) checkNewProject(r *http.Request, p catalog.Project) error {
 	v := viewerFrom(r)
+	if p.ArchivedAddon() {
+		return errors.New("Create a listed addon or draft before archiving it.")
+	}
 	if v.Staff {
 		return nil
 	}
@@ -260,6 +264,10 @@ func (s *Server) uploadProject(w http.ResponseWriter, r *http.Request) (catalog.
 	}
 	if !s.privileged(r, p) {
 		s.errorPage(w, r, http.StatusForbidden, "Not your project", "Only a project's owners and DRED staff can upload releases to it.")
+		return p, false
+	}
+	if p.ArchivedAddon() {
+		s.errorPage(w, r, http.StatusConflict, "Archived addon", "Restore this addon before publishing another release.")
 		return p, false
 	}
 	if p.Kind == catalog.KindNative {
@@ -384,6 +392,9 @@ type refusal struct {
 // moderator (holdReasons). With a scanner configured the release first waits
 // in the scan queue (scanqueue.go).
 func (s *Server) publish(ctx context.Context, p catalog.Project, actor int64, addr string, in publishInput) (catalog.Release, *refusal, error) {
+	if p.ArchivedAddon() {
+		return catalog.Release{}, &refusal{http.StatusConflict, "This addon is archived."}, nil
+	}
 	m, err := addonzip.Inspect(in.Data)
 	if err != nil {
 		return catalog.Release{}, &refusal{http.StatusUnprocessableEntity, "The zip was refused: " + err.Error() + "."}, nil
@@ -450,7 +461,9 @@ func (s *Server) publish(ctx context.Context, p catalog.Project, actor int64, ad
 			return catalog.Release{}, &refusal{http.StatusServiceUnavailable, "Publishing is paused: the signing service is not answering. Try again shortly."}, nil
 		}
 	}
-	if rel, err = s.store.CreateRelease(ctx, rel); errors.Is(err, catalog.ErrConflict) {
+	if rel, err = s.store.CreateRelease(ctx, rel); errors.Is(err, catalog.ErrArchived) {
+		return catalog.Release{}, &refusal{http.StatusConflict, "This addon is archived."}, nil
+	} else if errors.Is(err, catalog.ErrConflict) {
 		return catalog.Release{}, &refusal{http.StatusConflict, "Version " + m.Version.String() + " already exists. Versions are never replaced: raise the version."}, nil
 	} else if err != nil {
 		return catalog.Release{}, nil, err
@@ -531,7 +544,7 @@ type editData struct {
 }
 
 func formFromProject(p catalog.Project) projectForm {
-	return projectForm{ID: p.ID, Kind: string(p.Kind), Name: p.Name, Author: p.Author, Summary: p.Summary, Description: p.Description, License: p.License,
+	return projectForm{ArchiveReason: p.ArchiveReason, ID: p.ID, Kind: string(p.Kind), Name: p.Name, Author: p.Author, Summary: p.Summary, Description: p.Description, License: p.License,
 		SourceURL: p.SourceURL, IssuesURL: p.IssuesURL, DiscordURL: p.DiscordURL, ExternalURL: p.ExternalURL, Categories: strings.Join(p.Categories, ", "), State: string(p.State)}
 }
 
@@ -564,7 +577,7 @@ func (s *Server) editSave(w http.ResponseWriter, r *http.Request) {
 	}
 	g := r.PostFormValue
 	lock := s.editLocked(r, p)
-	f := projectForm{ID: p.ID, Kind: string(p.Kind), Name: g("name"), Summary: g("summary"), Description: g("description"), License: g("license"),
+	f := projectForm{ArchiveReason: strings.TrimSpace(g("archive_reason")), ID: p.ID, Kind: string(p.Kind), Name: g("name"), Summary: g("summary"), Description: g("description"), License: g("license"),
 		Author: g("author"), SourceURL: g("source_url"), IssuesURL: g("issues_url"), DiscordURL: g("discord_url"), ExternalURL: g("external_url"), Categories: g("categories"), State: g("state")}
 	if lock {
 		f.State = string(p.State)
@@ -576,6 +589,21 @@ func (s *Server) editSave(w http.ResponseWriter, r *http.Request) {
 		f.Error = msg
 		shots, _ := s.store.Screenshots(r.Context(), p.ID)
 		s.renderEdit(w, r, status, editData{P: p, F: f, Lock: lock, Shots: shots})
+	}
+	action := g("archive_action")
+	if action != "" {
+		// This separate form never posts or overwrites the listing fields.
+		f = formFromProject(p)
+		switch {
+		case p.Kind == catalog.KindAddon && p.State == catalog.StateListed && action == "archive":
+			f.State = string(catalog.StateArchived)
+			f.ArchiveReason = strings.TrimSpace(g("archive_reason"))
+		case p.ArchivedAddon() && action == "restore":
+			f.State = string(catalog.StateListed)
+		default:
+			fail(http.StatusConflict, "This addon has changed. Reload the page and try again.")
+			return
+		}
 	}
 	np, err := f.validate(s.cfg.Bezgelor.Enabled)
 	if err != nil {
@@ -595,8 +623,29 @@ func (s *Server) editSave(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if p.State == catalog.StateListed && np.ArchivedAddon() && action != "archive" {
+		fail(http.StatusConflict, "This addon has changed. Reload the page to archive it.")
+		return
+	}
+	if p.ArchivedAddon() && !np.ArchivedAddon() && action != "restore" {
+		fail(http.StatusConflict, "This addon was archived. Reload the page to restore it.")
+		return
+	}
+	if np.ArchivedAddon() {
+		if utf8.RuneCountInString(f.ArchiveReason) > 500 {
+			fail(http.StatusUnprocessableEntity, "Keep the archive reason to 500 characters or fewer.")
+			return
+		}
+		np.ArchiveReason = f.ArchiveReason
+	}
 	np.Repo, np.Discovery = p.Repo, p.Discovery
-	switch err := s.store.UpdateProject(r.Context(), np); {
+	switch err := s.saveProject(r.Context(), p, np.State, func() error { return s.store.UpdateProject(r.Context(), np) }); {
+	case errors.Is(err, errArchiveForge):
+		fail(http.StatusServiceUnavailable, "DRED could not confirm the source repository change. The project was not saved. Try again shortly.")
+		return
+	case errors.Is(err, catalog.ErrConflict):
+		fail(http.StatusConflict, "This project has changed. Reload the page and try again.")
+		return
 	case errors.Is(err, catalog.ErrNameTaken):
 		fail(http.StatusUnprocessableEntity, nameTakenMsg)
 		return
@@ -604,9 +653,7 @@ func (s *Server) editSave(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	if np.State != p.State {
-		s.syncForge(r.Context(), p, np.State)
-	}
+
 	s.audit(r, viewerFrom(r).User.ID, "project.edit", "project:"+p.ID, changedFields(p, np))
 	http.Redirect(w, r, "/p/"+p.ID, http.StatusSeeOther)
 }
@@ -622,6 +669,7 @@ func changedFields(old, nw catalog.Project) string {
 	add("name", old.Name != nw.Name)
 	add("author", old.Author != nw.Author)
 	add("summary", old.Summary != nw.Summary)
+	add("archive reason", old.ArchiveReason != nw.ArchiveReason)
 	add("description", old.Description != nw.Description)
 	add("license", old.License != nw.License)
 	add("links", old.SourceURL != nw.SourceURL || old.IssuesURL != nw.IssuesURL || old.DiscordURL != nw.DiscordURL || old.ExternalURL != nw.ExternalURL)
