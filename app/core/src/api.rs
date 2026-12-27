@@ -181,6 +181,7 @@ struct ErrorBody {
 pub struct Client {
     base: String,
     http: reqwest::Client,
+    files: reqwest::Client,
 }
 
 impl Client {
@@ -195,7 +196,8 @@ impl Client {
             .connect_timeout(std::time::Duration::from_secs(15))
             .timeout(std::time::Duration::from_secs(300))
             .build()?;
-        Ok(Client { base, http })
+        let files = crate::download::client().https_only(base.starts_with("https://")).build()?;
+        Ok(Client { base, http, files })
     }
 
     pub fn base(&self) -> &str {
@@ -251,7 +253,7 @@ impl Client {
     }
 
     /// Downloads a release file, refusing anything larger than it claims or
-    /// than MAX_DOWNLOAD. The caller checks its hash and signature.
+    /// than MAX_DOWNLOAD. The caller also checks its signed record.
     pub async fn download(&self, f: &FileRef) -> Result<Vec<u8>> {
         if f.size > MAX_DOWNLOAD {
             return Err(Error::Refused(format!("{} is larger than the app downloads", f.name)));
@@ -259,18 +261,7 @@ impl Client {
         if self.base.starts_with("https://") && !f.url.starts_with("https://") {
             return Err(Error::Unsafe(format!("{} is not served over https", f.name)));
         }
-        let mut r = self.http.get(&f.url).send().await?;
-        if !r.status().is_success() {
-            return Err(Error::Server(r.status().as_u16(), format!("downloading {}", f.name)));
-        }
-        let mut out = Vec::with_capacity(f.size as usize);
-        while let Some(chunk) = r.chunk().await? {
-            out.extend_from_slice(&chunk);
-            if out.len() as u64 > f.size {
-                return Err(Error::Unsafe(format!("{} is larger than its release says", f.name)));
-            }
-        }
-        Ok(out)
+        crate::download::fetch(&self.files, &f.url, f.size, &f.sha256).await
     }
 }
 

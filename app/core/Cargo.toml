@@ -16,6 +16,7 @@ ed25519-dalek = "2"
 base64 = "0.22"
 hex = "0.4"
 dirs = "6"
+tokio = { version = "1", features = ["time"] }
 
 [dev-dependencies]
 tempfile = "3"

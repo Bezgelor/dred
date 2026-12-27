@@ -114,12 +114,16 @@ fn verified(path: &Path, key: Option<[u8; 32]>) -> Result<PathBuf> {
 
 // Fetch a signed bootstrap helper, never an URL or command supplied by a plugin.
 // The helper owns the much larger server installation, migrations and recovery.
-async fn fetch(part: &str, limit: u64) -> Result<Vec<u8>> {
+fn address(part: &str) -> Result<String> {
     let base = feed().ok_or_else(|| denied(UNAVAILABLE))?;
-    let url = format!("{}/{}/{}", base.trim_end_matches('/'), target(), part);
+    Ok(format!("{}/{}/{}", base.trim_end_matches('/'), target(), part))
+}
+
+async fn fetch(part: &str, limit: u64) -> Result<Vec<u8>> {
+    let url = address(part)?;
     let mut response = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(120))
+        .timeout(Duration::from_secs(30))
         .build()?
         .get(url)
         .send()
@@ -150,10 +154,8 @@ pub async fn install(root: &Path, reviewed: Distribution) -> Result<()> {
     if dest.try_exists()? {
         return Err(denied("Local Server is already installed."));
     }
-    let data = fetch(&m.helper_sha256, m.helper_size).await?;
-    if hex::encode(Sha256::digest(&data)) != m.helper_sha256 {
-        return Err(bad());
-    }
+    let http = crate::download::client().redirect(reqwest::redirect::Policy::none()).build()?;
+    let data = crate::download::fetch(&http, &address(&m.helper_sha256)?, m.helper_size, &m.helper_sha256).await?;
     fs::create_dir_all(root)?;
     let stage = root.join(format!("stage-{}-{}", std::process::id(), crate::state::now()));
     fs::create_dir(&stage)?;
