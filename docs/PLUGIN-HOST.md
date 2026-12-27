@@ -59,7 +59,7 @@ DRED stores the original signed package and settings under its per-user plugins 
 
 ## Native service handoff
 
-The [Bezgelor package](https://github.com/jrimmer/bezgelor/issues/3561)
+The [Bezgelor package](https://github.com/Bezgelor/bezgelor/issues/3561)
 runs the local database, server and launcher. Developer is present from
 installation. Check status reads the current state. Create test world needs
 confirmation and the selected client. It provisions an independent login

@@ -2,7 +2,7 @@
 
 **Proposal · 25 December 2026**
 
-**First plugin** — [Local Server](LOCAL-SERVER.md) for Bezgelor. [DRED tracking issue](https://github.com/Bezgelor/dred/issues/2) · [Bezgelor package work](https://github.com/jrimmer/bezgelor/issues/3561)
+**First plugin** — [Local Server](LOCAL-SERVER.md) for Bezgelor. [DRED tracking issue](https://github.com/Bezgelor/dred/issues/2) · [Bezgelor package work](https://github.com/Bezgelor/bezgelor/issues/3561)
 
 A player who just wants WildStar addons keeps the same app. A player who wants a private world opens **DRED Plugins**, chooses **Local Server**, reviews its permissions and selects **Install and enable**. Its icon appears below Addons. Opening it offers server setup. The Developer tab is always available. Opening it starts no work.
 
