@@ -29,6 +29,10 @@ updates yourself from **My Addons**. Background checks leave them pending and re
 in Activity. Windows may ask for approval more than once, including when creating a folder
 or restoring files after a cancelled operation.
 
+WSMod normally creates `Client64\wsmod` on first launch. Releases through 0.3.2 also put
+their licence and notices there. New builds use `Client64\WSMod-docs` for those files.
+When updating, check the new paths and approve the change. Your settings stay in `wsmod`.
+
 After installing WSMod, choose **Allow file creation** if prompted so the game can create
 and rotate its settings. You can choose **Later** and return to **Settings → Client folder →
 Allow WSMod settings**. This grants your Windows account permission to create files directly

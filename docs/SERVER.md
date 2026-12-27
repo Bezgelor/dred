@@ -308,8 +308,15 @@ onto the forge. A moderator must approve the resulting build before publication.
 [{"id": "some-mod", "name": "Some Mod", "author": "Its Maker", "license": "MIT", "summary": "...",
   "description": "Made by Its Maker, not by us. ...", "source_url": "https://...",
   "native": {"source": "https://github.com/owner/name", "recipe": "meson-mingw64", "client_build": 16042,
-             "files": ["build/version.dll -> version.dll", "LICENSE -> some-mod/LICENSE.txt"]}}]
+             "files": ["build/version.dll -> version.dll", "LICENSE -> some-mod-docs/LICENSE.txt"]}}]
 ```
+
+Keep documentation out of folders the mod creates at runtime. For WSMod, use
+`LICENSE -> WSMod-docs/LICENSE.txt` and
+`THIRD_PARTY_NOTICES.txt -> WSMod-docs/THIRD_PARTY_NOTICES.txt`. This lets WSMod
+create `Client64\wsmod` at first launch under the player's account. Changing these
+paths affects future builds only. Players upgrading from the old layout confirm the
+new paths in DRED before installation.
 
 ### Building a native mod by hand
 
