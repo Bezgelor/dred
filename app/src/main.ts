@@ -955,13 +955,55 @@ function changelog(releases: Release[]): Child[] {
 
 function gallery(p: Project): HTMLElement {
   const strip = el("div", "shots");
-  for (const s of p.screenshots) {
+  p.screenshots.forEach((s, index) => {
     const img = el("img") as HTMLImageElement;
     img.src = s.url;
-    img.alt = s.caption;
-    strip.append(el("figure", "", img, s.caption));
-  }
+    img.alt = s.caption || `Screenshot of ${p.name}`;
+    const thumb = el("button", "", img);
+    thumb.setAttribute("aria-haspopup", "dialog");
+    thumb.onclick = () => viewScreenshot(p, index);
+    strip.append(el("figure", "", thumb, s.caption && el("figcaption", "", s.caption)));
+  });
   return strip;
+}
+
+function viewScreenshot(p: Project, index: number): void {
+  const viewer = document.createElement("dialog");
+  viewer.className = "viewer";
+  viewer.setAttribute("aria-label", `${p.name} screenshots`);
+  const img = document.createElement("img");
+  const caption = el("p");
+  const count = el("span");
+  count.setAttribute("aria-live", "polite");
+  const total = p.screenshots.length;
+  function change(step: number): void {
+    index = (index + step + total) % total;
+    const shot = p.screenshots[index];
+    img.src = shot.url;
+    img.alt = shot.caption || `Screenshot of ${p.name}`;
+    count.textContent = `${index + 1} / ${total}`;
+    caption.textContent = shot.caption;
+  }
+  function control(label: string, symbol: string, action: () => void): HTMLElement {
+    const b = el("button", "", symbol);
+    b.setAttribute("aria-label", label);
+    b.onclick = action;
+    return b;
+  }
+  const bar = el("div", "viewer-bar", control("Close screenshot", "×", () => viewer.close()), count);
+  if (total > 1) bar.append(control("Previous screenshot", "‹", () => change(-1)), control("Next screenshot", "›", () => change(1)));
+  viewer.append(bar, img, caption);
+  viewer.onkeydown = (e) => {
+    if (e.key === "ArrowLeft") change(-1);
+    else if (e.key === "ArrowRight") change(1);
+    else if (e.key === "Escape") viewer.close();
+    else return;
+    e.preventDefault();
+  };
+  viewer.onclose = () => viewer.remove();
+  change(0);
+  document.body.append(viewer);
+  viewer.showModal();
 }
 
 function versionRow(p: Project, r: Release, have: Installed | Mod | undefined): HTMLElement {

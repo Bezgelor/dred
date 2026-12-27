@@ -273,3 +273,18 @@ code{font:12px ui-monospace,Consolas,monospace;color:var(--warn);user-select:all
 .local input,.local select{border:1px solid var(--line);background:var(--iron);padding:8px;border-radius:3px;min-width:0}
 .local pre{white-space:pre-wrap;overflow-wrap:anywhere}
 #plugin-options>.btn,.local-card>.btn,.local-card>.chip{align-self:flex-start}
+
+.shots button{display:block;border:0;padding:0;background:none;cursor:zoom-in}
+.shots button:hover img,.shots button:focus-visible img{border-color:var(--orange2)}
+.shots figcaption{margin-top:4px;overflow-wrap:anywhere}
+.viewer{margin:auto;padding:0;width:fit-content;max-width:96vw;max-height:96vh;background:var(--iron2);color:#e4e1d8;border:1px solid var(--line);border-radius:5px;box-shadow:0 16px 60px #000b}
+.viewer::backdrop{background:#07090bef}
+.viewer[open]{display:flex;flex-direction:column}
+.viewer-bar{display:flex;align-items:center;gap:6px;padding:5px 7px;border-bottom:1px solid var(--line)}
+.viewer-bar span{margin:0 auto 0 6px;color:var(--steel2);font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.viewer-bar button{padding:0;width:40px;height:40px;cursor:pointer;border:1px solid var(--line);border-radius:4px;background:var(--iron3);color:inherit;font:24px/1 Arial,sans-serif}
+.viewer-bar button:hover,.viewer-bar button:focus-visible{border-color:var(--orange2);color:var(--orange2)}
+.viewer-bar button:first-child{order:1;margin-left:6px}
+.viewer img{display:block;min-height:0;max-width:100%;max-height:calc(96vh - 54px);object-fit:contain;background:#101214}
+.viewer p{flex:none;width:0;min-width:100%;padding:10px 14px;max-height:22vh;overflow:auto;overflow-wrap:anywhere;font-size:14px;line-height:1.4;color:var(--steel2)}
+.viewer p:empty{display:none}

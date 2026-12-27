@@ -7,3 +7,19 @@
 <div class="picker" id="category-picker" data-max="5"><input id="categories" name="categories" value="{{.Categories}}" placeholder="ui, quests" autocomplete="off" aria-describedby="categories-hint"></div>
 <template id="known-categories">{{range .Known}}<i data-n="{{.N}}">{{.Name}}</i>{{end}}</template>
 <p class="hint" id="categories-hint">Up to five. Players browse by these, so prefer one that is there already.</p>{{end}}
+
+{{define "screenshot-viewer"}}
+<dialog class="viewer" aria-label="Screenshots">
+  <div class="viewer-bar">
+    <button type="button" aria-label="Close screenshot" autofocus>×</button>
+    <span aria-live="polite"></span>
+    {{if gt (len .) 1}}
+    <button type="button" aria-label="Previous screenshot">‹</button>
+    <button type="button" aria-label="Next screenshot">›</button>
+    {{end}}
+  </div>
+  <img alt="">
+  <p></p>
+</dialog>
+<script src="/static/gallery.js" defer></script>
+{{end}}

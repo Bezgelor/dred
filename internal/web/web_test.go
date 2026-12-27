@@ -3539,7 +3539,7 @@ func TestScreenshots(t *testing.T) {
 		return b.do(req)
 	}
 
-	if _, body := anon.get("/p/shown"); !strings.Contains(body, `<a href="#description">Overview</a><a href="#versions">Versions</a>`) || strings.Contains(body, `id="screenshots"`) {
+	if _, body := anon.get("/p/shown"); !strings.Contains(body, `<a href="#description">Overview</a><a href="#versions">Versions</a>`) || strings.Contains(body, `id="screenshots"`) || strings.Contains(body, `/static/gallery.js`) {
 		t.Error("an empty Gallery should be hidden")
 	}
 	secret := "taken at 51.5N 0.1W"
@@ -3571,6 +3571,10 @@ func TestScreenshots(t *testing.T) {
 		t.Errorf("the project page does not show it:\n%s", body)
 	} else if !strings.Contains(body, `<a href="#description">Overview</a><a href="#screenshots">Gallery</a><a href="#versions">Versions</a>`) {
 		t.Error("the Gallery link should follow Overview")
+	} else if !strings.Contains(body, `<a href="`+screenshotPath(shots[0])+`"`) ||
+		!strings.Contains(body, `<dialog class="viewer"`) || !strings.Contains(body, `aria-label="Close screenshot"`) ||
+		!strings.Contains(body, `src="/static/gallery.js"`) {
+		t.Error("expected a screenshot viewer with a direct image link as fallback")
 	}
 	if _, body := anon.get("/api/v1/projects/shown"); !strings.Contains(body, `"url": "`+a.srv.URL+screenshotPath(shots[0])+`"`) {
 		t.Errorf("the API does not list it:\n%s", body)
