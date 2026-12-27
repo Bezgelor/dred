@@ -222,19 +222,25 @@ async function walk() {
 
   console.log("Every screen");
   computer();
-  if (process.platform === "linux") {
-    const {publicKey,privateKey} = crypto.generateKeyPairSync("ed25519");
-    env.DRED_DEV_RUNTIME_PUBLIC_KEY = publicKey.export({type:"spki",format:"der"}).subarray(-32).toString("base64");
-    env.DRED_DEV_RUNTIME_FEED = server.base + "/runtime";
-    publishServer = version => {
-    const helper = Buffer.from(fs.readFileSync(path.join(here, "local-helper.cjs"),"utf8").replaceAll("1.2.9",version));
-    const sum = crypto.createHash("sha256").update(helper).digest("hex");
-    const manifest = Buffer.from(JSON.stringify({target:"linux-x86_64", protocol:1, version, min_dred:"0.2.0",
-      client_build:16042, helper_sha256:sum, helper_size:helper.length}));
-    server.runtime({ "manifest.json":manifest, "manifest.sig":crypto.sign(null,manifest,privateKey), [sum]:helper });
-    };
-    publishServer("1.2.9");
+  const target = windows ? "windows-x86_64" : "linux-x86_64";
+  const {publicKey, privateKey} = crypto.generateKeyPairSync("ed25519");
+  env.DRED_DEV_RUNTIME_PUBLIC_KEY = publicKey.export({type:"spki",format:"der"}).subarray(-32).toString("base64");
+  env.DRED_DEV_RUNTIME_FEED = server.base + "/runtime";
+  const helpers = new Map();
+  for (const version of ["1.2.9", "1.2.10"]) {
+    execFileSync("cargo", ["build", "--locked", "-p", "dred-core", "--example", "walk_server"], {
+      cwd: app, stdio: "inherit", env: { ...process.env, DRED_WALK_VERSION: version },
+    });
+    helpers.set(version, fs.readFileSync(path.join(path.dirname(exe), "examples", windows ? "walk_server.exe" : "walk_server")));
   }
+  publishServer = version => {
+    const helper = helpers.get(version);
+    const sum = crypto.createHash("sha256").update(helper).digest("hex");
+    const manifest = Buffer.from(JSON.stringify({target, protocol:1, version, min_dred:"0.2.0",
+      client_build:16042, helper_sha256:sum, helper_size:helper.length}));
+    server.runtime(target, { "manifest.json":manifest, "manifest.sig":crypto.sign(null,manifest,privateKey), [sum]:helper });
+  };
+  publishServer("1.2.9");
   write(path.join(addons, "FieldKit", "toc.xml"), "x");
   write(path.join(addons, "Ledger", "mine.lua"), "custom");
   write(path.join(addons, "ManualKit", "mine.lua"), "keep this");

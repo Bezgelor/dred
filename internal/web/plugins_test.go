@@ -40,15 +40,19 @@ func TestPluginRelease(t *testing.T) {
 	if len(list.Projects) != 1 || list.Projects[0].Kind != "plugin" {
 		t.Fatalf("projects: %+v", list)
 	}
+	if _, body := b.get("/"); !strings.Contains(body, `href="/projects?kind=plugin">DRED Plugins</a>`) {
+		t.Error("missing DRED Plugins link on the home page")
+	}
 	var versions struct{ Releases []apiRelease }
 	apiGet(t, b, "/api/v1/projects/local-server/releases", 200, &versions)
 	if len(versions.Releases) != 1 || versions.Releases[0].Channel != "beta" || versions.Releases[0].MinDred != "0.2.0" || versions.Releases[0].Signed == nil {
 		t.Fatalf("releases: %+v", versions)
 	}
 	for path, want := range map[string]string{
-		"/projects?kind=plugin":   "Bezgelor Server",
-		"/p/local-server":         "DRED Plugins",
-		"/p/local-server/v/1.0.0": "DRED 0.2.0",
+		"/projects?kind=plugin&view=cards": "DRED 0.2.0+",
+		"/projects?kind=plugin":            "Bezgelor Server",
+		"/p/local-server":                  "DRED Plugins",
+		"/p/local-server/v/1.0.0":          "DRED 0.2.0",
 	} {
 		resp, body := b.get(path)
 		if resp.StatusCode != 200 || !strings.Contains(body, want) || (path != "/p/local-server/v/1.0.0" && !strings.Contains(body, ">Beta</span>")) {

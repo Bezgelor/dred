@@ -146,8 +146,8 @@ export async function serve(told) {
   base = `http://127.0.0.1:${server.address().port}`;
   return {
     base, key,
-    runtime: parts => {
-      for (const [name, data] of Object.entries(parts)) files["/runtime/linux-x86_64/" + name] = data;
+    runtime: (target, parts) => {
+      for (const [name, data] of Object.entries(parts)) files["/runtime/" + target + "/" + name] = data;
     },
     withdraw: () => Object.assign(releases["soft-light"][0], { state: "withdrawn", withdrawn_reason: "It crashed on log-in." }),
     breakFiles: (b) => void (broken = b),

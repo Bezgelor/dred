@@ -443,6 +443,7 @@ async function plugins() {
   check(view("Create test world").disabled && await denied(), "opening Developer activated test tools");
   view("Overview").click();
   const runtime = (await call("overview")).runtime_offered;
+  check(runtime, "signed test runtime is missing");
   if (runtime) {
     view("Get server helper").click();
     (await until("confirm helper", () => button("dialog","Install helper"))).click();
