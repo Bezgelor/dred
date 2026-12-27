@@ -41,6 +41,10 @@ impl Plugins {
 }
 
 #[tauri::command]
+pub async fn open_launcher(app: State<'_, App>, project: String) -> Answer<()> {
+    app.plugins.host.lock().await.open_launcher(&app.api, &project).await.map_err(text)
+}
+#[tauri::command]
 pub async fn review_plugin(app: State<'_, App>, id: String, version: String) -> Answer<Manifest> {
     app.plugins.host.lock().await.review(&app.api, &id, &version).await.map_err(text)
 }

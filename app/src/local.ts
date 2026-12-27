@@ -84,6 +84,16 @@ export function pluginView(m: Manifest, view: View, render: () => void): HTMLEle
     if (working || !box.isConnected) return;
     const op = c.op;
     switch (op) {
+      case "open_launcher":
+        log("Opening " + m.name + "…");
+        working = true;
+        try {
+          await call("open_launcher", {project});
+        } finally {
+          working = false;
+        }
+        log("Started " + m.name + ".", "ok");
+        return;
       case "settings": show("settings"); return;
       case "install_runtime": return installHelper(project);
       case "check_updates": await checkServer(true); await refreshApp(); return;
@@ -119,7 +129,7 @@ export function pluginView(m: Manifest, view: View, render: () => void): HTMLEle
       case "fields": return el("div", "scenario", ...kids());
       case "button": {
         const b = button(c.label, c.primary ? "btn" : "btn ghost", () => send(c,point));
-        b.disabled = working || (!["status","test_status","settings","install_runtime","check_updates","export_report"].includes(c.op) && !supports(c.op));
+        b.disabled = working || (!["open_launcher","status","test_status","settings","install_runtime","check_updates","export_report"].includes(c.op) && !supports(c.op));
         if (b.disabled) b.title = "Unavailable in the current state";
         return b;
       }

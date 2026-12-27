@@ -45,3 +45,26 @@ func TestRuntimeFeed(t *testing.T) {
 		}
 	}
 }
+
+func TestLauncherAssets(t *testing.T) {
+	dir := t.TempDir()
+	b := newApp(t, func(c *config.Config) { c.DataDir = dir }).browser()
+	root := filepath.Join(dir, "runtimes", "launcher")
+	if err := os.MkdirAll(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	digest := strings.Repeat("1", 64)
+	alias := strings.Repeat("2", 64)
+	if err := os.WriteFile(filepath.Join(root, digest), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(digest, filepath.Join(root, alias)); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]int{digest: 200, alias: 404, "source.tgz": 404, "manifest.json": 404, strings.Repeat("a", 64): 404} {
+		resp, body := b.get("/runtimes/launcher/" + name)
+		if resp.StatusCode != want || (body == "fixture") != (want == 200) {
+			t.Errorf("%q: %d", name, resp.StatusCode)
+		}
+	}
+}

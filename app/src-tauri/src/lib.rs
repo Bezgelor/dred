@@ -431,6 +431,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             overview,
             plugins::review_plugin,
+            plugins::open_launcher,
             plugins::activate_plugin,
             plugins::change_plugin,
             plugins::local_action,

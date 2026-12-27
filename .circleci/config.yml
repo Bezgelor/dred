@@ -131,6 +131,29 @@ jobs:
             foreach ($f in "app\window.png", "app\target\e2e\*\shots\*.png") { if (Test-Path $f) { Copy-Item $f shots } }
       - store_artifacts: {path: shots, destination: shots}
 
+      - run:
+          name: Check the pinned upstream WS Launcher on Windows
+          no_output_timeout: 30m
+          command: |
+            $ErrorActionPreference = "Stop"
+            $src = Join-Path $env:TEMP "ws-launcher-check"
+            New-Item -ItemType Directory $src | Out-Null
+            Set-Location $src
+            curl.exe -fsSL --retry 3 -o source.tgz https://codeload.github.com/chaosfox26/ws-launcher/tar.gz/8a39ab77f6c859c6a352d6acb5b44d9d7f572153
+            if ($LASTEXITCODE -or (Get-FileHash source.tgz).Hash -ne "14ef17ff37ec0def2ff96a3a7f1b2f51c660471421a2aa12b249d02e434d4c7f") { throw "Unexpected source archive" }
+            tar.exe -xf source.tgz --strip-components 1
+            if ($LASTEXITCODE) { throw "Cannot unpack launcher" }
+            Set-Location launcher-rs
+            $toolchain = "1.100.1-x86_64-pc-windows-msvc"
+            rustup toolchain install $toolchain --profile minimal
+            if ($LASTEXITCODE) { throw "WS Launcher toolchain unavailable" }
+            $env:RUSTUP_TOOLCHAIN = $toolchain
+            cargo build --locked -p wslauncher --bin WSLauncher
+            if ($LASTEXITCODE) { throw "WS Launcher build failed" }
+            $test = [Diagnostics.Process]::Start((Resolve-Path ".\target\debug\WSLauncher.exe").Path, "--self-check")
+            if (-not $test.WaitForExit(120000) -or $test.ExitCode -ne 0) { throw "WS Launcher self-check failed" }
+            Write-Output "WS Launcher native self-check passed"
+
   # An AppImage carries the libraries of the system it is built on and runs on that system's glibc or
   # a newer one, so it is built on an old Ubuntu: 2.35 covers the Steam Deck and Debian 12.
   linux-app:

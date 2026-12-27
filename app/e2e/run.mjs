@@ -184,6 +184,10 @@ async function walk() {
   let tell;
   let publishServer;
   const server = await serve((m) => tell(m));
+  const portable = path.join(data, "plugins", "ws-launcher");
+  const launcher = windows ? "WSLauncher.exe" : "WSLauncher";
+  const probe = path.join(path.dirname(exe), "examples", windows ? "walk_launcher.exe" : "walk_launcher");
+  execFileSync("cargo", ["build","--locked","-p","dred-core","--example","walk_launcher"], {cwd:app,stdio:"inherit"});
   const start = async (t) => void (tell = t);
   const on = async (m, exe) => {
     if (m === "cancelled" || m === "restored") {
@@ -211,6 +215,27 @@ async function walk() {
     if (m === "mod adopted") return assert.equal(fs.statSync(manual).mtimeMs, modified, "adoption replaced the DLL");
     if (m === "mod on") return assert.equal(fs.statSync(path.join(client, "version.dll")).size, 420000);
     if (m === "mod off") return assert(!has(client, "version.dll"), "a mod that is off is still in place");
+    if (m === "add launcher") {
+      write(path.join(portable,"data","config.json"), JSON.stringify({ServerMode:"custom",Host:"localhost",Look:"bezgelor"}));
+      return server.launcher(launcher,fs.readFileSync(probe));
+    }
+    if (m === "launcher idle") return assert(!has(portable,launcher), "launcher installed without an explicit open");
+    if (m === "launcher started") {
+      for (let n=0;n<120 && !has(portable,"data","started");n++) await sleep(100);
+      assert(has(portable,"data","started"),"launcher did not start");
+      assert.equal(hash(path.join(portable,launcher)),hash(probe));
+      const prefs=JSON.parse(fs.readFileSync(path.join(portable,"data","config.json")));
+      assert.equal(prefs.Look,"bezgelor");
+      assert.equal(prefs.ServerMode,"custom");
+      assert.equal(prefs.Host,"localhost");
+      assert(has(portable,"source.tgz") && has(portable,"LICENSE") && has(portable,"THIRD-PARTY-NOTICES.txt"));
+      return;
+    }
+    if (m === "launcher removed") {
+      assert(has(portable,"data","config.json"));
+      assert(!has(portable,launcher) && has(portable,"data","started"),"remove must keep launcher data");
+      return;
+    }
     if (m === "new server") return publishServer("1.2.10");
     if (m === "withdraw") return server.withdraw();
     if (m === "break files" || m === "mend files") return server.breakFiles(m === "break files");

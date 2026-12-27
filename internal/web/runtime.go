@@ -54,3 +54,34 @@ func (s *Server) runtimeFile(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", mime)
 	http.ServeContent(w, r, name, info.ModTime(), f)
 }
+
+// launcherFile serves only staged, content-addressed portable files. The signed
+// plugin contains the allowed names, exact lengths and digests.
+func (s *Server) launcherFile(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !runtimeDigest.MatchString(name) {
+		s.notFound(w, r)
+		return
+	}
+	root, err := os.OpenRoot(filepath.Join(s.cfg.DataDir, "runtimes", "launcher"))
+	if err != nil {
+		s.notFound(w, r)
+		return
+	}
+	defer root.Close()
+	info, err := root.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > 128<<20 {
+		s.notFound(w, r)
+		return
+	}
+	file, err := root.Open(name)
+	if err != nil {
+		s.notFound(w, r)
+		return
+	}
+	defer file.Close()
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", "attachment")
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	http.ServeContent(w, r, name, info.ModTime(), file)
+}

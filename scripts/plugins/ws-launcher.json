@@ -1,0 +1,89 @@
+{
+  "kind": "plugin",
+  "id": "com.bezgelor.ws-launcher",
+  "project": "ws-launcher",
+  "version": "0.1.0",
+  "hostApi": 2,
+  "minDred": "0.2.2",
+  "targets": [
+    "windows-x86_64",
+    "linux-x86_64"
+  ],
+  "name": "WS Launcher",
+  "icon": "",
+  "service": "com.chaosfox26.launcher",
+  "protocol": 1,
+  "author": "chaosfox26",
+  "source": "https://github.com/chaosfox26/ws-launcher/tree/8a39ab77f6c859c6a352d6acb5b44d9d7f572153",
+  "license": "AGPL-3.0-only",
+  "description": "Install WildStar and choose a server in WS Launcher.",
+  "overview": "Open chaosfox26’s WS Launcher from DRED. The first launch downloads a verified build for this computer, the corresponding source and licence notices. The launcher runs in its own window and keeps its own settings.\n\nDRED packages the upstream project unchanged. Report launcher issues to the upstream project and DRED integration issues to DRED.",
+  "changelog": "Test wrapper for WS Launcher v0.1, built from unchanged upstream source.",
+  "removal": "Close WS Launcher first. Removing the plugin keeps your game and portable launcher data.",
+  "permissions": [
+    "launcher.open"
+  ],
+  "optionalPermissions": [],
+  "files": {
+    "WSLauncher": {
+      "size": 42349872,
+      "sha256": "9a42ed0f77f34ba82041deb3c0f3470d2c6857d1becec24264a06d7a179b2dab"
+    },
+    "WSLauncher.exe": {
+      "size": 18969088,
+      "sha256": "d0cbe55d6174bba9764ad440bc8e92e329f56d0eef3034004f22dc8f26f08e02"
+    },
+    "source.tgz": {
+      "size": 5468257,
+      "sha256": "14ef17ff37ec0def2ff96a3a7f1b2f51c660471421a2aa12b249d02e434d4c7f"
+    },
+    "LICENSE": {
+      "size": 34019,
+      "sha256": "e759409d48ed8c7d1710186d8180a602bd81bfe1d7cb6713c780e761534648c9"
+    },
+    "THIRD-PARTY-NOTICES.txt": {
+      "size": 663949,
+      "sha256": "492fe1f6fa509ad1084e3ed3d33e252a3906e210cb07f889fb4b90e4e6ab4480"
+    }
+  },
+  "views": [
+    {
+      "id": "launcher",
+      "label": "Launcher",
+      "scope": "personal",
+      "body": [
+        {
+          "type": "panel",
+          "label": "Play WildStar",
+          "children": [
+            {
+              "type": "text",
+              "label": "On first launch, DRED downloads a verified copy of WS Launcher and its source. Your game files stay where you put them."
+            },
+            {
+              "type": "button",
+              "op": "open_launcher",
+              "label": "Open WS Launcher",
+              "primary": true
+            },
+            {
+              "type": "text",
+              "label": "In WS Launcher, click the gear. Server chooses where you play. Look changes the logo and icon."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "settings",
+      "label": "Settings",
+      "scope": "personal",
+      "body": [
+        {
+          "type": "text",
+          "label": "Change game and server preferences in the launcher window. Close the launcher before updating or removing the plugin."
+        }
+      ]
+    }
+  ]
+}

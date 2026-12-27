@@ -530,6 +530,25 @@ async function plugins() {
   button("#plugin-options","Remove").click();
   (await until("remove confirmation", () => button("dialog","Remove"))).click();
   await until("plugin removed", () => !rail() && !button("#plugin-options", "Remove"));
+  await tell("add launcher");
+  button("#plugin-options", "Browse DRED Plugins").click();
+  const listingWS = await until("launcher in catalogue", () => browsed("WS Launcher"));
+  within(listingWS, "Install beta").click();
+  (await until("launcher review", () => button("dialog", "Install and enable"))).click();
+  const open = await until("launcher controls", () => view("Open WS Launcher"));
+  await tell("launcher idle");
+  await picture("launcher");
+  open.click();
+  await until("launcher acknowledged", () => said("Started WS Launcher."));
+  await tell("launcher started");
+  document.querySelector("[data-rail=settings]").click();
+  button("#plugin-options","Disable").click();
+  await until("launcher disabled", () => button("#plugin-options","Enable"));
+  check(await call("open_launcher",{project:"ws-launcher"}).then(()=>false,()=>true), "disabled launcher ran");
+  button("#plugin-options","Remove").click();
+  (await until("remove launcher", () => button("dialog","Remove"))).click();
+  await until("launcher gone", () => !button("#plugin-options","Remove"));
+  await tell("launcher removed");
 }
 
 try {

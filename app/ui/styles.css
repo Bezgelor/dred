@@ -58,7 +58,10 @@ button,input{font:inherit;color:inherit}
 .rail{background:var(--iron2);border-right:2px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:10px;padding:90px 0 14px}
 .rail .grow{flex:1}
 .ri{width:42px;height:42px;border-radius:6px;background:var(--iron3);border:1px solid var(--line);display:grid;place-items:center;color:var(--steel);position:relative;cursor:pointer}
-.ri.on{border-color:var(--orange);color:var(--orange2);box-shadow:inset 0 0 0 1px #e0762c55}
+/* Bridge the rail divider so the active tab opens into the content pane. */
+.ri.on{background:var(--iron);border-color:var(--orange);border-right:0;border-radius:6px 0 0 6px;color:var(--orange2)}
+.ri.on:after{content:"";position:absolute;left:100%;top:-1px;bottom:-1px;width:12px;background:var(--iron);border-block:1px solid var(--orange);pointer-events:none}
+.ri.on .b{z-index:1}
 .ri.on:before{content:"";position:absolute;left:-12px;top:5px;width:4px;height:30px;background:var(--orange)}
 .ri .b{position:absolute;top:-5px;right:-5px;background:var(--orange);color:#111;font:800 10px sans-serif;border-radius:3px;padding:1px 5px}
 .main{display:flex;flex-direction:column;min-height:0;min-width:0}

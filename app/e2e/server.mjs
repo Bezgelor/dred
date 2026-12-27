@@ -149,6 +149,18 @@ export async function serve(told) {
   base = `http://127.0.0.1:${server.address().port}`;
   return {
     base, key,
+    launcher: (exe, bytes) => {
+      const m = JSON.parse(fs.readFileSync(new URL("../../scripts/plugins/ws-launcher.json", import.meta.url)));
+      for (const name of Object.keys(m.files)) {
+        const body = name === exe ? bytes : Buffer.from("test " + name);
+        const sum = sha256(body);
+        files["/runtimes/launcher/" + sum] = body;
+        m.files[name] = {size:body.length,sha256:sum};
+      }
+      add(m.project, m.version, "beta", "2026-12-26T10:00:00Z", zip("plugin.json", JSON.stringify(m)), "ws-launcher.zip", {min_dred:m.minDred});
+      projects.push({id:m.project, name:m.name, author:m.author, kind:"plugin", categories:[], summary:m.description,
+        downloads:0, latest:{beta:m.version},updated_at:"2026-12-26T10:00:00Z"});
+    },
     runtime: (target, parts) => {
       for (const [name, data] of Object.entries(parts)) files["/runtime/" + target + "/" + name] = data;
     },

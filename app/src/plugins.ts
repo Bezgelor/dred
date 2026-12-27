@@ -13,6 +13,7 @@ export interface Installed {
 }
 
 const access: Record<string,string> = {
+  "launcher.open": "Download and open the signed package’s launcher as your user. This separate program can access your files and network.",
   "client.readSelected": "Read the game files you select to prepare server data.",
   "runtime.manage": "Install and run a verified server helper with your account’s rights.",
   "world.backup": "Create backups and restore your local world.",

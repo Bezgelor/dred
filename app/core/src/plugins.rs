@@ -14,6 +14,7 @@ use std::{
 };
 
 const MAX: u64 = 64 * 1024;
+mod launcher;
 pub const LOCAL: &str = "com.bezgelor.local";
 fn refuse(reason: &str) -> Error {
     Error::Refused(reason.into())
@@ -38,6 +39,8 @@ pub struct Manifest {
     targets: Vec<String>,
     name: String,
     icon: String,
+    #[serde(default)]
+    files: launcher::Files,
     pub service: String,
     protocol: u32,
     views: Vec<View>,
@@ -95,6 +98,12 @@ impl Control {
         }
         if matches!(self.kind.as_str(), "panel" | "row" | "text") {
             return self.op.is_empty();
+        }
+        if service == launcher::SERVICE {
+            return self.kind == "button"
+                && scope == "personal"
+                && !self.label.is_empty()
+                && self.op == "open_launcher";
         }
         if service != LOCAL {
             return false;
@@ -204,6 +213,7 @@ impl Manifest {
         let mut ids = std::collections::HashSet::new();
         if self.kind != "plugin"
             || self.host_api != 2
+            || (self.service != launcher::SERVICE && !self.files.is_empty())
             || self.project != r.project
             || self.version != r.version
             || self.min_dred != r.min_dred
@@ -227,6 +237,15 @@ impl Manifest {
             return Err(refuse("This plugin has an invalid identity, screen, action, host API or platform."));
         }
         match self.service.as_str() {
+            launcher::SERVICE
+                if self.protocol == 1
+                    && self.permissions == ["launcher.open"]
+                    && self.optional_permissions.is_empty()
+                    && launcher::valid(&self.files)
+                    && self.declares("open_launcher") =>
+            {
+                Ok(())
+            }
             LOCAL
                 if self.protocol == 1
                     && self.permissions
@@ -453,6 +472,9 @@ impl Host {
     pub fn change(&mut self, id: &str, action: Change) -> Result<()> {
         let path = self.path(id)?;
         if matches!(action, Change::Remove) {
+            if self.read(id)?.1.service == launcher::SERVICE {
+                launcher::remove(&self.root.join("ws-launcher"))?;
+            }
             fs::remove_file(path)?;
             return Ok(());
         }
