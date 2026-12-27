@@ -219,7 +219,11 @@ async function sortAndUpdate() {
   await sleep(1000);
   go("browse");
   set(byId("search-sort"), "name", "change");
-  await until("by name", () => document.querySelector("#browse-rows .nm").textContent.startsWith("Carbine"));
+  await until("by name", () => {
+    const names = all("#browse-rows .nm .name").map(node => node.textContent);
+    return names.includes("Carbine Lib") && names.includes("Bezgelor Server") &&
+      names.every((name, i) => !i || names[i - 1].localeCompare(name) <= 0);
+  });
   within(browsed("Treasure Ledger"), "Update").click();
   await until("one update left", () => byId("update-count").textContent === "1");
   button("#browse-rows", "Crafting").click();
