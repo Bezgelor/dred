@@ -58,7 +58,6 @@ func TestReleaseNotes(t *testing.T) {
 		"/release-notes": {
 			"Website 0.2.0", "DRED Plugins in Browse", "Website 0.1.2", "Custom sounds for addons", "Website 0.1.1", "Archive an addon", "Website 0.1.0",
 			"Desktop 0.1.2", "Desktop 0.1.1", "Desktop 0.1.0", `href="/get"`, `id="website-0.1.0"`, `id="desktop-0.1.2"`,
-			`Desktop 0.1.2</a><time datetime="2026-12-26">2026-12-26</time>`,
 		},
 		"/get": {"DRED_0.1.2_linux_amd64.AppImage", "DRED_0.1.2_windows_x64-setup.exe", `href="/release-notes#desktop-0.1.2"`, "0.1.1"},
 	} {
@@ -68,6 +67,14 @@ func TestReleaseNotes(t *testing.T) {
 				t.Errorf("%s missing %q", path, want)
 			}
 		}
+	}
+
+	_, desktop := b.get("/release-notes?product=desktop")
+	_, after, found := strings.Cut(desktop, `<article id="desktop-0.1.2">`)
+	entry, _, closed := strings.Cut(after, "</article>")
+	if !found || !closed || !strings.Contains(entry, `<time datetime="2026-12-26">2026-12-26</time>`) ||
+		!strings.Contains(entry, `data-copy-link="/release-notes#desktop-0.1.2"`) {
+		t.Error("desktop 0.1.2 needs its original date and direct link on filtered pages")
 	}
 
 	for _, tc := range []struct{ filter, want, absent string }{
