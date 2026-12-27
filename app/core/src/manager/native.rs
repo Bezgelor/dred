@@ -853,6 +853,49 @@ mod tests {
 
     const GAME: [&str; 2] = ["WildStar64.exe=game", "d3d11.dll=the game's"];
 
+    #[test]
+    fn wsmod_notices_leave_the_runtime_directory_to_the_game() {
+        let (mut f, client) = game();
+        let files: &[(&str, &[u8])] = &[
+            ("version.dll", b"mod"),
+            ("WSMod-docs/LICENSE.txt", b"license"),
+            ("WSMod-docs/THIRD_PARTY_NOTICES.txt", b"notice"),
+        ];
+        put(&mut f, "1.0.0", files).unwrap();
+        assert!(!client.join("wsmod").exists());
+        assert_eq!(
+            tree(&client),
+            with(&[
+                "version.dll=mod",
+                "WSMod-docs/",
+                "WSMod-docs/LICENSE.txt=license",
+                "WSMod-docs/THIRD_PARTY_NOTICES.txt=notice"
+            ])
+        );
+        f.m.remove_mod("kit").unwrap();
+        assert_eq!(tree(&client), with(&[]));
+
+        put(
+            &mut f,
+            "1.0.0",
+            &[("version.dll", b"old"), ("wsmod/LICENSE.txt", b"old"), ("wsmod/THIRD_PARTY_NOTICES.txt", b"old")],
+        )
+        .unwrap();
+        let settings = client.join("wsmod/settings.ini");
+        fs::write(&settings, "mine").unwrap();
+        let (r, data) = native(&f, "1.1.0", files);
+        assert!(!f.m.accepted("kit", &r, None));
+        f.m.install_mod_verified(&light(), &r, "release", &data).unwrap();
+        assert!(!client.join("wsmod/LICENSE.txt").exists());
+        assert!(!client.join("wsmod/THIRD_PARTY_NOTICES.txt").exists());
+        assert_eq!(fs::read(&settings).unwrap(), b"mine");
+        f.m.rollback_mod("kit").unwrap();
+        assert_eq!(fs::read(client.join("wsmod/LICENSE.txt")).unwrap(), b"old");
+        assert!(!client.join("WSMod-docs/LICENSE.txt").exists());
+        f.m.remove_mod("kit").unwrap();
+        assert_eq!(tree(&client), with(&["wsmod/", "wsmod/settings.ini=mine"]));
+    }
+
     fn with(more: &[&str]) -> Vec<String> {
         let mut v: Vec<String> = GAME.iter().chain(more).map(|s| s.to_string()).collect();
         v.sort();

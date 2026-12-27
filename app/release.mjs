@@ -1,4 +1,4 @@
-// Signs the app's built installers and writes the files DRED serves as the app's update feed
+// Signs the app's built installers and writes the GitHub assets and website manifest
 // (docs/SIGNING.md, "The app's own updates"). Run it on the computer that holds the
 // update key; the installers can be built elsewhere. A Windows installer gets its
 // Windows code signature first: that changes the file.
@@ -9,6 +9,8 @@
 // The signature is checked against the key built into the app before anything is
 // written to OUT_DIR, so a wrong key is found here and not by every player's app.
 
+import { installerName } from "./installer-name.mjs";
+import os from "node:os";
 import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -48,7 +50,7 @@ if (!files.length) stop("usage: node release.mjs NOTES.txt OUT_DIR INSTALLER..."
 
 const source = fs.readFileSync(path.join(here, "src-tauri/src/update.rs"), "utf8");
 const key = constant(source, "KEY");
-const feed = "https://dred.bezgelor.com/app/latest.json";
+const feed = "https://dred.bezgelor.com/app/downloads.json";
 if (!key) stop("the app has no update key yet, so no copy of it would take this update");
 const version = fs.readFileSync(path.join(here, "Cargo.toml"), "utf8").match(/^version = "([^"]+)"/m)?.[1] ?? stop("no version in Cargo.toml");
 // What each system's app updates from, by the name Tauri gives the file.
@@ -57,18 +59,23 @@ for (const f of files) if (!systems[path.basename(f)]) stop(`${path.basename(f)}
 
 const notes = fs.readFileSync(notesFile, "utf8").trim();
 const platforms = {};
-const signed = files.map((file) => {
-  execFileSync("npx", ["tauri", "signer", "sign", "--app-version", version, path.resolve(file)], { cwd: here, stdio: ["inherit", "ignore", "inherit"] });
-  const name = path.basename(file);
+const stage = fs.mkdtempSync(path.join(os.tmpdir(), "dred-sign-"));
+process.on("exit", () => fs.rmSync(stage, { recursive: true, force: true }));
+const signed = files.map((bundle) => {
+  const system = systems[path.basename(bundle)];
+  const name = installerName(version, system);
+  const file = path.join(stage, name);
+  fs.copyFileSync(bundle, file);
+  execFileSync(process.execPath, [path.join(here, "node_modules/@tauri-apps/cli/tauri.js"), "signer", "sign", "--app-version", version, path.resolve(file)], { cwd: here, stdio: ["inherit", "ignore", "inherit"] });
   const data = fs.readFileSync(file);
   const signature = fs.readFileSync(`${file}.sig`, "utf8").trim();
   const comment = verify(key, signature, data);
   if (!comment.split("\t").includes(`version:${version}`)) stop("the signature does not name the version");
-  platforms[systems[name]] = { signature, url: new URL(name, feed).href };
+  platforms[system] = { signature, url: new URL(name, feed).href };
   return { name, data, signature };
 });
 
-// The feed goes last, so it never names a file that is not there.
+// The manifest goes last, so it never names a file that is not there.
 fs.mkdirSync(out, { recursive: true });
 for (const { name, data, signature } of signed) {
   fs.writeFileSync(path.join(out, name), data);
@@ -76,6 +83,6 @@ for (const { name, data, signature } of signed) {
   fs.writeFileSync(path.join(out, `${name}.sha256`), crypto.createHash("sha256").update(data).digest("hex") + "\n");
 }
 const latest = { version, notes, pub_date: new Date().toISOString(), platforms };
-fs.writeFileSync(path.join(out, "latest.json.new"), `${JSON.stringify(latest, null, 2)}\n`);
-fs.renameSync(path.join(out, "latest.json.new"), path.join(out, "latest.json"));
-console.log(`Signed DRED ${version}. Copy ${signed.map((f) => f.name).join(" and ")} to <data_dir>/app/ on the DRED host first, then latest.json.`);
+fs.writeFileSync(path.join(out, "downloads.json.new"), `${JSON.stringify(latest, null, 2)}\n`);
+fs.renameSync(path.join(out, "downloads.json.new"), path.join(out, "downloads.json"));
+console.log(`Signed DRED ${version}. Copy ${signed.map((f) => f.name).join(" and ")} to <data_dir>/app/ on the DRED host first, then downloads.json.`);

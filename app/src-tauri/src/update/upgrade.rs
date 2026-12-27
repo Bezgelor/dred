@@ -1,6 +1,14 @@
-//! Run only by e2e/upgrade.mjs on a disposable machine with 0.1.0 installed.
+//! Updater checks. Only e2e/upgrade.mjs runs the installation test.
 use super::*;
 use tauri_plugin_updater::UpdaterExt;
+
+#[test]
+fn publisher_key_and_installer_name_are_ready_for_praeco() {
+    Key::parse(KEY).expect("Praeco must accept the embedded publisher key");
+    // DRED 0.1.1 recognises the original Tauri names and trusts the previous key.
+    let expected = if cfg!(windows) { "DRED_1.2.3_windows_x64-setup.exe" } else { "DRED_1.2.3_linux_amd64.AppImage" };
+    assert_eq!(filename("1.2.3"), expected);
+}
 
 #[test]
 #[ignore = "installs the signed CI build over the previous installer"]

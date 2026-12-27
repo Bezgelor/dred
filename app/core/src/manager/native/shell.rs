@@ -272,7 +272,7 @@ fn grant_create(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-// Probe a file, not a directory. The latter must remain protected. Avoid
+// Once the folder exists WSMod only needs to create files here. Avoid
 // creating settings files ourselves, which would suppress WSMod's defaults.
 fn can_create(dir: &Path) -> bool {
     let probe = dir.join(format!(".dred-check-{}-{}", std::process::id(), nanos()));
@@ -282,6 +282,27 @@ fn can_create(dir: &Path) -> bool {
         .custom_flags(0x04000000) // DELETE_ON_CLOSE
         .open(probe)
         .is_ok()
+}
+
+fn needs_settings_access(client: &Path) -> bool {
+    let dir = client.join("wsmod");
+    match dir.try_exists() {
+        Ok(true) => match pin(&dir) {
+            Ok(_pins) => !can_create(&dir),
+            Err(_) => false,
+        },
+        Ok(false) => {
+            // WSMod makes its own directory on first launch. Windows can grant
+            // file and directory creation independently. Probe without writing.
+            let Ok(_pins) = pin(client) else { return false };
+            fs::OpenOptions::new()
+                .access_mode(0x04) // FILE_ADD_SUBDIRECTORY
+                .custom_flags(0x02200000) // BACKUP_SEMANTICS | OPEN_REPARSE_POINT
+                .open(client)
+                .is_err()
+        }
+        Err(_) => false,
+    }
 }
 
 impl Manager {
@@ -297,15 +318,7 @@ impl Manager {
     }
 
     pub fn needs_wsmod_settings(&self) -> bool {
-        self.state.native("wsmod").is_some()
-            && self.state.client_dir.as_ref().is_some_and(|client| {
-                let dir = client.join("wsmod");
-                if dir.exists() {
-                    pin(&dir).is_ok() && !can_create(&dir)
-                } else {
-                    !can_create(client)
-                }
-            })
+        self.state.native("wsmod").is_some() && self.state.client_dir.as_deref().is_some_and(needs_settings_access)
     }
 
     pub fn allow_wsmod_settings(&self) -> Result<()> {
@@ -341,6 +354,40 @@ mod tests {
     }
 
     #[test]
+    fn wsmod_checks_folder_creation_only_until_first_launch() {
+        let root = tempfile::tempdir().unwrap();
+        let client = root.path().join("Client64");
+        let dir = client.join("wsmod");
+        fs::create_dir(&client).unwrap();
+        assert!(!needs_settings_access(&client));
+        assert!(!dir.exists());
+
+        // Restrict only this test directory, without inheritance or elevation.
+        let deny = |path: &Path, right: &str| {
+            assert!(std::process::Command::new("icacls.exe")
+                .arg(path)
+                .arg("/deny")
+                .arg(format!("*{}:({right})", account().unwrap()))
+                .status()
+                .unwrap()
+                .success());
+        };
+        deny(&client, "AD"); // add subdirectories
+        assert!(can_create(&client));
+        assert!(needs_settings_access(&client));
+        assert!(!dir.exists());
+        let other = root.path().join("OtherClient");
+        fs::create_dir(&other).unwrap();
+        deny(&other, "WD"); // add files
+        assert!(!needs_settings_access(&other));
+        let dir = other.join("wsmod");
+        fs::create_dir(&dir).unwrap();
+        assert!(!needs_settings_access(&other));
+        deny(&dir, "WD");
+        assert!(needs_settings_access(&other));
+    }
+
+    #[test]
     fn staged_file_must_still_match_and_stay_locked_during_approval() {
         let root = tempfile::tempdir().unwrap();
         let stage = Scratch::new(root.path(), "test").unwrap();
@@ -366,7 +413,7 @@ mod tests {
         fs::create_dir(&client).unwrap();
         fs::write(client.join("WildStar64.exe"), b"game").unwrap();
         let dll = client.join("version.dll");
-        let doc = client.join("wsmod/license.txt");
+        let doc = client.join("WSMod-docs/LICENSE.txt");
         for version in [b"one", b"two"] {
             let stage = Scratch::new(root.path(), "test").unwrap();
             let mut moves = vec![];
@@ -376,7 +423,7 @@ mod tests {
                 }
             }
             let mut incoming = vec![];
-            fs::create_dir_all(stage.0.join("new/wsmod")).unwrap();
+            fs::create_dir_all(stage.0.join("new/WSMod-docs")).unwrap();
             for to in [&dll, &doc] {
                 let rel = to.strip_prefix(&client).unwrap();
                 let from = stage.0.join("new").join(rel);
@@ -400,7 +447,7 @@ mod tests {
         apply(&client, &[(off.clone(), stage.0.join("old")), (doc.clone(), stage.0.join("notice"))], Some(stage), &[])
             .unwrap();
         assert!(!dll.exists() && !off.exists() && !doc.exists());
-        assert!(can_create(&client.join("wsmod")));
+        assert!(!client.join("wsmod").exists());
         assert_eq!(fs::read(client.join("WildStar64.exe")).unwrap(), b"game");
     }
 }

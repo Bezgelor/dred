@@ -172,7 +172,7 @@ func TestAllowlistAndPrograms(t *testing.T) {
 			t.Errorf("%s refused: %v", name, err)
 		}
 	}
-	for _, name := range []string{"x.exe", "x.dll", "x.so", "x.dylib", "x.beam", "x.sh", "x.bat", "x.ps1", "x.jar", "x.wav", "x.zip", ".hidden", "Makefile", "x.lua.exe", "x.js"} {
+	for _, name := range []string{"x.exe", "x.dll", "x.so", "x.dylib", "x.beam", "x.sh", "x.bat", "x.ps1", "x.jar", "x.mp3", "x.zip", ".hidden", "Makefile", "x.lua.exe", "x.js"} {
 		if _, err := Inspect(good(entry{name: "BezgelorFieldKit/" + name, body: "x"})); err == nil || !strings.Contains(err.Error(), "not an allowed file type") {
 			t.Errorf("%s: %v", name, err)
 		}

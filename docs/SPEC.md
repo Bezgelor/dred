@@ -356,7 +356,7 @@ Every upload runs these, in order, in a job that never runs the uploaded content
 |---|---|---|
 | Size limit (addons 20 MB, modules 10 MB, pictures and screenshots 5 MB each) | yes | yes |
 | Archive safety: no absolute paths, `..`, drive letters, symlinks, hard links or alternate data streams; every file inside an addon folder; no names that differ only in case; entry count and expanded size limits (zip bombs) | yes | yes |
-| Extension allowlist: `.lua`, `.xml`, `.tga`, `.png`, `.dds`, `.ttf`, `.txt`, `.md`, `.json`; anything else refuses the upload | yes | source files only (`.ex`, `.exs`, `.eex`, `.heex`, `.md`, `.json`, migrations); no `.beam`, no native code, no `@on_load`, no NIF or port |
+| Extension allowlist: `.lua`, `.xml`, `.tga`, `.png`, `.dds`, `.ttf`, `.wav` (validated mono or stereo integer PCM), `.txt`, `.md`, `.json`; anything else refuses the upload | yes | source files only (`.ex`, `.exs`, `.eex`, `.heex`, `.md`, `.json`, migrations); no `.beam`, no native code, no `@on_load`, no NIF or port |
 | Manifest: `toc.xml` parses, its `Name` matches the folder, its `Version` matches `dred.json` and the release; `APIVersion` recorded. A zip may hold several addon folders (an interface pack), at most 50, each with its own `toc.xml` that is also for the main folder's `APIVersion`; the main folder is the one with `dred.json`, or else the one whose name begins all the others', and its `toc.xml` gives the release its version | yes | `use Bezgelor.Module` manifest extracted with a parser, not by compiling |
 | Dependencies exist and are published | yes | yes (hex dependencies listed for review) |
 | Duplicate: the same file hash as another project's release | flag | flag |
@@ -568,7 +568,8 @@ WS Launcher may be dual-licensed or relicensed as its author needs.
 * Updates itself only with files signed by its own update key, which is not a release key (docs/SIGNING.md), and
   code-signed on Windows and macOS (decision 5: certificates bought before the first public release), failing closed.
   The signature covers the version, so an old file cannot be offered as a new one. DRED 0.1.0 checks `/app/latest.json` on
-  dred.bezgelor.com. From 0.1.1 Praeco checks stable releases of `Bezgelor/dred` on GitHub. The app asks before
+  dred.bezgelor.com. Leave that endpoint empty after the key change in 0.1.2. Players on 0.1.0 and 0.1.1
+  need one manual download from `/get`. From 0.1.1 Praeco checks stable releases of `Bezgelor/dred` on GitHub. The app asks before
   it installs and waits for any addon change to finish. The website's header always offers "Get the app", a page
   with the installers the feed names, the visitor's system first. Before the first feed it offers the newest installers
   in the folder, and with none it says the app is not ready. On Linux only the AppImage updates itself: a package

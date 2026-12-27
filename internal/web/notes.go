@@ -16,6 +16,9 @@ type releaseNote struct {
 // Keep each list newest first. The website ships with the server. Desktop
 // releases appear only once the corresponding downloads are available.
 var websiteNotes = []releaseNote{
+	{"Website", "0.1.2", "2026-12-26", "Custom sounds for addons", []string{
+		"Addon authors can include mono or stereo PCM WAV alerts. DRED checks the audio format and file length on upload. Existing desktop installations can use these addons.",
+	}},
 	{"Website", "0.1.1", "2026-12-25", "Archive an addon", []string{
 		"Use Edit to archive an addon and explain why. Its page and version history stay visible. DRED stops offering downloads and updates and makes hosted source read-only.",
 		"Restore the addon from the same page to offer its published versions again. Withdrawn versions stay withdrawn.",
@@ -34,7 +37,7 @@ var desktopNotes = []releaseNote{
 		"Local Server manages a private Bezgelor world on this computer. The server download is separate and needs WildStar build 16042.",
 		"Open Developer to create a separate test world, save snapshots and check local services. Opening the tab starts nothing.",
 	}},
-	{"Desktop", "0.1.2", "2026-12-23", "Install WSMod when WildStar is in Program Files", []string{
+	{"Desktop", "0.1.2", "2026-12-26", "Install WSMod when WildStar is in Program Files", []string{
 		"Windows can ask for approval when you install, update or remove a native mod. Run DRED normally.",
 		"Setup and Settings warn you when Windows protects the game folder. Start updates that need approval from My Addons. Background checks leave them pending and record the reason in Activity.",
 		"Choose Allow file creation to let WSMod save settings in its own folder. You can also do this later in Settings.",

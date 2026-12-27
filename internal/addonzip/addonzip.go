@@ -343,11 +343,11 @@ func readSmall(f *zip.File) ([]byte, error) {
 
 // The extension allowlist (spec 3.4). A few plain names with no extension are
 // let through because open licences ask for them.
-var allowedExt = map[string]bool{".lua": true, ".xml": true, ".tga": true, ".png": true, ".dds": true, ".ttf": true, ".txt": true, ".md": true, ".json": true}
+var allowedExt = map[string]bool{".lua": true, ".xml": true, ".tga": true, ".png": true, ".dds": true, ".ttf": true, ".wav": true, ".txt": true, ".md": true, ".json": true}
 
 var plainNames = map[string]bool{"LICENSE": true, "LICENCE": true, "COPYING": true, "README": true, "NOTICE": true, "CHANGELOG": true}
 
-const allowedList = ".lua .xml .tga .png .dds .ttf .txt .md .json, and LICENSE, README, COPYING, NOTICE, CHANGELOG"
+const allowedList = ".lua .xml .tga .png .dds .ttf .wav .txt .md .json, and LICENSE, README, COPYING, NOTICE, CHANGELOG"
 
 func allowedFile(name string) bool {
 	base := path.Base(name)
@@ -373,6 +373,14 @@ func checkContents(files map[string]*zip.File) error {
 		rc, err := files[n].Open()
 		if err != nil {
 			return fmt.Errorf("%q: %w", n, err)
+		}
+		if strings.EqualFold(path.Ext(n), ".wav") {
+			err := checkWAV(rc, files[n].UncompressedSize64)
+			rc.Close()
+			if err != nil {
+				return fmt.Errorf("%q: %w", n, err)
+			}
+			continue
 		}
 		head := make([]byte, 4)
 		k, _ := io.ReadFull(rc, head)
