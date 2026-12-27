@@ -1,4 +1,4 @@
-"""Apply the Linux preview changes to a fresh copy of a5befcbc, under Source/."""
+"""Apply the preview changes to a fresh copy of a5befcbc, under Source/."""
 from pathlib import Path
 
 
@@ -33,6 +33,39 @@ edit(entity, """if (scriptCollection != null)
 edit("Network.Internal/ServiceCollectionExtensions.cs", "o.Decorate<IPipeline>", """o.SetNumberOfWorkers(1);
                     o.SetMaxParallelism(1);
                     o.Decorate<IPipeline>""")
+
+# WildStar 16042 rejects movement control removal and quest deltas before
+# ServerChangeWorld. Keep the normal releases on subsequent teleports.
+edit("Game/Entity/Player.cs", """            SetControl(null);
+
+            // the platform""", """            // A character entering the world does not control a unit until after ServerChangeWorld.
+            if (ControlGuid.HasValue)
+                SetControl(null);
+
+            // the platform""")
+edit("Game/Quest/Quest.cs", """            player.Session.EnqueueMessageEncrypted(new ServerQuestStateChange
+            {
+                QuestId    = Id,
+                QuestState = State
+            });""", """            // On initial load ServerQuestInit supplies the current state after world entry.
+            if (player.Map != null)
+                player.Session.EnqueueMessageEncrypted(new ServerQuestStateChange
+                {
+                    QuestId    = Id,
+                    QuestState = State
+                });""")
+
+# Filter movement per recipient so players already in the world keep seeing it.
+visible = """                if (!includeSelf && (Guid == entity.Guid || ControllerGuid == entity.Guid))
+                    continue;
+
+"""
+send = "                player.Session.EnqueueMessageEncrypted(message);"
+edit("Game/Entity/WorldEntity.cs", visible + send, visible + """                // OnEnteredWorld synchronises movement once the client can accept it.
+                if (player.IsLoading && message is NexusForever.Network.World.Message.Model.ServerEntityCommand)
+                    continue;
+
+""" + send)
 
 # The upstream WebSocket console can issue admin commands without a login.
 edit("WorldServer/WorldServer.cs", """.ConfigureWebHostDefaults(wb =>

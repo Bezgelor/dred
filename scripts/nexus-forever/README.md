@@ -26,7 +26,9 @@ python3 -B scripts/nexus-forever/test_backups.py
 The build applies the changes in [prepare_source.py](prepare_source.py)
 to a temporary source tree. It disables the unauthenticated web console,
 serializes message processing to avoid duplicate character records and
-keeps the script manager available during shutdown. The map generator uses
+keeps the script manager available during shutdown. It also guards world
+entry on both platforms. The client receives initial quest state on entry
+and movement updates once it has loaded the world. The map generator uses
 [ClientArchive.cs](ClientArchive.cs) to read stored and LZMA assets with
 SharpCompress 0.48.0. The output includes the server, scripts, migration
 files and .NET runtime. No game installation is needed to build it.
@@ -61,10 +63,25 @@ node scripts/nexus-forever/preview.mjs app/target/debug/dred-app /tmp/nexus-loca
 3. Select **Start server**. Wait for **running** before connecting to
    `127.0.0.1`. **Show local login file** locates the generated account.
    Never reuse the password or share the file.
-4. Check that a character survives **Stop server** and another start.
+4. Check world entry with the graphical client as described below.
    Stop the world before closing DRED. The preview script prints the new
    profile directory and leaves it in place for inspection. Each invocation
    creates a new test account, world and signing key.
+
+### Check world entry with WildStar 16042
+
+Create a Novice character and enter The Nexus Virtuality. Wait for the
+action bar, move off the starting platform, then switch characters and
+select the same character again. Confirm the world loads and movement
+still works. Repeat after stopping and starting the server. A character
+record alone can survive a client crash during loading.
+
+If the client rejects a network message, check the private WorldServer
+trace for that login. Before `ServerChangeWorld`, look for an unexpected
+`ServerMovementControlRemove` (1593) or `ServerQuestStateChange` (860).
+While loading, check for `ServerEntityCommand` (1592) broadcasts before
+`ClientEnteredWorld`. Confirm that the server replies with
+`ServerPlayerEnteredWorld`.
 
 ### Back up and restore
 
