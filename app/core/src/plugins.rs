@@ -536,6 +536,8 @@ mod tests {
         let mut m: Manifest =
             serde_json::from_str(include_str!("../../../scripts/plugins/legacy/bezgelor-server.json")).unwrap();
         m.version = version.into();
+        // The host's own rules are the same on a system the server has no package for.
+        m.targets.push(format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH));
         if id != "bezgelor-server" {
             m.project = id.into();
             m.id = format!("com.bezgelor.{id}");
