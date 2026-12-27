@@ -38,6 +38,10 @@ var websiteNotes = []releaseNote{
 }
 
 var desktopNotes = []releaseNote{
+	{"Desktop", "0.2.2", "2026-12-27", "Downloads on slow connections", []string{
+		"Large downloads keep going on slow connections. If the connection drops, DRED retries automatically and resumes where the server allows it.",
+		"If retries fail, DRED shows how far the download got and points you to Activity → Export log.",
+	}},
 	{"Desktop", "0.2.1", "2026-12-26", "Screens that update with your plugins", []string{"Plugins can now bring their own tabs, controls and help text. DRED checks the requested permissions before enabling them.", "Update DRED before installing the Bezgelor Server beta. Search for Bezgelor Server in Browse and choose Install beta."}},
 	{"Desktop", "0.2.0", "2026-12-26", "DRED Plugins and the Bezgelor Server beta", []string{
 		"Find DRED Plugins in Browse. Review permissions before installing. Disable or remove a plugin from Settings.",

@@ -81,6 +81,18 @@ func TestReleaseNotes(t *testing.T) {
 	if _, body := b.get("/release-notes"); !strings.Contains(body, "Desktop 0.2.0") || !strings.Contains(body, "Open Developer") {
 		t.Error("missing Local Server notes")
 	}
+	put("DRED_0.2.2_windows_x64-setup.exe", "windows")
+	put("DRED_0.2.2_linux_amd64.AppImage", "linux")
+	if _, body := b.get("/release-notes"); strings.Contains(body, "Desktop 0.2.2") {
+		t.Error("staged files exposed the new notes before the offer changed")
+	}
+	put("downloads.json", `{"version":"0.2.2","platforms":{"windows-x86_64":{"url":"/app/DRED_0.2.2_windows_x64-setup.exe"},"linux-x86_64":{"url":"/app/DRED_0.2.2_linux_amd64.AppImage"}}}`)
+	_, body = b.get("/release-notes?product=desktop")
+	for _, want := range []string{`id="desktop-0.2.2"`, "Desktop 0.2.2", "resumes", "Export log", "Desktop 0.2.1"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("published desktop notes missing %q", want)
+		}
+	}
 }
 
 func TestReleaseHistory(t *testing.T) {
