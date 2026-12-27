@@ -907,6 +907,15 @@ func TestUploadDownloadAndAPI(t *testing.T) {
 	if resp, _ := staff.upload("bezgelor-field-kit", fieldKitZip(t, "1.2.0", "beta"), nil); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("beta upload: %d", resp.StatusCode)
 	}
+	for _, path := range []string{"/p/bezgelor-field-kit", "/p/bezgelor-field-kit/v/1.1.14"} {
+		_, body := a.browser().get(path)
+		if !strings.Contains(body, `data-copy-link="/p/bezgelor-field-kit/v/1.1.14"`) || !strings.Contains(body, `src="/static/copy-link.js`) || strings.Contains(body, `data-copy-link="/p/bezgelor-field-kit/v/1.1.14/download"`) {
+			t.Errorf("missing version permalink on %s", path)
+		}
+		if path == "/p/bezgelor-field-kit" && !strings.Contains(body, `data-copy-link="/p/bezgelor-field-kit/v/1.2.0"`) {
+			t.Error("missing beta permalink")
+		}
+	}
 	sum := sha256.Sum256(data)
 	wantSum := hex.EncodeToString(sum[:])
 

@@ -24,6 +24,12 @@ func TestReleaseNotes(t *testing.T) {
 			t.Errorf("%s lacks the website version or release notes link", path)
 		}
 	}
+	for _, path := range []string{"/release-notes", "/release-notes?product=website"} {
+		_, body := b.get(path)
+		if !strings.Contains(body, `data-copy-link="/release-notes#website-0.2.4"`) || !strings.Contains(body, `src="/static/copy-link.js`) || strings.Count(body, "data-copy-link=") != strings.Count(body, `<article id="`) {
+			t.Errorf("missing release links on %s", path)
+		}
+	}
 	dir := filepath.Join(data, "app")
 	if err := os.MkdirAll(dir, 0750); err != nil {
 		t.Fatal(err)

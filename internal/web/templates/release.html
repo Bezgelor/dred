@@ -1,6 +1,7 @@
 {{define "content"}}{{$p := .D.P}}{{$r := .D.R}}
 <p class="by"><a href="/p/{{$p.ID}}">{{$p.Name}}</a> / <a href="/p/{{$p.ID}}#versions">versions</a></p>
-<h1 style="margin:4px 0 10px">{{$p.Name}} {{$r.Version}}</h1>
+<div class="release-link release-title"><h1>{{$p.Name}} {{$r.Version}}</h1>{{template "copy-release" $r}}</div>
+<script src="/static/copy-link.js?v={{assets}}" defer></script>
 {{if $p.ArchivedAddon}}{{template "archive-notice" $p}}{{end}}
 {{if eq $r.State "withdrawn"}}<p class="banner bad">{{if $r.PublishedAt.IsZero}}Rejected{{else}}Withdrawn{{end}}{{with $r.WithdrawnReason}}: {{.}}{{end}}{{if not $p.ArchivedAddon}}. Use another version.{{end}}</p>
 {{else if eq $r.State "deleted"}}<p class="banner bad" id="deleted">{{$r.WithdrawnReason}}. Its file has been deleted; use another version.</p>

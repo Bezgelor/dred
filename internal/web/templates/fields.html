@@ -37,3 +37,10 @@
   </table>
 </section>
 {{end}}{{end}}
+
+{{define "copy-release"}}<button type="button" hidden class="copy-link" data-copy-link="/p/{{.ProjectID}}/v/{{.Version}}" aria-label="Copy link to version {{.Version}}" title="Copy link to version {{.Version}}">{{template "link-icon"}}</button>{{end}}
+
+{{define "link-icon"}}<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path class="chain" d="M9 15l6-6M8 10l-3 3a4.25 4.25 0 006 6l3-3M16 14l3-3a4.25 4.25 0 00-6-6l-3 3"/>
+  <path class="tick" d="M4 12l5 5L20 6"/>
+</svg><span role="status" aria-live="polite"></span>{{end}}
