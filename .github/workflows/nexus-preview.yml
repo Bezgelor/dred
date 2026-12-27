@@ -59,6 +59,27 @@ jobs:
             dotnet build $project.FullName "-p:SolutionDir=$($PWD.Path)/" -c Release -o "$env:RUNNER_TEMP/modules" --nologo -m:2 -v:q
           }
           if (@(Get-ChildItem "$env:RUNNER_TEMP/modules/NexusForever.Script.*.dll").Count -ne 7) { throw 'Missing script assemblies' }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: NexusForever/NexusForever.WorldDatabase
+          ref: 693c527017be4586a229a9b79c954fe7026e9070
+          persist-credentials: false
+          path: world
+      - name: Import and restore a private NexusForever world on Windows
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $db = 'mariadb-11.4.10-winx64'
+          $zip = "$env:RUNNER_TEMP/$db.zip"
+          curl.exe -fsSL --retry 3 --proto '=https' "https://archive.mariadb.org/mariadb-11.4.10/winx64-packages/$db.zip" -o $zip
+          if ((Get-FileHash $zip).Hash -ne 'fb7c76f0804321ee373daa49145f2056d2d88f321b614130adeb05a1644ea003') {
+            throw 'Unexpected MariaDB archive'
+          }
+          tar.exe -xf $zip -C $env:RUNNER_TEMP
+          New-Item -ItemType Directory "$env:RUNNER_TEMP/world"
+          foreach ($zone in 'Alizar','Instance','Isigrol','LiveEvent','Olyssia') {
+            Copy-Item -Recurse "world/$zone" "$env:RUNNER_TEMP/world/"
+          }
+          python -B scripts/nexus-forever/test_windows.py "$env:RUNNER_TEMP" "$env:RUNNER_TEMP/$db/bin"
   desktop:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
