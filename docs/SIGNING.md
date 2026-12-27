@@ -98,7 +98,7 @@ both copies of the standby offline, check the key id, and write down the date.
 ## The app's own updates
 
 The **update key** signs new versions of the app. The app holds one, in
-`KEY` in `app/src-tauri/src/update.rs` (key id `8D7C0F620FE34CAA`). It is a minisign key, as Tauri's tools make it.
+`KEY` in `app/src-tauri/src/update.rs` (key ID `FDB8BB76B867A660` from 0.1.2). Tauri's tools make it in minisign format.
 
 * It is made and used on the computer that makes the releases, behind a passphrase, with one encrypted backup kept
   apart. It is never put on the DRED host or given to the build runners.
@@ -107,36 +107,42 @@ The **update key** signs new versions of the app. The app holds one, in
   When a release has a Packslip bundle, Praeco checks that proof in place of the checksum file.
   The publisher signature remains mandatory. After accepting a bundle, Praeco expects the same
   repository and signing workflow on later releases.
-* DRED 0.1.0 still checks `https://dred.bezgelor.com/app/latest.json` using Tauri. Keep serving this
-  feed so those players can upgrade. Both paths reject a changed installer, a different signing
-  key and a signature missing the right version.
+* Version 0.1.2 starts a new update key. Players on 0.1.0 or 0.1.1 must download the new version
+  once from `/get`. Keep the legacy `/app/latest.json` absent (HTTP 204). Use the platform-qualified
+  filenames from `release.mjs` for every subsequent release. This keeps 0.1.1 from offering updates
+  that require the new key. Never attach the original Tauri bundle names to these GitHub releases.
 * The app trusts one update key at a time. To change it, sign one last release with the old key that carries the new
   one. If the key is lost, installed apps cannot be updated and players must download the app again; if it leaks,
   withdraw affected releases and the feed and have players download a clean build with a fresh key.
 
-To make the key, once, in `app/` after `npm install`; it asks for the passphrase:
+To create a new key in `app/` after `npm install`, choose a fresh path. Save the passphrase in a password
+manager. Keep a copy of the encrypted key and its public key offline on a separate device. Before releasing,
+sign a test file with the backup and verify the signature against the public key embedded in the app.
 
 ```sh
-npm run tauri signer generate -- -w ~/dred-update.key    # the text of ~/dred-update.key.pub goes into KEY
+npm run tauri signer generate -- -w ~/dred-update-NEW.key    # copy the .pub text into KEY
 ```
 
 To release a version, from the commit it was built from:
 
 ```sh
 npm run tauri build -- --bundles appimage         # can be done on another machine
-export TAURI_SIGNING_PRIVATE_KEY_PATH=~/dred-update.key
-read -rs TAURI_SIGNING_PRIVATE_KEY_PASSWORD && export TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-node release.mjs notes.txt out DRED_1.2.3_amd64.AppImage DRED_1.2.3_x64-setup.exe
+(
+  export TAURI_SIGNING_PRIVATE_KEY_PATH=~/dred-update-0.1.2.key
+  IFS= read -rs TAURI_SIGNING_PRIVATE_KEY_PASSWORD || exit 1
+  export TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+  node release.mjs notes.txt out DRED_1.2.3_amd64.AppImage DRED_1.2.3_x64-setup.exe
+)
 ```
 
 Apply Windows code signing before running `release.mjs`, as it changes the installer.
 Give the script both installers together. It checks each signature against the embedded key.
 Use the same files from `out/` for both destinations.
 
-1. Create a draft GitHub release on the build commit with a tag such as `v0.1.1`. Attach each installer,
+1. Create a draft GitHub release on the build commit with a tag such as `v0.1.2`. Attach each installer,
    its `.sig` and its `.sha256` file. Include the release notes and publish only once both sets are complete.
-2. On the DRED host, copy both installers to `<data_dir>/app/`, then replace `latest.json` last.
-   This also updates the download page. Keep old files available for clients already downloading.
+2. On the DRED host, copy both installers to `<data_dir>/app/`, then replace `downloads.json` last.
+   This selects the downloads and desktop release notes. Keep old files available for clients already downloading.
 
 The desktop CI jobs test both paths against a loopback server with a disposable signing key.
 They install over the published 0.1.0 files on isolated machines. A test harness supplies the old

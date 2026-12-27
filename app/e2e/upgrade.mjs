@@ -1,5 +1,6 @@
 // Only in a fresh CI machine. Installs the pinned previous public build and
 // upgrades it twice, using the old Tauri client and then the new Praeco client.
+import { installerName } from "../installer-name.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import crypto from "node:crypto";
@@ -15,14 +16,16 @@ const win = process.platform === "win32";
 const version = JSON.parse(fs.readFileSync("package.json")).version;
 const suffix = win ? "x64-setup.exe" : "amd64.AppImage";
 const platform = win ? "windows-x86_64" : "linux-x86_64";
-const name = `DRED_${version}_${suffix}`;
+const bundle = `DRED_${version}_${suffix}`;
+const name = installerName(version, platform);
+assert.notEqual(name, bundle, "0.1.1 must not offer a new-key installer");
 const old = `DRED_0.1.0_${suffix}`;
 const pinned = win ? "ee113f6450b8740679e5cbaa18c42179f28b57132be6745b2f2f20c406660b06" :
   "d79b5466bbbc6bbdb1caca4b7b6735466a09b2f837b6a42652489890519a55d8";
 const hash = data => crypto.createHash("sha256").update(data).digest("hex");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dred-upgrade-"));
 const installer = path.join(tmp, old);
-const file = path.resolve("target/release/bundle", win ? "nsis" : "appimage", name);
+const file = path.resolve("target/release/bundle", win ? "nsis" : "appimage", bundle);
 const bytes = fs.readFileSync(file);
 const expected = win ? fs.readFileSync("target/installed.sha256", "ascii").trim() : hash(bytes);
 execFileSync(win ? "curl.exe" : "curl", ["-fsSL", "--retry", "3", "-o", installer, "https://dred.bezgelor.com/app/" + old]);

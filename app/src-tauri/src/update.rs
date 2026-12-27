@@ -8,7 +8,7 @@ use std::path::PathBuf;
 mod upgrade;
 
 const REPO: &str = "Bezgelor/dred";
-const KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDhEN0MwRjYyMEZFMzRDQUEKUldTcVRPTVBZZzk4amREUzJFRi96TVkrMHhMeFNWZ0hSWm9UaW1ZTWdmdWN1aUthNFlGUzliZWoK";
+const KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEZEQjhCQjc2Qjg2N0E2NjAKUldSZ3BtZTRkcnU0L1ZtOFlKa1F2c0o4NXVVZ0RzNUozZEpBUzNqbk5Fb2Z3V0w1TnlNSkloNXoK";
 
 struct Client {
     source: Source,
@@ -27,7 +27,8 @@ fn kind() -> InstallKind {
 }
 
 fn filename(version: &str) -> String {
-    let suffix = if cfg!(windows) { "x64-setup.exe" } else { "amd64.AppImage" };
+    // Match installer-name.mjs. Copies using the retired key look for unqualified names.
+    let suffix = if cfg!(windows) { "windows_x64-setup.exe" } else { "linux_amd64.AppImage" };
     format!("DRED_{version}_{suffix}")
 }
 

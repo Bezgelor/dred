@@ -557,7 +557,8 @@ WS Launcher may be dual-licensed or relicensed as its author needs.
 * Updates itself only with files signed by its own update key, which is not a release key (docs/SIGNING.md), and
   code-signed on Windows and macOS (decision 5: certificates bought before the first public release), failing closed.
   The signature covers the version, so an old file cannot be offered as a new one. DRED 0.1.0 checks `/app/latest.json` on
-  dred.bezgelor.com. From 0.1.1 Praeco checks stable releases of `Bezgelor/dred` on GitHub. The app asks before
+  dred.bezgelor.com. Leave that endpoint empty after the key change in 0.1.2. Players on 0.1.0 and 0.1.1
+  need one manual download from `/get`. From 0.1.1 Praeco checks stable releases of `Bezgelor/dred` on GitHub. The app asks before
   it installs and waits for any addon change to finish. The website's header always offers "Get the app", a page
   with the installers the feed names, the visitor's system first. Before the first feed it offers the newest installers
   in the folder, and with none it says the app is not ready. On Linux only the AppImage updates itself: a package
