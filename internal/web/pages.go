@@ -296,6 +296,7 @@ type channelLatest struct {
 }
 
 type projectData struct {
+	OwnDraft   bool
 	P          catalog.Project
 	Releases   []catalog.Release
 	Latest     []channelLatest
@@ -424,6 +425,7 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if v := viewerFrom(r); v != nil && v.Publisher && s.privileged(r, p) {
+		d.OwnDraft = p.State == catalog.StateDraft && ownsProject(p, v.User.ID)
 		d.CanEdit = p.Kind != catalog.KindPlugin
 		d.ConnectGit = s.canConnectGit(v, p)
 		d.CanUpload = p.Kind == catalog.KindAddon && !p.ArchivedAddon()

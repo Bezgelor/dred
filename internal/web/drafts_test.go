@@ -15,8 +15,8 @@ func TestRecoverDrafts(t *testing.T) {
 	author.signIn("stub", a.stub, "player-7")
 	author.enrol("player-7")
 	other := a.browser()
-	other.signIn("stub", a.stub, "player-8")
-	other.enrol("player-8")
+	other.signIn("other", a.other, "o-2")
+	other.enrol("o-2")
 	for _, id := range []string{"missing-one", "missing-two"} {
 		if r, body := author.post("/projects", url.Values{"name": {id}, "id": {id}, "kind": {"addon"}, "license": {"MIT"}}); r.StatusCode != http.StatusSeeOther {
 			t.Fatalf("create: %d %s", r.StatusCode, body)

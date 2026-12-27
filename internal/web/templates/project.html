@@ -1,6 +1,6 @@
 {{define "content"}}{{$p := .D.P}}
 {{if $p.Discovery}}<p class="banner bad" id="discovery">Not built or checked by DRED. This native client mod is listed so you can find it: DRED did not build it, has not reviewed it and does not host it. It runs native code with your full rights on your computer. Get it from its author only if you trust them.</p>{{end}}
-{{if $p.ArchivedAddon}}{{template "archive-notice" $p}}{{else if eq $p.State "archived"}}<p class="banner">Archived: kept for the record and no longer updated.</p>{{else if ne $p.State "listed"}}<p class="banner bad">This project is {{$p.State}}: only staff and its owners can see it.</p>{{end}}
+{{if $p.ArchivedAddon}}{{template "archive-notice" $p}}{{else if eq $p.State "archived"}}<p class="banner">Archived: kept for the record and no longer updated.</p>{{else if .D.OwnDraft}}<p class="banner">Draft saved. Only owners and staff can see it. Come back through <a href="/account#drafts">Account → Your drafts</a>.</p>{{else if ne $p.State "listed"}}<p class="banner bad">This project is {{$p.State}}: only staff and its owners can see it.</p>{{end}}
 <p class="by crumbs"><a href="/projects">Browse</a> &#8250; <a href="/projects?kind={{$p.Kind}}">{{if eq $p.Kind "addon"}}Addons{{else if eq $p.Kind "module"}}Server modules{{else if eq $p.Kind "plugin"}}DRED Plugins{{else}}Native client mods{{end}}</a></p>
 <div class="cols project">
 <div>

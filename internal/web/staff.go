@@ -27,6 +27,7 @@ var (
 )
 
 type projectForm struct {
+	Drafts                                                                                                                  []draftLink
 	ArchiveReason                                                                                                           string
 	Host                                                                                                                    string // "forge": keep the source in a new repository on DRED's forge
 	ID, Kind, Name, Author, Summary, Description, License, SourceURL, IssuesURL, DiscordURL, ExternalURL, Categories, State string

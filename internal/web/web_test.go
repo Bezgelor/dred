@@ -720,7 +720,7 @@ func TestSecurityHeaders(t *testing.T) {
 	}
 	b := a.browser()
 	b.signInStaff()
-	if _, body := b.get("/projects/new"); !strings.Contains(body, `<script src="/static/newproject.js" defer></script>`) || strings.Contains(body, "<script>") {
+	if _, body := b.get("/projects/new"); !strings.Contains(body, `<script src="/static/newproject.js?v=2" defer></script>`) || strings.Contains(body, "<script>") {
 		t.Errorf("new project page does not load its script, or has inline script")
 	}
 	if resp, body := b.get("/static/newproject.js"); resp.StatusCode != http.StatusOK || !strings.Contains(body, "/projects/check") {
@@ -2372,7 +2372,7 @@ func TestVirusScan(t *testing.T) {
 	ctx := context.Background()
 	a := newApp(t, func(c *config.Config) {
 		// A stand-in for clamscan: infected when standard input holds EVIL.
-		c.ScanCommand = []string{"sh", "-c", `if grep -q EVIL; then echo "stdin: Test.Signature FOUND"; exit 1; fi; exit 0`}
+		c.ScanCommand = []string{"sh", "-c", `if LC_ALL=C grep -aq EVIL; then echo "stdin: Test.Signature FOUND"; exit 1; fi; exit 0`}
 	})
 	staff := a.browser()
 	staff.signInStaff()
@@ -2443,7 +2443,7 @@ func TestVirusScan(t *testing.T) {
 		t.Errorf("a release approved without a scan: %+v", r)
 	}
 	// A file the signatures learned about since the upload is caught on approval.
-	a.srvr.scanner = scan.New([]string{"sh", "-c", `if grep -q EVIL; then echo "stdin: Late.Signature FOUND"; exit 1; fi; exit 0`}, time.Second, 1)
+	a.srvr.scanner = scan.New([]string{"sh", "-c", `if LC_ALL=C grep -aq EVIL; then echo "stdin: Late.Signature FOUND"; exit 1; fi; exit 0`}, time.Second, 1)
 	sum, size, err := a.srvr.blobs.Put(strings.NewReader("EVIL late"), ".zip")
 	if err != nil {
 		t.Fatal(err)

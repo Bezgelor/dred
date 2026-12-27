@@ -23,3 +23,17 @@
 </dialog>
 <script src="/static/gallery.js" defer></script>
 {{end}}
+
+{{define "your-drafts"}}{{if .}}
+<section aria-labelledby="drafts">
+  <h2 id="drafts">Your drafts</h2>
+  <p class="by">Open a draft to edit it or upload a release. Only its owners and staff can see it.</p>
+  <table>
+  {{range .}}<tr>
+    <td><a href="/p/{{.ID}}" data-draft-id="{{.ID}}">{{.Name}}</a></td>
+    <td class="mono">{{.ID}}</td>
+    <td>{{if .ConnectGit}}<a href="/p/{{.ID}}/git">Connect Git</a>{{end}}</td>
+  </tr>{{end}}
+  </table>
+</section>
+{{end}}{{end}}

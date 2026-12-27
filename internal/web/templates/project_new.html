@@ -1,5 +1,6 @@
 {{define "content"}}
 <h1>New project</h1>
+{{template "your-drafts" .D.Drafts}}
 <p class="by">A project is the page players find your work on. Only its name and licence are needed; you can change everything but the id later.</p>
 <form method="get" action="/projects/new" class="rivet card prefill" id="prefill">
   <label for="repo"><b>Is it on GitHub?</b> Fill this form in from the repository.</label>
@@ -21,6 +22,7 @@
     <p class="hint">For native client mods only. A native mod runs with the player's full rights, so DRED hosts only those it builds from source and a person has reviewed. Until then yours is listed with a link to this page and the badge "not built or checked by DRED". Ask a moderator to have it built.</p></div>
   </fieldset>
   <fieldset class="sect"><legend>Name</legend>
+    <div id="draft-match" aria-live="polite"></div>
     <label for="name">Name</label><div class="withchk"><input id="name" name="name" value="{{.D.Name}}" required maxlength="80" autocomplete="off" placeholder="Better Quest Log"><span class="chk" id="name-chk" aria-live="polite"></span></div>
     <p class="hint">What players see. No two projects may share one.</p>
     <label for="id">Id</label><div class="withchk"><input id="id" name="id" value="{{.D.ID}}" pattern="[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?" maxlength="64" autocomplete="off" placeholder="better-quest-log"><span class="chk" id="id-chk" aria-live="polite"></span></div>
@@ -68,5 +70,5 @@
 </aside>
 </div>
 <script src="/static/categories.js" defer></script>
-<script src="/static/newproject.js" defer></script>
+<script src="/static/newproject.js?v=2" defer></script>
 {{end}}

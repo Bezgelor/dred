@@ -316,6 +316,7 @@ func (s *Server) signout(w http.ResponseWriter, r *http.Request) {
 }
 
 type accountData struct {
+	Drafts     []draftLink
 	Identities []catalog.Identity
 	Linkable   []auth.Provider
 	TwoStepOn  bool
@@ -347,5 +348,10 @@ func (s *Server) account(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "account", "Account", accountData{Identities: ids, Linkable: linkable, TwoStepOn: on})
+	drafts, err := s.ownedDrafts(r)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "account", "Account", accountData{Drafts: drafts, Identities: ids, Linkable: linkable, TwoStepOn: on})
 }
