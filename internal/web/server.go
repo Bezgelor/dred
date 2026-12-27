@@ -132,6 +132,7 @@ func (s *Server) parseTemplates() error {
 	funcs := template.FuncMap{
 		"date":           func(t time.Time) string { return t.UTC().Format("2006-01-02") },
 		"datetime":       func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") },
+		"overview":       overview,
 		"assets":         assetsVersion,
 		"websiteVersion": func() string { return websiteNotes[0].Version },
 		"bytes":          humanBytes,
@@ -565,8 +566,7 @@ func humanCount(n int64) string {
 	return strconv.FormatInt(n, 10)
 }
 
-// paragraphs splits plain text on blank lines. Descriptions are shown as
-// escaped text in phase 1a; Markdown needs a renderer and a sanitiser.
+// paragraphs splits plain text on blank lines.
 func paragraphs(s string) []string {
 	var out []string
 	for _, p := range strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n\n") {

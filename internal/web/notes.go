@@ -16,6 +16,12 @@ type releaseNote struct {
 // Keep each list newest first. The website ships with the server. Desktop
 // releases appear only once the corresponding downloads are available.
 var websiteNotes = []releaseNote{
+	{"Website", "0.2.5", "2026-12-27", "Publishing and project overviews", []string{
+		"Upload a zip with an alpha or beta suffix in toc.xml and confirm the detected channel before publishing.",
+		"Project overviews now display Markdown headings, lists, emphasis and web links.",
+		"Moderators can review several releases at once and see the result beside each one.",
+		"Saving a draft form opened before approval keeps the newly approved project listed.",
+	}},
 	{"Website", "0.2.4", "2026-12-27", "Share a release", []string{"Use the link icon beside a version to share a project release or an entry in the DRED release notes."}},
 	{"Website", "0.2.3", "2026-12-27", "Find your drafts", []string{"Resume a draft from Account or New project. If you enter the name or ID of your own draft, you’ll get a link back to it."}},
 	{"Website", "0.2.2", "2026-12-27", "Setting up two-step verification", []string{"The setup page explains where to enter your key in an authenticator app and why DRED asks for a separate code after single sign-on."}},

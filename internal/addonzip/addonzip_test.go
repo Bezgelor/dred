@@ -237,3 +237,19 @@ func TestFingerprint(t *testing.T) {
 		t.Errorf("an unsafe path was fingerprinted")
 	}
 }
+
+func TestChannelSuffixIsOnlyForConfirmedUploads(t *testing.T) {
+	data := makeZip(t, entry{name: "BezgelorFieldKit/toc.xml", body: strings.Replace(toc, "1.1.14", "1.1.14_bEtA", 1)}, entry{name: "BezgelorFieldKit/dred.json", body: strings.Replace(dredJSON, "release", "beta", 1)})
+	if _, err := Inspect(data); err == nil {
+		t.Error("unconfirmed import accepted")
+	}
+	if m, err := InspectUpload(data); err != nil || m.Prerelease != "beta" || m.Version.String() != "1.1.14" {
+		t.Fatalf("numeric sidecar: %v %+v", err, m)
+	}
+	for _, v := range []string{"1.1.14", "1.1.14-alpha"} {
+		raw := `<Addons><Addon Name="Kit" Version="1.1.14_beta" APIVersion="15"/><Addon Name="Kit" Version="` + v + `" APIVersion="16"/></Addons>`
+		if _, err := InspectUpload(makeZip(t, entry{name: "Kit/toc.xml", body: raw})); err == nil || !strings.Contains(err.Error(), "versions disagree") {
+			t.Errorf("inconsistent channels: %v", err)
+		}
+	}
+}

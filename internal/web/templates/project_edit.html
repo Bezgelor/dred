@@ -17,7 +17,7 @@
     <label for="summary">Summary <small class="count" data-for="summary"></small></label><input id="summary" name="summary" value="{{.D.F.Summary}}" maxlength="200">
     <p class="hint">One line, shown in every list. Say what it does, not that it is an addon.</p>
     <label for="description">Description</label><textarea id="description" name="description" rows="12">{{.D.F.Description}}</textarea>
-    <p class="hint">Plain text; a blank line starts a new paragraph. Say how to open it in game, and what it needs or does not get on with. Picture and screenshots are further down this page.</p>
+    <p class="hint">Use Markdown for headings, lists, emphasis and web links. Add images through the gallery. Say how to open it in game, and what it needs or does not get on with.</p>
     {{template "field-categories" .D.F}}
   </fieldset>
   <fieldset class="sect"><legend>Licence and source</legend>
@@ -31,6 +31,7 @@
     <p class="hint">Native client mods only: where players get it. DRED links there and hosts nothing until a release is built from source and reviewed.</p>{{end}}
   </fieldset>
   <fieldset class="sect"><legend>Who can see it</legend>
+    <input type="hidden" name="original_state" value="{{.D.P.State}}">
     {{if .D.P.ArchivedAddon}}
     <input type="hidden" name="state" value="archived">
     <p>Archived. Everyone can still read the page and version history.</p>

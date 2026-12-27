@@ -34,7 +34,7 @@
     <label for="summary">Summary <small class="count" data-for="summary"></small></label><input id="summary" name="summary" value="{{.D.Summary}}" maxlength="200" placeholder="Quests sorted by distance, with a small map.">
     <p class="hint">One line, shown in every list. Say what it does, not that it is an addon.</p>
     <label for="description">Description</label><textarea id="description" name="description" rows="9" placeholder="What it does, and what it replaces.&#10;&#10;How to open it in game, such as /bql.&#10;&#10;Anything it needs, or does not get on with.">{{.D.Description}}</textarea>
-    <p class="hint">Plain text; a blank line starts a new paragraph. You can add a picture and screenshots once the project is created.</p>
+    <p class="hint">Use Markdown for headings, lists, emphasis and web links. Add images through the gallery.</p>
     {{template "field-categories" .D}}
   </fieldset>
   <fieldset class="sect"><legend>Licence and source</legend>

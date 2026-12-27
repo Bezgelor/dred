@@ -1,15 +1,29 @@
 {{define "content"}}<div class="narrow">
 <p class="by"><a href="/p/{{.D.P.ID}}">{{.D.P.Name}}</a></p>
-<h1>Upload a release</h1>
-<p class="by" style="margin-top:4px">An addon zip: the addon's folder with its toc.xml, or several folders that belong together, each with its own. A dred.json beside the main toc.xml adds the channel and dependencies, and says which folder is the main one when their names do not. The version is read from the main toc.xml. Up to {{.D.MaxMB}} MB. A release from a new author, or a project's first, waits in the review queue before it is public; established authors publish at once.</p>
+<h1>{{if .D.Confirm}}Confirm {{.D.Channel}} release{{else}}Upload a release{{end}}</h1>
+{{if not .D.Confirm}}
+<p class="by" style="margin-top:4px">Choose a zip up to {{.D.MaxMB}} MB. Each addon folder needs its own toc.xml. DRED reads the version from the main folder. An optional dred.json identifies that folder and can specify the channel and dependencies. First releases and uploads from new authors wait for review.</p>
+<p class="hint">Use three numbers in toc.xml, for example <code>1.1.25</code>. DRED also recognises <code>_Beta</code>, <code>-beta</code>, <code>_Alpha</code> and <code>-alpha</code> in any letter case. You’ll confirm the channel before publishing. Each version number can only be used once across all channels.</p>
+{{end}}
 {{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
-<form method="post" action="/p/{{.D.P.ID}}/releases" enctype="multipart/form-data" class="rivet card" style="margin-top:14px">
+<form id="upload-release" method="post" action="/p/{{.D.P.ID}}/releases" enctype="multipart/form-data" class="rivet card" style="margin-top:14px">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
+  {{if .D.Confirm}}
+  <p class="banner">We detected a {{.D.Channel}} release. Publish <strong>{{.D.P.Name}} {{.D.Expected}}</strong> on the <strong>{{.D.Channel}}</strong> channel? The original zip stays unchanged. Normal review rules apply.</p>
+  <input type="hidden" name="confirm" value="{{.D.Confirm}}">
+  <input type="hidden" name="version" value="{{.D.Expected}}">
+  <input type="hidden" name="channel" value="{{.D.Channel}}">
+  <p data-reselect>Choose the same zip again to confirm.</p>
+  {{end}}
   <label for="file">Zip</label><input id="file" name="file" type="file" accept=".zip,application/zip" required>
-  <label for="version">Expected version <small>optional check against toc.xml</small></label><input id="version" name="version" placeholder="1.1.14">
-  <label for="channel">Channel <small>dred.json wins if it names one</small></label><select id="channel" name="channel">{{range $c := (list "release" "beta" "alpha")}}<option value="{{$c}}"{{if eq $.D.Channel $c}} selected{{end}}>{{$c}}</option>{{end}}</select>
+  {{if not .D.Confirm}}
+  <label for="version">Expected version <small>optional check against toc.xml</small></label><input id="version" name="version" value="{{.D.Expected}}" placeholder="1.1.14">
+  <label for="channel">Channel <small>must match dred.json if specified</small></label><select id="channel" name="channel">{{range $c := (list "release" "beta" "alpha")}}<option value="{{$c}}"{{if eq $.D.Channel $c}} selected{{end}}>{{$c}}</option>{{end}}</select>
+  {{end}}
   <label for="changelog">What changed</label><textarea id="changelog" name="changelog">{{.D.Changelog}}</textarea>
   {{if .D.NeedTerms}}<label class="check"><input type="checkbox" name="terms" value="on" required> I have the right to publish this and accept the <a href="/terms" target="_blank" rel="noopener">upload terms</a></label>{{end}}
-  <p style="margin-top:14px"><button class="btn" type="submit">Publish</button></p>
+  <p style="margin-top:14px"><button class="btn" type="submit">Publish{{if .D.Confirm}} {{.D.Channel}}{{end}}</button>{{if .D.Confirm}} <a class="btn ghost" href="/p/{{.D.P.ID}}/upload">Cancel</a>{{end}}</p>
+  <p role="status" class="status"></p>
 </form>
+{{if not .D.Confirm}}<script src="/static/upload.js" defer></script>{{end}}
 </div>{{end}}

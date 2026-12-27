@@ -288,7 +288,14 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 			s.errorPage(w, r, http.StatusServiceUnavailable, "Signing is down", "The signing service is not answering, so nothing can be approved right now. Try again shortly.")
 			return
 		}
+		// Serialize the short commit and first listing with other decisions and
+		// visibility edits. Scans and signing can still run concurrently.
+		s.projectMu.Lock()
 		err = s.store.ApproveRelease(r.Context(), rel.ID, at, keyID, sig)
+		if err == nil {
+			s.listAfterFirst(r.Context(), p)
+		}
+		s.projectMu.Unlock()
 		if errors.Is(err, catalog.ErrArchived) {
 			s.errorPage(w, r, http.StatusConflict, "Archived addon", "Restore this addon before approving a release.")
 			return
@@ -296,7 +303,6 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			s.audit(r, actor, "release.approve", target, "held for: "+rel.HoldReason)
 			rel.State, rel.PublishedAt, rel.KeyID, rel.Signature = catalog.ReleasePublished, at, keyID, sig
-			s.listAfterFirst(r.Context(), p)
 			s.announceRelease(p, *rel)
 			s.mailDecision(p, *rel, "approved and published", "")
 		}
@@ -327,6 +333,10 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		s.serverError(w, r, err)
+		return
+	}
+	if r.PostFormValue("inline") == "1" {
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	http.Redirect(w, r, next, http.StatusSeeOther)

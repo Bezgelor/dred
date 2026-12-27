@@ -245,6 +245,8 @@ func (s *Server) checkProject(w http.ResponseWriter, r *http.Request) {
 }
 
 type uploadData struct {
+	Expected  string
+	Confirm   string // digest of the original zip awaiting confirmation
 	P         catalog.Project
 	NeedTerms bool // the author has not yet accepted the upload terms
 	Channel   string
@@ -341,8 +343,37 @@ func (s *Server) uploadRelease(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusRequestEntityTooLarge, fmt.Sprintf("The file is larger than %d MB.", s.cfg.MaxUploadMB))
 		return
 	}
-	rel, refused, err := s.publish(r.Context(), p, viewerFrom(r).User.ID, s.clientAddr(r), publishInput{Data: data, Channel: catalog.Channel(d.Channel), Changelog: d.Changelog,
-		WantVersion: strings.TrimSpace(r.PostFormValue("version"))})
+	d.Expected = strings.TrimSpace(r.PostFormValue("version"))
+	m, err := addonzip.InspectUpload(data)
+	if err != nil {
+		fail(http.StatusUnprocessableEntity, "The zip was refused: "+err.Error()+".")
+		return
+	}
+	confirm := r.PostFormValue("confirm")
+	if confirm != "" && (m.Prerelease == "" || confirm != fmt.Sprintf("%x", sha256.Sum256(data)) || d.Channel != string(m.Prerelease)) {
+		fail(http.StatusUnprocessableEntity, "The zip or channel changed. Check your file and upload it again.")
+		return
+	}
+	if m.Prerelease != "" {
+		if d.Expected != "" && !m.MatchesVersion(d.Expected) {
+			fail(http.StatusUnprocessableEntity, fmt.Sprintf("You expected %s but toc.xml says %s (%s).", d.Expected, m.Version, m.Prerelease))
+			return
+		}
+		d.Expected = m.Version.String()
+		d.Channel = string(m.Prerelease)
+		if confirm == "" {
+			if _, err := releaseFromManifest(p, m, m.Prerelease); err != nil {
+				fail(http.StatusUnprocessableEntity, err.Error())
+				return
+			}
+			d.NeedTerms = s.needsTerms(r)
+			d.Confirm = fmt.Sprintf("%x", sha256.Sum256(data))
+			s.render(w, r, http.StatusOK, "upload", "Confirm "+d.Channel+" release", d)
+			return
+		}
+	}
+	rel, refused, err := s.publishInspected(r.Context(), p, viewerFrom(r).User.ID, s.clientAddr(r), publishInput{Data: data, Channel: catalog.Channel(d.Channel), Changelog: d.Changelog,
+		WantVersion: d.Expected}, m)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
@@ -400,6 +431,10 @@ func (s *Server) publish(ctx context.Context, p catalog.Project, actor int64, ad
 	if err != nil {
 		return catalog.Release{}, &refusal{http.StatusUnprocessableEntity, "The zip was refused: " + err.Error() + "."}, nil
 	}
+	return s.publishInspected(ctx, p, actor, addr, in, m)
+}
+
+func (s *Server) publishInspected(ctx context.Context, p catalog.Project, actor int64, addr string, in publishInput, m addonzip.Manifest) (catalog.Release, *refusal, error) {
 	rel, err := releaseFromManifest(p, m, in.Channel)
 	if err != nil {
 		return catalog.Release{}, &refusal{http.StatusUnprocessableEntity, err.Error()}, nil
@@ -487,6 +522,9 @@ func (s *Server) publish(ctx context.Context, p catalog.Project, actor int64, ad
 // form's channel, and builds the release.
 func releaseFromManifest(p catalog.Project, m addonzip.Manifest, channel catalog.Channel) (catalog.Release, error) {
 	rel := catalog.Release{ProjectID: p.ID, Version: m.Version, APIVersions: m.APIVersions, FileName: m.Folder + "-" + m.Version.String() + ".zip"}
+	if m.Prerelease != "" && channel != m.Prerelease {
+		return rel, fmt.Errorf("The version in toc.xml requires the %s channel.", m.Prerelease)
+	}
 	if channel != "" && !channel.Valid() {
 		return rel, errors.New("Channel: release, beta or alpha.")
 	}
@@ -580,7 +618,9 @@ func (s *Server) editSave(w http.ResponseWriter, r *http.Request) {
 	lock := s.editLocked(r, p)
 	f := projectForm{ArchiveReason: strings.TrimSpace(g("archive_reason")), ID: p.ID, Kind: string(p.Kind), Name: g("name"), Summary: g("summary"), Description: g("description"), License: g("license"),
 		Author: g("author"), SourceURL: g("source_url"), IssuesURL: g("issues_url"), DiscordURL: g("discord_url"), ExternalURL: g("external_url"), Categories: g("categories"), State: g("state")}
-	if lock {
+	// A draft form opened before approval has a hidden state field. Save
+	// the owner's edits without silently undoing the moderator's decision.
+	if lock || (p.State == catalog.StateListed && g("original_state") == "draft" && f.State == "draft") {
 		f.State = string(p.State)
 	}
 	if p.ForgeRepo != "" {
@@ -686,6 +726,10 @@ func changedFields(old, nw catalog.Project) string {
 // which is when a new author's project becomes visible.
 func (s *Server) listAfterFirst(ctx context.Context, p catalog.Project) {
 	if p.State != catalog.StateDraft {
+		return
+	}
+	current, err := s.store.Project(ctx, p.ID)
+	if err != nil || current.State != catalog.StateDraft {
 		return
 	}
 	pub, err := s.store.Releases(ctx, p.ID, true)
