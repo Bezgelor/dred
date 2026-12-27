@@ -122,7 +122,7 @@ impl Package {
 
 fn preflight<'a>(r: &'a Release, keys: &Keys) -> Result<&'a crate::api::FileRef> {
     if r.state != "published"
-        || r.channel != "release"
+        || !matches!(r.channel.as_str(), "release" | "beta")
         || Version::parse(&r.version).is_none()
         || !r.dependencies.is_empty()
     {
@@ -144,6 +144,7 @@ struct Saved {
 }
 #[derive(Serialize, Clone)]
 pub struct Installed {
+    pub channel: String,
     pub withdrawn: bool,
     pub manifest: Manifest,
     pub enabled: bool,
@@ -211,7 +212,14 @@ impl Host {
                 let id = name.to_str()?.strip_prefix("plugin-")?.strip_suffix(".json")?;
                 let (s, manifest) = self.read(id).ok()?;
                 let enabled = s.enabled && !s.withdrawn && !self.safe;
-                Some(Installed { withdrawn: s.withdrawn, manifest, enabled, compact: s.compact, previous: s.previous })
+                Some(Installed {
+                    channel: s.package.release.channel,
+                    withdrawn: s.withdrawn,
+                    manifest,
+                    enabled,
+                    compact: s.compact,
+                    previous: s.previous,
+                })
             })
             .collect();
         plugins.sort_by(|a, b| a.manifest.id.cmp(&b.manifest.id));
@@ -322,13 +330,14 @@ mod tests {
         keys.add("test", &B64.encode(key.verifying_key().to_bytes())).unwrap();
         let sha256 = hex::encode(Sha256::digest(&bytes));
         let at = "2026-12-25T13:40:00Z";
-        let record = Record { project: id, version, channel: "release", sha256: &sha256, published_at: at };
+        let channel = if id == "local-server" { "beta" } else { "release" };
+        let record = Record { project: id, version, channel, sha256: &sha256, published_at: at };
         let sig = key.sign(canonical(&record).unwrap().as_bytes());
         let release = Release {
             project: id.into(),
             version: version.into(),
             min_dred: m.min_dred,
-            channel: "release".into(),
+            channel: channel.into(),
             published_at: at.into(),
             state: "published".into(),
             file: Some(FileRef { sha256, size: bytes.len() as u64, ..Default::default() }),
@@ -382,6 +391,9 @@ mod tests {
         let (keys, mut p) = package("local-server", "plugin.json", "1.0.0");
         assert!(package("local-server", "../plugin.json", "1.0.0").1.verify(&keys).is_err());
         assert!(p.verify(&Keys::default()).is_err());
+        p.release.channel = "release".into();
+        assert!(p.verify(&keys).is_err());
+        p.release.channel = "beta".into();
         p.release.state = "withdrawn".into();
         assert!(p.verify(&keys).is_err());
         p.release.state = "published".into();

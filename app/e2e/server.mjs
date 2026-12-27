@@ -90,13 +90,13 @@ export async function serve(told) {
   });
 
   const manifest = fs.readFileSync(new URL("../../internal/plugins/local-server.json", import.meta.url));
-  add("local-server", "1.0.0", "release", "2026-12-24T10:00:00Z", zip("plugin.json", manifest), "local-server.zip", {min_dred: "0.2.0"});
+  add("local-server", "1.0.0", "beta", "2026-12-24T10:00:00Z", zip("plugin.json", manifest), "local-server.zip", {min_dred: "0.2.0"});
 
   const picture = png(640, 360, (x, y) => [224 - y / 2, 118 - y / 5, 44, 255]);
   const red = png(64, 64, (x, y) => [180 - y * 2, 40, 40, 255]);
   const ring = png(64, 64, (x, y) => [102, 204, 255, Math.abs(Math.hypot(x - 32, y - 32) - 22) < 4 ? 255 : 0]);
   const projects = [
-    { id: "local-server", name: "Local Server", kind: "plugin", summary: "A private world.", downloads: 3, latest: { release: "1.0.0" } },
+    { id: "local-server", name: "Bezgelor Server", kind: "plugin", summary: "A private world.", downloads: 3, latest: { beta: "1.0.0" } },
     { id: "field-kit", name: "Field Kit", icon: ring, summary: "Report bugs and check the server's status from inside the game.", downloads: 4200, latest: { release: "1.1.0" } },
     {
       id: "ledger", name: "Treasure Ledger", icon: red, license: "MIT", categories: ["Crafting", "Inventory"], summary: "Track tradeskill materials and bank contents across your characters.", downloads: 129, latest: { release: "2.4.0", beta: "2.5.0" },

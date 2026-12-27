@@ -16,6 +16,9 @@ type releaseNote struct {
 // Keep each list newest first. The website ships with the server. Desktop
 // releases appear only once the corresponding downloads are available.
 var websiteNotes = []releaseNote{
+	{"Website", "0.2.0", "2026-12-26", "DRED Plugins in Browse", []string{
+		"Find optional plugins alongside addons and native client mods. Each plugin lists the DRED version it needs.",
+	}},
 	{"Website", "0.1.2", "2026-12-26", "Custom sounds for addons", []string{
 		"Addon authors can include mono or stereo PCM WAV alerts. DRED checks the audio format and file length on upload. Existing desktop installations can use these addons.",
 	}},
@@ -32,9 +35,9 @@ var websiteNotes = []releaseNote{
 }
 
 var desktopNotes = []releaseNote{
-	{"Desktop", "0.2.0", "2026-12-26", "DRED plugins and Local Server", []string{
+	{"Desktop", "0.2.0", "2026-12-26", "DRED Plugins and the Bezgelor Server beta", []string{
 		"Find DRED Plugins in Browse. Review permissions before installing. Disable or remove a plugin from Settings.",
-		"Local Server manages a private Bezgelor world on this computer. The server download is separate and needs WildStar build 16042.",
+		"The optional Bezgelor Server beta manages a private Bezgelor world on this computer. The server download is separate and needs WildStar build 16042.",
 		"Open Developer to create a separate test world, save snapshots and check local services. Opening the tab starts nothing.",
 	}},
 	{"Desktop", "0.1.2", "2026-12-26", "Install WSMod when WildStar is in Program Files", []string{

@@ -426,9 +426,9 @@ async function plugins() {
   check(!rail(), "plugin enabled on a clean profile");
   document.querySelector("[data-rail=settings]").click();
   button("#plugin-options", "Browse DRED Plugins").click();
-  const listing = () => browsed("Local Server");
+  const listing = () => browsed("Bezgelor Server");
   await until("plugin filter", () => listing() && !browsed("Treasure Ledger"));
-  const request = () => within(listing(), "Install").click();
+  const request = () => within(listing(), "Install beta").click();
   request();
   (await until("permission review", () => button("dialog", "Cancel"))).click();
   check(!rail() && !(await call("overview")).plugins.length, "Cancel activated a plugin");

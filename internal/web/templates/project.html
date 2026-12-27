@@ -7,7 +7,7 @@
 <div class="head page">
   <div class="ic big" aria-hidden="true">{{with icon $p}}<img src="{{.}}" alt="">{{else}}{{initial $p.Name}}{{end}}</div>
   <div>
-    <h1>{{$p.Name}}</h1>
+    <h1>{{$p.Name}}{{if and (eq $p.Kind "plugin") .D.Current (eq .D.Current.Channel "beta")}} <span class="chip t-warn">Beta</span>{{end}}</h1>
     <div class="by">{{template "byline" $p}}</div>
     {{if $p.Summary}}<p class="desc summary">{{$p.Summary}}</p>{{end}}
   </div>

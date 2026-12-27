@@ -8,7 +8,7 @@ interface Manifest {
   permissions: string[]; optionalPermissions: string[];
 }
 export interface Installed {
-  manifest: Manifest; withdrawn: boolean; enabled: boolean; compact: boolean; previous: string | null;
+  channel: string; manifest: Manifest; withdrawn: boolean; enabled: boolean; compact: boolean; previous: string | null;
 }
 
 const access: Record<string,string> = {
@@ -82,14 +82,14 @@ export const updateCount = () => available.size + Number(localEnabled() && !!ser
 export async function checkUpdates(): Promise<void> {
   available.clear();
   if (localEnabled()) await checkServer();
-  for (const {manifest: m} of state.plugins) {
+  for (const {manifest: m, channel} of state.plugins) {
     try {
       const {project, releases} = await call<{project:Project; releases: {version:string; state:string}[]}>("details", { id:m.project });
       if (!find(m.project)?.withdrawn && releases.some(r => r.version === m.version && ["withdrawn", "deleted"].includes(r.state))) {
         log(`${m.name} ${m.version} was withdrawn. Choose another release.`, "err");
         await refresh();
       }
-      const v = project.latest.release;
+      const v = project.latest.release ?? (channel === "beta" ? project.latest.beta : undefined);
       if (v && v.localeCompare(m.version, "en", { numeric: true }) > 0) available.set(m.project, v);
     } catch (error) {
       log(`Could not check ${m.name}. ${String(error)}`, "err");
@@ -104,7 +104,7 @@ export async function updateAll(failed: string[]): Promise<void> {
   }
   if (localEnabled() && serverUpdate) {
     try { await updateServer(); }
-    catch (e) { failed.push("Local Server · " + String(e)); }
+    catch (e) { failed.push("Bezgelor Server · " + String(e)); }
   }
 }
 
@@ -119,8 +119,8 @@ function open(id: string, view = "overview"): void {
 export function action(project: Project, cls: string): HTMLElement {
   const id = project.id;
   const p = find(id);
-  const version = project.latest.release;
-  if (!p) return version ? button("Install", cls, () => install(id, version)) : el("span", "dim", "No release yet");
+  const version = project.latest.release ?? (!p || p.channel === "beta" ? project.latest.beta : undefined);
+  if (!p) return version ? button(project.latest.release ? "Install" : "Install beta", cls, () => install(id, version)) : el("span", "dim", "No release yet");
   if (version && version.localeCompare(p.manifest.version, "en", { numeric: true }) > 0)
     return button("Update", cls, () => install(id, version));
   if (p.withdrawn) return chip("Withdrawn", "t-warn");
@@ -161,7 +161,7 @@ function row(p: Installed, settings: boolean): HTMLElement {
   const id = m.project;
   const v = available.get(id);
   return el("div", "card plugin-row",
-    el("div", "line", button(m.name, "name", () => openPage(id)), el("small", "dim", m.version),
+    el("div", "line", button(m.name, "name", () => openPage(id)), p.channel === "beta" && chip("Beta", "t-warn"), el("small", "dim", m.version),
       chip(p.withdrawn ? "Withdrawn" : p.enabled ? "Enabled" : "Disabled", p.enabled ? "t-ok" : ""), el("span", "grow"),
       v && button("Update", "btn", () => install(id, v)),
       p.enabled && button(settings ? "Open" : "Settings", "btn ghost", async () => open(id, settings ? "overview" : "settings")),
@@ -203,7 +203,7 @@ export function render(): void {
   if (!views.includes(tab)) tab = "overview";
   const title = (v: string) => v[0].toUpperCase() + v.slice(1);
   const tabs = el("nav", "tabs", ...views.map(v => button(title(v), v === tab ? "on" : "", async () => { tab = v; render(); })));
-  box.replaceChildren(el("div", "bar plugin-heading", el("h1", "", m.name), chip("DRED Plugin"), el("small", "dim", "v" + m.version)), tabs);
+  box.replaceChildren(el("div", "bar plugin-heading", el("h1", "", m.name), chip("DRED Plugin"), p.channel === "beta" && chip("Beta", "t-warn"), el("small", "dim", "v" + m.version)), tabs);
   if (tab === "settings") box.append(row(p, true));
   else if (m.service === "com.bezgelor.local" && localEnabled() && serverUpdate) box.append(serverNotice()!);
   if (m.service === "com.bezgelor.local") box.append(localView(tab, render));

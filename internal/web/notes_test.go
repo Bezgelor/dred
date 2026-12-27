@@ -50,7 +50,7 @@ func TestReleaseNotes(t *testing.T) {
 	}
 	for path, wants := range map[string][]string{
 		"/release-notes": {
-			"Website 0.1.2", "Custom sounds for addons", "Website 0.1.1", "Archive an addon", "Website 0.1.0",
+			"Website 0.2.0", "DRED Plugins in Browse", "Website 0.1.2", "Custom sounds for addons", "Website 0.1.1", "Archive an addon", "Website 0.1.0",
 			"Desktop 0.1.2", "Desktop 0.1.1", "Desktop 0.1.0", `href="/get"`, `id="website-0.1.0"`, `id="desktop-0.1.2"`,
 			`Desktop 0.1.2</a><time datetime="2026-12-26">2026-12-26</time>`,
 		},

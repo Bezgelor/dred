@@ -45,6 +45,7 @@ jobs:
     # Both desktop jobs use the same origin. Downloads stay disabled
     # until a matching public verification key is pinned at build time.
     environment:
+      DRED_RUNTIME_PUBLIC_KEY: &runtime_public_key "j736aTSl0W3OZe77hyADEv6OeqpwesUYtNctLLlu6yY="
       DRED_RUNTIME_FEED: &runtime_feed "https://dred.bezgelor.com/runtimes/local-server"
     working_directory: ~/dred
     steps:
@@ -139,6 +140,7 @@ jobs:
     environment:
       DEBIAN_FRONTEND: noninteractive
       APPIMAGE_EXTRACT_AND_RUN: "1"
+      DRED_RUNTIME_PUBLIC_KEY: *runtime_public_key
       DRED_RUNTIME_FEED: *runtime_feed
     steps:
       - run:

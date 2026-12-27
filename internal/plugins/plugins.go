@@ -51,7 +51,7 @@ func Publish(ctx context.Context, st catalog.Store, blobs *blob.Store, now time.
 		return false, err
 	}
 	p := catalog.Project{ID: m.Project, Kind: catalog.KindPlugin, Name: m.Name, Author: "Bezgelor", Summary: m.Description,
-		Description: "Install this plugin in DRED to manage a private world, back up characters and test changes in a separate world. You need your own WildStar client. No server starts when you install the plugin.",
+		Description: "This beta requires DRED 0.2.0 or newer and your own WildStar client (build 16042). After installing the plugin, open Bezgelor Server to download the server and set up a private world. Nothing starts automatically. Back up your characters before updating. The Developer tab lets you test changes in a separate world.",
 		License:     "BSD-3-Clause", SourceURL: "https://github.com/Bezgelor/dred", Categories: []string{"tools"}, State: catalog.StateListed, CreatedAt: now, UpdatedAt: now}
 	if err = st.CreateProject(ctx, p, nil); err != nil {
 		if !errors.Is(err, catalog.ErrConflict) {
@@ -67,7 +67,7 @@ func Publish(ctx context.Context, st catalog.Store, blobs *blob.Store, now time.
 	}
 	old, err := st.Release(ctx, p.ID, v)
 	if err == nil {
-		if old.FileSHA256 != sum || old.MinDred != m.MinDred {
+		if old.FileSHA256 != sum || old.MinDred != m.MinDred || old.Channel != catalog.ChannelBeta {
 			return false, errors.New("plugin changed without a version bump")
 		}
 		return false, nil
@@ -75,9 +75,9 @@ func Publish(ctx context.Context, st catalog.Store, blobs *blob.Store, now time.
 	if !errors.Is(err, catalog.ErrNotFound) {
 		return false, err
 	}
-	rel := catalog.Release{ProjectID: p.ID, Version: v, MinDred: m.MinDred, Channel: catalog.ChannelRelease,
+	rel := catalog.Release{ProjectID: p.ID, Version: v, MinDred: m.MinDred, Channel: catalog.ChannelBeta,
 		FileSHA256: sum, FileSize: size, FileName: p.ID + "-" + m.Version + ".zip", State: catalog.ReleasePublished,
-		Changelog: "Local Server with optional developer tools.", CreatedAt: now, PublishedAt: now}
+		Changelog: "Bezgelor Server beta with backups and optional developer tools.", CreatedAt: now, PublishedAt: now}
 	sig, err := sg.Sign(ctx, signing.Record{Project: p.ID, Version: m.Version, Channel: string(rel.Channel), SHA256: sum, PublishedAt: now})
 	if err != nil {
 		return false, err

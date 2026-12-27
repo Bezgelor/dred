@@ -47,7 +47,7 @@ export function localView(tab: string, render: () => void): HTMLElement {
       const reply = await call<Reply>("local_action", { action: {op, ...args} });
       if (dev) { test = reply.status; report = reply.report ?? ""; }
       else personal = reply.status;
-      log(`Local Server · ${op.replaceAll("_", " ")} · ${reply.status.stage}`, "ok");
+      log(`Bezgelor Server · ${op.replaceAll("_", " ")} · ${reply.status.stage}`, "ok");
     } catch (error) {
       // A failed poll must not keep the old busy state on a two-second timer.
       if (dev) test = undefined;
@@ -86,7 +86,7 @@ export function localView(tab: string, render: () => void): HTMLElement {
   }
   if (!state.runtime_ready) {
     box.append(section(heading, chip("Package required", "t-warn"),
-      note("Local Server needs the signed Bezgelor package for this computer and a copy of WildStar build 16042. No server has started."),
+      note("Bezgelor Server needs the signed Bezgelor package for this computer and a copy of WildStar build 16042. No server has started."),
       note(state.client_dir ?? "Select your game client in Settings before setup."),
       line(!dev && state.runtime_offered && button("Get server helper", "btn", installHelper), button("Open Settings", "btn ghost", async () => show("settings")))));
     if (!dev) return box;
