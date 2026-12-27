@@ -6,6 +6,7 @@
 version: 2.1
 
 parameters:
+  website: {type: boolean, default: false}
   windows:
     type: boolean
     default: false
@@ -22,6 +23,29 @@ parameters:
   files: {type: string, default: ""}
 
 jobs:
+  website:
+    docker:
+      - image: cimg/go:1.26
+      - image: postgres:17
+        environment:
+          POSTGRES_HOST_AUTH_METHOD: trust
+    environment:
+      DRED_TEST_POSTGRES: postgres://postgres@127.0.0.1/postgres?sslmode=disable
+    steps:
+      - checkout
+      - restore_cache:
+          keys: [ 'web-go126-v1-{{ checksum "go.sum" }}' ]
+      - run: make lint
+      - save_cache:
+          key: 'web-go126-v1-{{ checksum "go.sum" }}'
+          paths: [~/go/pkg/mod, ~/.cache/go-build]
+      - run: make test build
+      - run: sh scripts/e2e.sh
+      - run: |
+          go version -m bin/dred | grep -F "vcs.revision=$CIRCLE_SHA1"
+          sha256sum bin/dred > bin/dred.sha256
+      - store_artifacts: {path: bin/dred, destination: website/dred}
+      - store_artifacts: {path: bin/dred.sha256, destination: website/dred.sha256}
   native-mod:
     machine: {image: "ubuntu-2404:current"}
     resource_class: medium
@@ -190,6 +214,9 @@ jobs:
       - store_artifacts: {path: shots, destination: shots}
 
 workflows:
+  website:
+    when: << pipeline.parameters.website >>
+    jobs: [website]
   native:
     when: << pipeline.parameters.native >>
     jobs: [native-mod]
