@@ -83,4 +83,15 @@ func TestGetApp(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Version 1.2.0") || lin < 0 || win < lin {
 		t.Errorf("/get on Linux: %d, Linux at %d, Windows at %d", resp.StatusCode, lin, win)
 	}
+	if !strings.Contains(body, "There is no macOS app yet") {
+		t.Error("/get does not say there is no macOS app")
+	}
+	put("DRED_1.2.0_macos_aarch64.dmg", "mac")
+	feed(`{"version":"1.2.0","platforms":{"darwin-aarch64":{"url":"https://dred.example/app/DRED_1.2.0_macos_aarch64.dmg"},"windows-x86_64":{"url":"https://dred.example/app/DRED_1.2.0_x64-setup.exe"}}}`)
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15")
+	_, body = b.do(req)
+	mac, win := strings.Index(body, `href="/app/DRED_1.2.0_macos_aarch64.dmg"`), strings.Index(body, `href="/app/DRED_1.2.0_x64-setup.exe"`)
+	if mac < 0 || win < mac || !strings.Contains(body, "Open Anyway") || strings.Contains(body, "no macOS app") {
+		t.Errorf("/get on a Mac: macOS at %d, Windows at %d", mac, win)
+	}
 }
