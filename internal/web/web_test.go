@@ -734,10 +734,18 @@ type zipEntry struct{ name, body string }
 
 func addonZip(t *testing.T, entries ...zipEntry) []byte {
 	t.Helper()
+	return addonZipMethod(t, zip.Deflate, entries...)
+}
+
+func addonZipMethod(t *testing.T, method uint16, entries ...zipEntry) []byte {
+	t.Helper()
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	for _, e := range entries {
-		w, _ := zw.Create(e.name)
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: e.name, Method: method})
+		if err != nil {
+			t.Fatal(err)
+		}
 		w.Write([]byte(e.body))
 	}
 	zw.Close()
@@ -2378,7 +2386,8 @@ func TestVirusScan(t *testing.T) {
 	staff.signInStaff()
 	createFieldKit(t, staff, "listed")
 	zipWith := func(version, lua string) []byte {
-		return addonZip(t, zipEntry{"BezgelorFieldKit/toc.xml", `<Addon Name="BezgelorFieldKit" Version="` + version + `" APIVersion="16"/>`}, zipEntry{"BezgelorFieldKit/FieldKit.lua", lua})
+		// The mock scanner reads raw ZIP bytes. Deflate can hide the signature.
+		return addonZipMethod(t, zip.Store, zipEntry{"BezgelorFieldKit/toc.xml", `<Addon Name="BezgelorFieldKit" Version="` + version + `" APIVersion="16"/>`}, zipEntry{"BezgelorFieldKit/FieldKit.lua", lua})
 	}
 	rel := func(v string) catalog.Release {
 		ver, _ := catalog.ParseVersion(v)
