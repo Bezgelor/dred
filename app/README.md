@@ -58,9 +58,9 @@ npm run tauri build -- --bundles deb         # no downloads beyond the crates
 npm run tauri build -- --bundles appimage    # also fetches AppRun, linuxdeploy and the AppImage runtime
 ```
 
-On Windows, `npx tauri build --bundles nsis` makes a per-user installer. The CircleCI job in `.circleci/config.yml`
-builds it, installs it and tries the app (below). It runs only when a pipeline is started by hand with the parameter
-`windows` set to true. `linux` does the same for the AppImage, on Ubuntu 22.04: an
+On Windows, `npx tauri build --bundles nsis` makes a per-user installer. The GitHub Actions workflow in `.github/workflows/desktop.yml`
+builds it, installs it and tries the app (below). It runs only when someone starts **Desktop app** by hand with
+`windows` ticked. `linux` does the same for the AppImage, on Ubuntu 22.04: an
 AppImage needs at least the glibc of the system it was built on, so one built on a newer system leaves players out.
 
 The app can only update itself on Linux when it runs from the AppImage.
@@ -74,7 +74,7 @@ with the publisher key in `src-tauri/src/update.rs`. A package installed by a Li
 remains under the package manager's control.
 
 Run `cargo test -p dred-app` with the GUI libraries installed for the updater tests.
-`e2e/upgrade.mjs` runs separately in disposable CircleCI jobs because it replaces installed files.
+`e2e/upgrade.mjs` runs separately in disposable GitHub Actions jobs because it replaces installed files.
 See [Signing](../docs/SIGNING.md#the-apps-own-updates) for the release procedure.
 
 ## Interrupted downloads

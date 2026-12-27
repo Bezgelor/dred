@@ -1,0 +1,188 @@
+# Builds and tries the desktop app. Someone starts it by hand and picks the systems.
+# These jobs need no credentials. App updates are signed elsewhere, with a key that
+# is never given to a build machine (docs/SIGNING.md). Do not add a key to this repository.
+name: Desktop app
+on:
+  workflow_dispatch:
+    inputs:
+      windows: {description: Windows installer, type: boolean, default: true}
+      linux: {description: Linux AppImage, type: boolean, default: true}
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    if: inputs.windows
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # One command a step: PowerShell goes on after a program fails.
+      - name: Tools
+        run: |
+          $ErrorActionPreference = "Continue"
+          rustup toolchain install 1.95.0-x86_64-pc-windows-msvc --profile minimal --component clippy
+          rustup default 1.95.0-x86_64-pc-windows-msvc
+          rustc -vV; cargo --version; node --version
+          if (-not (rustc -vV | Select-String "host: x86_64-pc-windows-msvc")) { throw "Rust is not Microsoft's" }
+      - name: UI tools
+        working-directory: app
+        run: npm ci --no-audit --no-fund
+      - name: UI
+        working-directory: app
+        run: npm run build
+      - name: Walk every screen
+        working-directory: app
+        timeout-minutes: 30
+        run: node e2e/run.mjs
+      - name: Tests
+        working-directory: app
+        timeout-minutes: 30
+        run: cargo test --locked --workspace
+      - name: Clippy
+        working-directory: app
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Installer
+        working-directory: app
+        timeout-minutes: 30
+        run: npx tauri build --bundles nsis
+      - name: Install it, start it, open a link, use it, remove it
+        working-directory: app
+        timeout-minutes: 15
+        run: |
+          $ErrorActionPreference = "Stop"
+          $setup = @(Get-Item target\release\bundle\nsis\DRED_*_x64-setup.exe)[0].FullName
+          if ((Start-Process $setup -ArgumentList "/S" -Wait -PassThru).ExitCode) { throw "the installer failed" }
+          $dir = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DRED).InstallLocation.Trim('"')
+          $exe = Get-ChildItem $dir -Filter *.exe | Where-Object Name -ne "uninstall.exe" | Select-Object -First 1
+          New-Item -ItemType Directory -Force "$env:APPDATA\NCSOFT\WildStar\Addons" | Out-Null
+          # Tauri patches the bundle type into the packaged executable.
+          # Compare an upgrade with a clean install of this same NSIS file.
+          (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content -Encoding ascii target/installed.sha256
+          $app = Start-Process $exe.FullName -PassThru
+          Start-Sleep 15
+          $app.Refresh()
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $shot = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $shot.Save("$pwd\window.png")
+          if ($app.HasExited) { throw "the app stopped with $($app.ExitCode)" }
+          if ($app.MainWindowTitle -ne "DRED") { throw "the app has no window: '$($app.MainWindowTitle)'" }
+          $open = (Get-ItemProperty HKCU:\Software\Classes\dred\shell\open\command)."(default)"
+          if ($open -notlike "*$($exe.Name)*%1*") { throw "dred:// opens $open" }
+          Start-Process "dred://install/field-kit"
+          Start-Sleep 5
+          $n = @(Get-Process $exe.BaseName).Count
+          if ($n -ne 1) { throw "$n copies run after a link" }
+          Stop-Process $app
+          Start-Sleep 2
+          # As players get it: an addon and a native mod from the real DRED, installed and removed.
+          node e2e/run.mjs --installed $exe.FullName
+          if ($LASTEXITCODE) { throw "the first visit failed" }
+          Start-Process "$dir\uninstall.exe" -ArgumentList "/S" -Wait
+          Start-Sleep 5
+          if (Test-Path $exe.FullName) { throw "the app is still there" }
+      - name: Signed upgrade from 0.1.0
+        working-directory: app
+        timeout-minutes: 10
+        run: node e2e/upgrade.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-installer
+          path: app/target/release/bundle/nsis
+          if-no-files-found: error
+      - name: Keep the pictures
+        if: always()
+        run: |
+          New-Item -ItemType Directory -Force shots | Out-Null
+          foreach ($f in "app\window.png", "app\target\e2e\*\shots\*.png") { if (Test-Path $f) { Copy-Item $f shots } }
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-shots
+          path: shots
+          if-no-files-found: warn
+
+  # An AppImage carries the libraries of the system it is built on and runs on that system's glibc or
+  # a newer one, so it is built on an old Ubuntu: 2.35 covers the Steam Deck and Debian 12.
+  linux:
+    if: inputs.linux
+    runs-on: ubuntu-24.04
+    container: ubuntu:22.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      HOME: /root
+      DEBIAN_FRONTEND: noninteractive
+      APPIMAGE_EXTRACT_AND_RUN: "1"
+    steps:
+      - name: System packages
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends build-essential binutils ca-certificates cmake curl dbus dbus-x11 \
+            desktop-file-utils file fonts-dejavu-core git imagemagick libayatana-appindicator3-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev libssl-dev \
+            libwebkit2gtk-4.1-dev openssh-client patchelf pkg-config wget xdg-utils xvfb xz-utils >/dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tools
+        run: |
+          get() { curl -sSfL -o "$2" "$1"; echo "$3  $2" | sha256sum -c -; }
+          get https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz /tmp/node.tar.xz fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+          tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.95.0
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          # Tauri fetches these itself when they are missing, and does not check them.
+          t=https://github.com/tauri-apps/binary-releases/releases/download; c=~/.cache/tauri; l=linuxdeploy-07333c6-x86_64
+          mkdir -p $c/$l
+          get $t/apprun-old/AppRun-x86_64 $c/AppRun-x86_64 f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f
+          get $t/linuxdeploy-07333c6/linuxdeploy-x86_64.AppImage $c/$l/$l.AppImage 36a2d7e274d12e1050d0e9ecfe11d339ed54720b2bec464c286d53f8b07f5c62
+          get https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64 $c/runtime-x86_64 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+          chmod 755 $c/AppRun-x86_64 $c/$l/$l.AppImage
+          echo "LDAI_RUNTIME_FILE=$HOME/.cache/tauri/runtime-x86_64" >> "$GITHUB_ENV"
+      - name: UI
+        working-directory: app
+        run: npm ci --no-audit --no-fund && npm run build
+      - name: Tests
+        working-directory: app
+        timeout-minutes: 30
+        run: cargo test --locked --workspace
+      - name: AppImage
+        working-directory: app
+        timeout-minutes: 30
+        run: npx tauri build --bundles appimage
+      - name: Needs no newer glibc than 2.35
+        working-directory: app/target/release/bundle/appimage
+        run: |
+          mkdir /tmp/x && cp DRED_*_amd64.AppImage /tmp/x/a && cd /tmp/x && chmod +x a && ./a --appimage-extract >/dev/null
+          find squashfs-root -type f -exec sh -c 'file -b "$1" | grep -q ^ELF && objdump -T "$1"' _ {} \; 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -uV > needs
+          tail -1 needs; [ "$(printf 'GLIBC_2.35\n%s\n' "$(tail -1 needs)" | sort -V | tail -1)" = GLIBC_2.35 ]
+      - name: Start it
+        run: |
+          mkdir -p shots && chmod +x app/target/release/bundle/appimage/*.AppImage
+          xvfb-run -a -s "-screen 0 1180x760x24" dbus-run-session -- sh -c '
+            app/target/release/bundle/appimage/DRED_*_amd64.AppImage & p=$!; sleep 25
+            import -window root shots/window.png; kill $p'
+      - name: Signed upgrade from 0.1.0
+        working-directory: app
+        timeout-minutes: 10
+        run: node e2e/upgrade.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-installer
+          path: app/target/release/bundle/appimage
+          if-no-files-found: error
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-shots
+          path: shots
+          if-no-files-found: warn
