@@ -446,6 +446,7 @@ async function plugins() {
   button("#plugin-options", "Browse DRED Plugins").click();
   const listing = () => browsed("Bezgelor Server");
   await until("plugin filter", () => listing() && !browsed("Treasure Ledger"));
+  const hasNexus = !!browsed("NexusForever Server");
   const request = () => within(listing(), "Install beta").click();
   request();
   (await until("permission review", () => button("dialog", "Cancel"))).click();
@@ -464,7 +465,7 @@ async function plugins() {
   view("Developer").click();
   check(view("Create test world").disabled && await denied(), "opening Developer activated test tools");
   view("Overview").click();
-  const runtime = (await call("overview")).runtime_offered;
+  const runtime = (await call("overview")).runtimes["bezgelor-server"].offered;
   check(runtime, "signed test runtime is missing");
   if (runtime) {
     view("Get server helper").click();
@@ -521,6 +522,28 @@ async function plugins() {
     check(report.includes("Blocked") && !report.includes("private"), "unsafe or misleading test report");
   }
   document.querySelector("[data-rail=settings]").click();
+  if (hasNexus) {
+    button("#plugin-options", "Browse DRED Plugins").click();
+    const entry = await until("NexusForever listing", () => browsed("NexusForever Server"));
+    within(entry, "Install beta").click();
+    (await until("NexusForever consent", () => button("dialog", "Install and enable"))).click();
+    (await until("separate server installation", () => view("Get NexusForever"))).click();
+    (await until("confirm NexusForever", () => button("dialog","Install helper"))).click();
+    (await until("NexusForever installed", () => view("Check status"))).click();
+    await until("NexusForever ready", () => view("Start server"));
+    check(!view("Developer"), "NexusForever inherited developer controls");
+    const nf = op => call("local_action", {project:"nexus-forever",action:{op}});
+    check(await nf("create_test").then(() => false, () => true), "NexusForever acquired developer access");
+    check((await nf("start")).status.version === "1.2.9", "wrong NexusForever release");
+    const bez = await call("local_action", {project:"bezgelor-server",action:{op:"status"}});
+    check(bez.status.version === "1.2.10" && bez.status.stage === "stopped", "server state leaked");
+    await nf("stop");
+    view("Settings").click();
+    view("Remove").click();
+    (await until("remove NexusForever", () => button("dialog","Remove"))).click();
+    await until("only Bezgelor remains", () => rail() && !document.querySelector("[data-plugin=nexus-forever]"));
+    document.querySelector("[data-rail=settings]").click();
+  }
   check(!document.querySelector("#plugin-options .toggle"), "unexpected global developer switch");
   button("#plugin-options","Disable").click();
   await until("rail removed", () => !rail());

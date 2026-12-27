@@ -27,7 +27,7 @@ interface Mod { upstream: boolean; project: string; name: string; version: strin
 interface Prefs { minimize_to_tray: boolean; check_hours: number; auto_update: boolean; auto_native: boolean; channel: string; keep_backups: number; delete_saves: boolean }
 interface Trouble { project: string; missing: string[]; changed: string[] }
 interface Withdrawn { project: string; name: string; version: string; reason: string }
-interface Overview { runtime_offered: boolean; runtime_ready: boolean; plugins: plugins.Installed[]; server: string; addons_dir: string | null; addons_warning: string | null; client_dir: string | null; client_warning: string | null; wsmod_settings: boolean; mods: Mod[]; mod_trouble: Trouble[]; wine: boolean; prefs: Prefs; installed: Installed[]; outdated: Outdated[]; client_api: number; version: string; self_update: boolean }
+interface Overview { runtimes: Record<string, {ready:boolean; offered:boolean}>; plugins: plugins.Installed[]; server: string; addons_dir: string | null; addons_warning: string | null; client_dir: string | null; client_warning: string | null; wsmod_settings: boolean; mods: Mod[]; mod_trouble: Trouble[]; wine: boolean; prefs: Prefs; installed: Installed[]; outdated: Outdated[]; client_api: number; version: string; self_update: boolean }
 interface Outdated { folder: string; api: number }
 interface NewApp { version: string; notes: string }
 interface Candidate { path: string; source: string; exists: boolean }
@@ -139,7 +139,7 @@ async function busy(b: HTMLButtonElement | null, run: () => Promise<unknown>, qu
   }
 }
 
-let state: Overview = { runtime_offered: false, runtime_ready: false, plugins: [], server: "", addons_dir: null, addons_warning: null, client_dir: null, client_warning: null, wsmod_settings: false, mods: [], mod_trouble: [], wine: false, prefs: { minimize_to_tray: false, check_hours: 1, auto_update: false, auto_native: false, channel: "release", keep_backups: 3, delete_saves: false }, installed: [], outdated: [], client_api: 0, version: "", self_update: false };
+let state: Overview = { runtimes: {}, plugins: [], server: "", addons_dir: null, addons_warning: null, client_dir: null, client_warning: null, wsmod_settings: false, mods: [], mod_trouble: [], wine: false, prefs: { minimize_to_tray: false, check_hours: 1, auto_update: false, auto_native: false, channel: "release", keep_backups: 3, delete_saves: false }, installed: [], outdated: [], client_api: 0, version: "", self_update: false };
 let updates: Update[] = [];
 let listings: Listing[] = []; // what the server lists for the installed addons
 let withdrawn: Withdrawn[] = []; // installed native mods whose version DRED pulled

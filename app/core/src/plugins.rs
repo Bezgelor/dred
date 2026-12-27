@@ -1,6 +1,7 @@
 //! Data-only plugins. The game installers never see these archives. Keep the
 //! original signed bytes to recheck grants even on an offline startup.
 use crate::api::{Client, Release};
+use crate::local::Server;
 use crate::record::Keys;
 use crate::version::Version;
 use crate::{Error, Result};
@@ -15,6 +16,8 @@ use std::{
 
 const MAX: u64 = 64 * 1024;
 pub const LOCAL: &str = "com.bezgelor.local";
+pub const NEXUS: &str = "com.nexusforever.local";
+
 fn refuse(reason: &str) -> Error {
     Error::Refused(reason.into())
 }
@@ -96,7 +99,16 @@ impl Control {
         if matches!(self.kind.as_str(), "panel" | "row" | "text") {
             return self.op.is_empty();
         }
-        if service != LOCAL {
+        if service == NEXUS
+            && (scope != "personal"
+                || !matches!(
+                    self.op.as_str(),
+                    "" | "status" | "settings" | "show_account" | "install_runtime" | "setup" | "start" | "stop"
+                ))
+        {
+            return false;
+        }
+        if !matches!(service, LOCAL | NEXUS) {
             return false;
         }
         let test = scope == "test";
@@ -146,7 +158,7 @@ impl Control {
                             | "uninstall"
                     )
                 };
-                known
+                (known || (service == NEXUS && op == "show_account"))
                     && (!matches!(
                         op,
                         "setup"
@@ -195,6 +207,13 @@ fn valid_icon(icon: &str) -> bool {
 }
 
 impl Manifest {
+    pub fn server(&self) -> Option<Server> {
+        match self.service.as_str() {
+            LOCAL => Some(Server::Bezgelor),
+            NEXUS => Some(Server::Nexus),
+            _ => None,
+        }
+    }
     fn declares(&self, op: &str) -> bool {
         self.views.iter().any(|v| v.body.iter().any(|c| c.contains(op)))
     }
@@ -227,6 +246,15 @@ impl Manifest {
             return Err(refuse("This plugin has an invalid identity, screen, action, host API or platform."));
         }
         match self.service.as_str() {
+            NEXUS
+                if cfg!(all(target_os = "linux", target_arch = "x86_64"))
+                    && self.protocol == 1
+                    && self.views.iter().all(|v| v.scope == "personal")
+                    && self.permissions == ["client.readSelected", "runtime.manage"]
+                    && self.optional_permissions.is_empty() =>
+            {
+                Ok(())
+            }
             LOCAL
                 if self.protocol == 1
                     && self.permissions
@@ -468,15 +496,15 @@ impl Host {
         }
         self.save(id, &saved)
     }
-    pub fn uses_local(&self, id: &str) -> bool {
-        self.read(id).is_ok_and(|(_, m)| m.service == LOCAL)
+    pub fn server(&self, id: &str) -> Option<Server> {
+        self.read(id).ok()?.1.server()
     }
-    pub fn local(&self, id: &str, op: &str) -> Result<()> {
+    pub fn local(&self, id: &str, op: &str) -> Result<Server> {
         let (s, m) = self.read(id)?;
-        if self.safe || !s.enabled || s.withdrawn || m.service != LOCAL || !m.declares(op) {
+        if self.safe || !s.enabled || s.withdrawn || !m.declares(op) {
             return Err(refuse("This plugin cannot use the requested service."));
         }
-        Ok(())
+        m.server().ok_or_else(|| refuse("No server service for this plugin."))
     }
 }
 
@@ -538,6 +566,29 @@ mod tests {
         assert!(parse_manifest(old).unwrap_err().to_string().contains("retired preview"));
         assert!(parse_manifest(br#"{"hostApi":3}"#).unwrap_err().to_string().contains("DRED update"));
         assert!(parse_manifest(br#"{"hostApi":2,"views":["overview"]}"#).is_err());
+    }
+    #[test]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    fn nexus_is_a_separate_service_with_only_personal_world_actions() {
+        let (_, p) = package("nexus-forever", "plugin.json", "0.1.0");
+        let mut m: Manifest =
+            serde_json::from_str(include_str!("../../../scripts/plugins/nexus-forever.json")).unwrap();
+        let mut r = p.release;
+        r.min_dred = m.min_dred.clone();
+        m.validate(&r).unwrap();
+        m.service = LOCAL.into();
+        assert!(m.validate(&r).is_err());
+        m.service = "com.nexusforever.local".into();
+        m.views[0].body.push(Control {
+            kind: "button".into(),
+            label: "Play".into(),
+            op: "play".into(),
+            ..Default::default()
+        });
+        assert!(m.validate(&r).is_err());
+        m.views[0].body.pop();
+        m.views[0].scope = "test".into();
+        assert!(m.validate(&r).is_err());
     }
     #[test]
     fn changing_a_panel_and_identity_needs_no_host_release() {

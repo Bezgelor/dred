@@ -1,4 +1,4 @@
-//! Private, line-framed v1 control pipe for the separately distributed Bezgelor helper.
+//! Private, line-framed v1 control pipe for the separately distributed server helpers.
 //! Only the host supplies paths. The helper resolves opaque IDs within the selected world.
 use crate::{plugins::check_version, version::Version, Error, Result};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
@@ -17,32 +17,71 @@ use std::{
 
 const LIMIT: u64 = 128 * 1024;
 const UNAVAILABLE: &str =
-    "A signed Bezgelor package for this computer is required. Your world and game files are unchanged.";
+    "A signed server package for this computer is required. Your world and game files are unchanged.";
 fn denied(s: &str) -> Error {
     Error::Refused(s.into())
 }
 
-// Release builds pin both the public key and distribution origin at compile time.
-// Debug builds can instead use an isolated loopback fixture.
-fn public_key() -> Option<[u8; 32]> {
-    #[cfg(debug_assertions)]
-    if let Ok(key) = std::env::var("DRED_DEV_RUNTIME_PUBLIC_KEY") {
-        return B64.decode(key).ok()?.try_into().ok();
-    }
-    B64.decode(option_env!("DRED_RUNTIME_PUBLIC_KEY")?).ok()?.try_into().ok()
+/// Native service binding. The signed UI cannot supply a path, key or URL.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Server {
+    #[default]
+    Bezgelor,
+    Nexus,
 }
 
-fn feed() -> Option<String> {
-    #[cfg(debug_assertions)]
-    if let Ok(url) = std::env::var("DRED_DEV_RUNTIME_FEED") {
-        if url.starts_with("http://127.0.0.1:") {
-            return Some(url);
-        }
+impl Server {
+    pub fn root(self) -> PathBuf {
+        crate::state::data_dir().join(match self {
+            Self::Bezgelor => "local-server",
+            Self::Nexus => "nexus-forever",
+        })
     }
-    option_env!("DRED_RUNTIME_FEED").filter(|s| s.starts_with("https://")).map(str::to_owned)
-}
-pub fn offered() -> bool {
-    public_key().is_some() && feed().is_some()
+
+    fn public_key(self) -> Option<[u8; 32]> {
+        #[cfg(debug_assertions)]
+        if let Ok(key) = std::env::var(match self {
+            Self::Bezgelor => "DRED_DEV_RUNTIME_PUBLIC_KEY",
+            Self::Nexus => "DRED_DEV_NEXUS_PUBLIC_KEY",
+        }) {
+            return B64.decode(key).ok()?.try_into().ok();
+        }
+        let key = match self {
+            Self::Bezgelor => option_env!("DRED_RUNTIME_PUBLIC_KEY"),
+            Self::Nexus => option_env!("DRED_NEXUS_PUBLIC_KEY"),
+        }?;
+        B64.decode(key).ok()?.try_into().ok()
+    }
+
+    fn feed(self) -> Option<String> {
+        #[cfg(debug_assertions)]
+        if let Ok(url) = std::env::var(match self {
+            Self::Bezgelor => "DRED_DEV_RUNTIME_FEED",
+            Self::Nexus => "DRED_DEV_NEXUS_FEED",
+        }) {
+            if url.starts_with("http://127.0.0.1:") {
+                return Some(url);
+            }
+        }
+        match self {
+            Self::Bezgelor => option_env!("DRED_RUNTIME_FEED"),
+            Self::Nexus => option_env!("DRED_NEXUS_FEED"),
+        }
+        .filter(|s| s.starts_with("https://"))
+        .map(str::to_owned)
+    }
+
+    pub fn offered(self) -> bool {
+        self.public_key().is_some() && self.feed().is_some()
+    }
+
+    fn helper_name(self) -> String {
+        let name = match self {
+            Self::Bezgelor => "bezgelor-local",
+            Self::Nexus => "nexus-local",
+        };
+        format!("{name}{}", std::env::consts::EXE_SUFFIX)
+    }
 }
 
 #[derive(Deserialize, Serialize, PartialEq, Eq, Debug)]
@@ -60,7 +99,7 @@ fn target() -> String {
     format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
 }
 fn bad() -> Error {
-    denied("Cannot verify the Bezgelor runtime. Reinstall its signed package.")
+    denied("Cannot verify the server runtime. Reinstall its signed package.")
 }
 fn authenticate(bytes: &[u8], sig: &[u8], key: Option<[u8; 32]>) -> Result<Distribution> {
     let key = key.ok_or_else(|| denied(UNAVAILABLE))?;
@@ -82,9 +121,6 @@ fn authenticate(bytes: &[u8], sig: &[u8], key: Option<[u8; 32]>) -> Result<Distr
     }
     Ok(m)
 }
-fn helper_name() -> String {
-    format!("bezgelor-local{}", std::env::consts::EXE_SUFFIX)
-}
 fn metadata(path: &Path, key: Option<[u8; 32]>) -> Result<Distribution> {
     let mut bytes = Vec::new();
     fs::File::open(path.join("manifest.json"))
@@ -98,84 +134,89 @@ fn metadata(path: &Path, key: Option<[u8; 32]>) -> Result<Distribution> {
     }
     authenticate(&bytes, &sig, key)
 }
-fn verified(path: &Path, key: Option<[u8; 32]>) -> Result<PathBuf> {
-    let m = metadata(path, key)?;
-    let helper = path.join(helper_name());
-    if !helper.is_absolute() || !helper.symlink_metadata()?.is_file() {
-        return Err(bad());
-    }
-    let mut hash = Sha256::new();
-    let size = std::io::copy(&mut fs::File::open(&helper)?.take(m.helper_size + 1), &mut hash)?;
-    if size != m.helper_size || hex::encode(hash.finalize()) != m.helper_sha256 {
-        return Err(bad());
-    }
-    Ok(helper)
-}
-
-// Fetch a signed bootstrap helper, never an URL or command supplied by a plugin.
-// The helper owns the much larger server installation, migrations and recovery.
-async fn fetch(part: &str, limit: u64) -> Result<Vec<u8>> {
-    let base = feed().ok_or_else(|| denied(UNAVAILABLE))?;
-    let url = format!("{}/{}/{}", base.trim_end_matches('/'), target(), part);
-    let mut response = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(120))
-        .build()?
-        .get(url)
-        .send()
-        .await?;
-    if !response.status().is_success() {
-        return Err(denied(UNAVAILABLE));
-    }
-    let mut data = Vec::new();
-    while let Some(chunk) = response.chunk().await? {
-        if (data.len() + chunk.len()) as u64 > limit {
+impl Server {
+    fn verified(self, path: &Path, key: Option<[u8; 32]>) -> Result<PathBuf> {
+        let m = metadata(path, key)?;
+        let helper = path.join(self.helper_name());
+        if !helper.is_absolute() || !helper.symlink_metadata()?.is_file() {
             return Err(bad());
         }
-        data.extend_from_slice(&chunk);
-    }
-    Ok(data)
-}
-pub async fn offer() -> Result<Distribution> {
-    authenticate(&fetch("manifest.json", LIMIT).await?, &fetch("manifest.sig", 64).await?, public_key())
-}
-pub async fn install(root: &Path, reviewed: Distribution) -> Result<()> {
-    let bytes = fetch("manifest.json", LIMIT).await?;
-    let sig = fetch("manifest.sig", 64).await?;
-    let m = authenticate(&bytes, &sig, public_key())?;
-    if reviewed != m {
-        return Err(denied("The runtime changed. Review its new version first."));
-    }
-    let dest = root.join("runtime");
-    if dest.try_exists()? {
-        return Err(denied("Local Server is already installed."));
-    }
-    let data = fetch(&m.helper_sha256, m.helper_size).await?;
-    if hex::encode(Sha256::digest(&data)) != m.helper_sha256 {
-        return Err(bad());
-    }
-    fs::create_dir_all(root)?;
-    let stage = root.join(format!("stage-{}-{}", std::process::id(), crate::state::now()));
-    fs::create_dir(&stage)?;
-    let result = (|| {
-        fs::write(stage.join("manifest.json"), bytes)?;
-        fs::write(stage.join("manifest.sig"), sig)?;
-        fs::write(stage.join(helper_name()), data)?;
-        let _helper = verified(&stage, public_key())?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(_helper, fs::Permissions::from_mode(0o700))?;
+        let mut hash = Sha256::new();
+        let size = std::io::copy(&mut fs::File::open(&helper)?.take(m.helper_size + 1), &mut hash)?;
+        if size != m.helper_size || hex::encode(hash.finalize()) != m.helper_sha256 {
+            return Err(bad());
         }
-        crate::state::rename(&stage, &dest)?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_dir_all(stage);
+        Ok(helper)
     }
-    result
-}
 
+    // Fetch a signed bootstrap helper, never an URL or command supplied by a plugin.
+    // The helper owns the much larger server installation, migrations and recovery.
+    async fn fetch(self, part: &str, limit: u64) -> Result<Vec<u8>> {
+        let base = self.feed().ok_or_else(|| denied(UNAVAILABLE))?;
+        let url = format!("{}/{}/{}", base.trim_end_matches('/'), target(), part);
+        let mut response = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(120))
+            .build()?
+            .get(url)
+            .send()
+            .await?;
+        if !response.status().is_success() {
+            return Err(denied(UNAVAILABLE));
+        }
+        let mut data = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            if (data.len() + chunk.len()) as u64 > limit {
+                return Err(bad());
+            }
+            data.extend_from_slice(&chunk);
+        }
+        Ok(data)
+    }
+    pub async fn offer(self) -> Result<Distribution> {
+        authenticate(
+            &self.fetch("manifest.json", LIMIT).await?,
+            &self.fetch("manifest.sig", 64).await?,
+            self.public_key(),
+        )
+    }
+    pub async fn install(self, root: &Path, reviewed: Distribution) -> Result<()> {
+        let bytes = self.fetch("manifest.json", LIMIT).await?;
+        let sig = self.fetch("manifest.sig", 64).await?;
+        let m = authenticate(&bytes, &sig, self.public_key())?;
+        if reviewed != m {
+            return Err(denied("The runtime changed. Review its new version first."));
+        }
+        let dest = root.join("runtime");
+        if dest.try_exists()? {
+            return Err(denied("Local Server is already installed."));
+        }
+        let data = self.fetch(&m.helper_sha256, m.helper_size).await?;
+        if hex::encode(Sha256::digest(&data)) != m.helper_sha256 {
+            return Err(bad());
+        }
+        fs::create_dir_all(root)?;
+        let stage = root.join(format!("stage-{}-{}", std::process::id(), crate::state::now()));
+        fs::create_dir(&stage)?;
+        let result = (|| {
+            fs::write(stage.join("manifest.json"), bytes)?;
+            fs::write(stage.join("manifest.sig"), sig)?;
+            fs::write(stage.join(self.helper_name()), data)?;
+            let _helper = self.verified(&stage, self.public_key())?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(_helper, fs::Permissions::from_mode(0o700))?;
+            }
+            crate::state::rename(&stage, &dest)?;
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = fs::remove_dir_all(stage);
+        }
+        result
+    }
+}
 /// A new executable and its migrated world become visible together. The initial
 /// install stays at the original path, including for existing DRED profiles.
 fn active(root: &Path) -> Result<PathBuf> {
@@ -203,82 +244,83 @@ fn newer(current: &str, offered: &str) -> Result<bool> {
     Ok(Version::parse(offered).ok_or_else(bad)? > Version::parse(current).ok_or_else(bad)?)
 }
 
-pub async fn check_upgrade(root: &Path) -> Result<Option<Upgrade>> {
-    let current = metadata(&active(root)?.join("runtime"), public_key())?.version;
-    let package = offer().await?;
-    Ok(newer(&current, &package.version)?.then_some(Upgrade { current, package }))
-}
+impl Server {
+    pub async fn check_upgrade(self, root: &Path) -> Result<Option<Upgrade>> {
+        let current = metadata(&active(root)?.join("runtime"), self.public_key())?.version;
+        let package = self.offer().await?;
+        Ok(newer(&current, &package.version)?.then_some(Upgrade { current, package }))
+    }
 
-fn prepare(old: &Path, new: &Path) -> Result<()> {
-    let exe = verified(&new.join("runtime"), public_key())?;
-    let mut cmd = Command::new(exe);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x08000000);
-    }
-    let mut child = cmd
-        .current_dir(new.join("runtime"))
-        .arg("--prepare-update")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()?;
-    let sent = serde_json::to_writer(child.stdin.take().unwrap(), &old.join("personal"));
-    let result = child.wait_with_output()?;
-    sent?;
-    if !result.status.success()
-        || result.stdout != b"prepared-v1\n"
-        || old.join("personal").exists() != new.join("personal").is_dir()
-    {
-        return Err(denied("Could not prepare the new server. Check disk space and local ports. Your previous server and world are still selected."));
-    }
-    Ok(())
-}
-
-pub async fn upgrade(root: &Path, reviewed: Upgrade) -> Result<()> {
-    let old = active(root)?;
-    let m = metadata(&old.join("runtime"), public_key())?;
-    if reviewed.current != m.version || !newer(&m.version, &reviewed.package.version)? {
-        return Err(denied("Check for server updates again."));
-    }
-    // An independently started supervisor uses this same lock. Never copy a live DB.
-    let lock = fs::File::options().write(true).create(true).truncate(false).open(old.join("personal.lock"))?;
-    let mut retries = 20;
-    loop {
-        match lock.try_lock() {
-            Ok(()) => break,
-            Err(std::fs::TryLockError::WouldBlock) if retries > 0 => {
-                retries -= 1;
-                thread::sleep(Duration::from_millis(50));
-            }
-            _ => return Err(denied("Stop Local Server and any test world before updating.")),
+    fn prepare(self, old: &Path, new: &Path) -> Result<()> {
+        let exe = self.verified(&new.join("runtime"), self.public_key())?;
+        let mut cmd = Command::new(exe);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000);
         }
-    }
-    if active(root)? != old {
-        return Err(denied("The active world changed. Check for updates again."));
-    }
-    let id = format!("server-{}-{}", crate::state::now(), std::process::id());
-    let new = root.join(&id);
-    fs::create_dir(&new)?;
-    let result = async {
-        install(&new, reviewed.package).await?;
-        prepare(&old, &new)?;
-        let temp = new.join("activate");
-        let mut f = fs::File::create_new(&temp)?;
-        f.write_all(id.as_bytes())?;
-        f.sync_all()?;
-        drop(f);
-        crate::state::rename(&temp, &root.join("current"))?;
+        let mut child = cmd
+            .current_dir(new.join("runtime"))
+            .arg("--prepare-update")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let sent = serde_json::to_writer(child.stdin.take().unwrap(), &old.join("personal"));
+        let result = child.wait_with_output()?;
+        sent?;
+        if !result.status.success()
+            || result.stdout != b"prepared-v1\n"
+            || old.join("personal").exists() != new.join("personal").is_dir()
+        {
+            return Err(denied("Could not prepare the new server. Check disk space and local ports. Your previous server and world are still selected."));
+        }
         Ok(())
     }
-    .await;
-    if result.is_err() {
-        let _ = fs::remove_dir_all(&new);
-    }
-    result
-}
 
+    pub async fn upgrade(self, root: &Path, reviewed: Upgrade) -> Result<()> {
+        let old = active(root)?;
+        let m = metadata(&old.join("runtime"), self.public_key())?;
+        if reviewed.current != m.version || !newer(&m.version, &reviewed.package.version)? {
+            return Err(denied("Check for server updates again."));
+        }
+        // An independently started supervisor uses this same lock. Never copy a live DB.
+        let lock = fs::File::options().write(true).create(true).truncate(false).open(old.join("personal.lock"))?;
+        let mut retries = 20;
+        loop {
+            match lock.try_lock() {
+                Ok(()) => break,
+                Err(std::fs::TryLockError::WouldBlock) if retries > 0 => {
+                    retries -= 1;
+                    thread::sleep(Duration::from_millis(50));
+                }
+                _ => return Err(denied("Stop Local Server and any test world before updating.")),
+            }
+        }
+        if active(root)? != old {
+            return Err(denied("The active world changed. Check for updates again."));
+        }
+        let id = format!("server-{}-{}", crate::state::now(), std::process::id());
+        let new = root.join(&id);
+        fs::create_dir(&new)?;
+        let result = async {
+            self.install(&new, reviewed.package).await?;
+            self.prepare(&old, &new)?;
+            let temp = new.join("activate");
+            let mut f = fs::File::create_new(&temp)?;
+            f.write_all(id.as_bytes())?;
+            f.sync_all()?;
+            drop(f);
+            crate::state::rename(&temp, &root.join("current"))?;
+            Ok(())
+        }
+        .await;
+        if result.is_err() {
+            let _ = fs::remove_dir_all(&new);
+        }
+        result
+    }
+}
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
@@ -547,6 +589,7 @@ impl Session {
 
 #[derive(Default)]
 pub struct Runtime {
+    server: Server,
     pipe: Option<Pipe>,
     worlds: [Session; 2],
     report: Option<String>,
@@ -564,6 +607,9 @@ fn wait_stopped(mut status: Status, mut refresh: impl FnMut() -> Result<Status>)
 }
 
 impl Runtime {
+    pub fn new(server: Server) -> Self {
+        Self { server, ..Self::default() }
+    }
     pub fn report(&self) -> Result<&str> {
         self.report.as_deref().ok_or_else(|| denied("Preview the report first."))
     }
@@ -586,7 +632,7 @@ impl Runtime {
         if self.worlds.iter().any(|s| s.busy) {
             return Err(denied("Stop the server and any test run first."));
         }
-        *self = Self::default();
+        *self = Self::new(self.server);
         Ok(())
     }
     pub fn request(&mut self, root: &Path, action: Action, folder: Option<&Path>) -> Result<Status> {
@@ -599,7 +645,7 @@ impl Runtime {
             return Err(denied("This action is unavailable. Check the world’s status first."));
         }
         if self.pipe.is_none() {
-            let exe = verified(&active(root)?.join("runtime"), public_key())?;
+            let exe = self.server.verified(&active(root)?.join("runtime"), self.server.public_key())?;
             self.pipe = Some(Pipe::start(&exe)?);
         }
         let result = self.pipe.as_mut().unwrap().send(&action, folder);
@@ -616,7 +662,7 @@ impl Runtime {
                 Ok(status)
             }
             Err(e) => {
-                *self = Self::default();
+                *self = Self::new(self.server);
                 Err(e)
             }
         }
@@ -633,7 +679,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let key = SigningKey::from_bytes(&[31; 32]);
         let pin = Some(key.verifying_key().to_bytes());
-        let helper = dir.path().join(helper_name());
+        let helper = dir.path().join(Server::Bezgelor.helper_name());
         fs::write(&helper, b"test").unwrap();
         let mut m = Distribution {
             version: "1.2.9".into(),
@@ -650,23 +696,27 @@ mod tests {
             fs::write(dir.path().join("manifest.json"), body).unwrap();
         };
         sign(&m);
-        assert_eq!(verified(dir.path(), pin).unwrap(), helper);
-        assert!(verified(dir.path(), None).is_err());
-        assert!(verified(dir.path(), Some([31; 32])).is_err());
+        assert_eq!(Server::Bezgelor.verified(dir.path(), pin).unwrap(), helper);
+        assert!(Server::Nexus.verified(dir.path(), pin).is_err());
+        let mut nf = Runtime::new(Server::Nexus);
+        nf.disconnect().unwrap();
+        assert_eq!(nf.server, Server::Nexus);
+        assert!(Server::Bezgelor.verified(dir.path(), None).is_err());
+        assert!(Server::Bezgelor.verified(dir.path(), Some([31; 32])).is_err());
         fs::write(&helper, b"edit").unwrap();
-        assert!(verified(dir.path(), pin).is_err());
+        assert!(Server::Bezgelor.verified(dir.path(), pin).is_err());
         fs::write(&helper, b"test").unwrap();
         m.target = "not-this-host".into();
         sign(&m);
-        assert!(verified(dir.path(), pin).is_err());
+        assert!(Server::Bezgelor.verified(dir.path(), pin).is_err());
         m.target = target();
         m.protocol = 2;
         sign(&m);
-        assert!(verified(dir.path(), pin).is_err());
+        assert!(Server::Bezgelor.verified(dir.path(), pin).is_err());
         m.protocol = 1;
         m.min_dred = "9.0.0".into();
         sign(&m);
-        assert!(verified(dir.path(), pin).is_err());
+        assert!(Server::Bezgelor.verified(dir.path(), pin).is_err());
     }
     #[test]
     fn update_selection_uses_numeric_versions_and_confines_paths() {

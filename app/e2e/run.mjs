@@ -241,6 +241,16 @@ async function walk() {
     server.runtime(target, { "manifest.json":manifest, "manifest.sig":crypto.sign(null,manifest,privateKey), [sum]:helper });
   };
   publishServer("1.2.9");
+  if (!windows) {
+    const nexus = crypto.generateKeyPairSync("ed25519");
+    env.DRED_DEV_NEXUS_PUBLIC_KEY = nexus.publicKey.export({type:"spki",format:"der"}).subarray(-32).toString("base64");
+    env.DRED_DEV_NEXUS_FEED = server.base + "/nexus";
+    const helper = helpers.get("1.2.9");
+    const sum = crypto.createHash("sha256").update(helper).digest("hex");
+    const manifest = Buffer.from(JSON.stringify({target, protocol:1, version:"1.2.9", min_dred:"0.2.2",
+      client_build:16042, helper_sha256:sum, helper_size:helper.length}));
+    server.runtime(target, {"manifest.json":manifest, "manifest.sig":crypto.sign(null,manifest,nexus.privateKey), [sum]:helper}, "nexus");
+  }
   write(path.join(addons, "FieldKit", "toc.xml"), "x");
   write(path.join(addons, "Ledger", "mine.lua"), "custom");
   write(path.join(addons, "ManualKit", "mine.lua"), "keep this");

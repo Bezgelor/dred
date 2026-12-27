@@ -41,9 +41,14 @@ fn text<E: std::fmt::Display>(e: E) -> String {
 }
 
 #[derive(Serialize)]
+struct RuntimeInfo {
+    ready: bool,
+    offered: bool,
+}
+
+#[derive(Serialize)]
 struct Overview {
-    runtime_ready: bool,
-    runtime_offered: bool,
+    runtimes: std::collections::HashMap<String, RuntimeInfo>,
     plugins: Vec<dred_core::plugins::Installed>,
     server: String,
     addons_dir: Option<PathBuf>,
@@ -70,8 +75,16 @@ async fn overview(app: State<'_, App>) -> Answer<Overview> {
     let plugins = app.plugins.host.lock().await.list();
     let m = app.manager.lock().await;
     Ok(Overview {
-        runtime_ready: dred_core::local::installed(&state::data_dir().join("local-server")),
-        runtime_offered: dred_core::local::offered(),
+        runtimes: plugins
+            .iter()
+            .filter_map(|p| {
+                let server = p.manifest.server()?;
+                Some((
+                    p.manifest.project.clone(),
+                    RuntimeInfo { ready: dred_core::local::installed(&server.root()), offered: server.offered() },
+                ))
+            })
+            .collect(),
         plugins,
         server: m.state.server.clone(),
         addons_dir: m.state.addons_dir.clone(),
@@ -434,6 +447,7 @@ pub fn run() {
             plugins::activate_plugin,
             plugins::change_plugin,
             plugins::local_action,
+            plugins::show_account,
             plugins::export_report,
             plugins::stop_and_quit,
             plugins::runtime_offer,

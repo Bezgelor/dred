@@ -77,7 +77,11 @@ export async function install(id: string, version: string): Promise<void> {
   if (!previous) open(id);
 }
 
-const localEnabled = () => !!localPlugin() && state.runtime_ready && state.runtime_offered;
+const localEnabled = () => {
+  const p = localPlugin();
+  const r = p && state.runtimes[p.manifest.project];
+  return !!r?.ready && r.offered;
+};
 export const updateCount = () => available.size + Number(localEnabled() && !!serverUpdate);
 
 export async function checkUpdates(): Promise<void> {

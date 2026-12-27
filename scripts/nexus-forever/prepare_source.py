@@ -1,0 +1,42 @@
+"""Apply the Linux preview changes to a fresh copy of a5befcbc, under Source/."""
+from pathlib import Path
+
+
+def edit(path, old, new):
+    file = Path("NexusForever." + path)
+    data = file.read_text()
+    if data.count(old) != 1:
+        raise SystemExit(f"Unexpected NexusForever source in {file}")
+    file.write_text(data.replace(old, new))
+
+
+# The container is already disposing its services by the time GridEntity.Dispose
+# runs. Retain the manager at collection creation and unload exactly once.
+entity = "Game/Entity/GridEntity.cs"
+edit(entity, "protected IScriptCollection scriptCollection;", """private IScriptManager collectionOwner;
+        protected IScriptCollection scriptCollection
+        {
+            get;
+            set
+            {
+                collectionOwner = ScriptManager.Instance;
+                field = value;
+            }
+        }""")
+edit(entity, """if (scriptCollection != null)
+                ScriptManager.Instance.Unload(scriptCollection);""",
+     """var owner = Interlocked.Exchange(ref collectionOwner, null);
+            if (owner != null && scriptCollection != null)
+                owner.Unload(scriptCollection);""")
+
+# Avoid racing the first character projection against login and logout.
+edit("Network.Internal/ServiceCollectionExtensions.cs", "o.Decorate<IPipeline>", """o.SetNumberOfWorkers(1);
+                    o.SetMaxParallelism(1);
+                    o.Decorate<IPipeline>""")
+
+# The upstream WebSocket console can issue admin commands without a login.
+edit("WorldServer/WorldServer.cs", """.ConfigureWebHostDefaults(wb =>
+                {
+                    WorldServerEmbeddedWebServer.Build(wb);
+                })
+                .UseWindowsService()""", ".UseWindowsService()")

@@ -1,0 +1,53 @@
+{
+  "kind": "plugin",
+  "id": "com.bezgelor.nexus-forever",
+  "project": "nexus-forever",
+  "version": "0.1.0",
+  "hostApi": 2,
+  "minDred": "0.2.2",
+  "targets": ["linux-x86_64"],
+  "name": "NexusForever Server",
+  "icon": "",
+  "service": "com.nexusforever.local",
+  "protocol": 1,
+  "description": "Run a private NexusForever world on this computer with its own account and characters.",
+  "permissions": ["client.readSelected", "runtime.manage"],
+  "optionalPermissions": [],
+  "author": "Kaihanga",
+  "source": "https://github.com/NexusForever/NexusForever/tree/a5befcbc474887e510721c5a7ca878f13e877925",
+  "license": "AGPL-3.0-only",
+  "removal": "Removing the plugin leaves your world and local account on this computer.",
+  "overview": "Developer preview for single-user Debian 13 (x86-64). Requires Python 3, MariaDB, RabbitMQ and your own copy of WildStar 16042 with English game files. Use a disposable world for testing. The server is built from NexusForever and NexusForever.WorldDatabase by their respective contributors.",
+  "changelog": "Local setup, startup and shutdown for NexusForever.",
+  "views": [
+    {
+      "id": "overview", "label": "Overview", "scope": "personal",
+      "body": [
+        {"type":"panel","label":"Prepare NexusForever","when":"missing","children":[
+          {"type":"text","label":"Linux preview for Debian 13 with Python 3, MariaDB and RabbitMQ installed. Use a single-user test machine with at least 8 GB RAM."},
+          {"type":"button","label":"Get NexusForever","op":"install_runtime","when":"offered","primary":true},
+          {"type":"text","label":"This preview requires the signed NexusForever test feed.","when":"unavailable"}
+        ]},
+        {"type":"panel","label":"Your world","when":"ready","children":[
+          {"type":"status","op":"status","button":"Check status","label":"Check your world before starting. Stop other WildStar servers first."},
+          {"type":"client","label":"Choose your WildStar client folder in Settings.","when":"setup"},
+          {"type":"row","children":[
+            {"type":"button","label":"Set up world","op":"setup","when":"setup","primary":true,"confirm":"Read WildStar build 16042 and create a local account and a new world. Setup takes several minutes."},
+            {"type":"button","label":"Show local login file","op":"show_account","when":"start|show_account"},
+            {"type":"button","label":"Start server","op":"start","when":"start","primary":true},
+            {"type":"button","label":"Stop server","op":"stop","when":"stop","confirm":"Disconnect players and stop NexusForever? During setup, this cancels the installation."}
+          ]}
+        ]}
+      ]
+    },
+    {
+      "id":"settings","label":"Settings","scope":"personal","body":[
+        {"type":"panel","label":"Game files","children":[
+          {"type":"client","label":"Choose the folder containing WildStar64.exe."},
+          {"type":"button","label":"Open Settings","op":"settings"},
+          {"type":"text","label":"NexusForever reads your game files during setup. Its accounts and characters are separate from Bezgelor."}
+        ]}
+      ]
+    }
+  ]
+}
