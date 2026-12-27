@@ -535,7 +535,7 @@ third-party authors.**
 
 * **Finds the addon folder:** `%APPDATA%\NCSOFT\WildStar\Addons` on Windows; inside the Proton prefix on Linux and
   Steam Deck (`<steamapps>/compatdata/<appid>/pfx/drive_c/users/steamuser/AppData/Roaming/NCSOFT/WildStar/Addons`,
-  and the prefix `bezgelor-linux.sh` creates); the Wine or CrossOver bottle on macOS; or a folder the player picks.
+  and the prefix `bezgelor-linux.sh` creates); the prefix `bezgelor-macos.sh` creates and the Wine or CrossOver bottle on macOS; or a folder the player picks.
 * **Adopts what is there:** hashes each installed addon's files and matches them against DRED's fingerprints
   (SHA-256 per file, combined per folder), so addons installed by hand become managed.
   Built on the server (2026-12-18): every addon release lists its files (path under the addons folder such as
