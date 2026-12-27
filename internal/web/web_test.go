@@ -1708,6 +1708,12 @@ func TestOpenUploadsAndQueue(t *testing.T) {
 	if resp, _ := player.get("/projects/new"); resp.StatusCode != http.StatusSeeOther || !strings.Contains(resp.Header.Get("Location"), "/account/2fa") {
 		t.Fatalf("new project without 2-step: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
+	if _, page := player.get("/account/2fa?need=1&return=%2Fprojects%2Fnew"); !strings.Contains(page, "your authenticator app") ||
+		!strings.Contains(page, "DRED desktop app") || !strings.Contains(page, "without spaces") ||
+		!strings.Contains(page, "single sign-on") || !strings.Contains(page, "upload a release") ||
+		strings.Contains(page, "Staff pages") || strings.Contains(page, "open it in the app") {
+		t.Fatal("publishing setup must distinguish the authenticator from the desktop app")
+	}
 	player.enrol("player-7")
 	if resp, _ := player.get("/projects/new"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("new project with 2-step: %d", resp.StatusCode)

@@ -190,7 +190,7 @@ func (s *Server) accountTwoStepPost(w http.ResponseWriter, r *http.Request) {
 		}
 		step, ok := totp.Verify(d.Secret, code, s.now(), 0)
 		if !ok {
-			fail("That code is not right. Check the app shows DRED and try the current code.")
+			fail("That code is not right. Check the account in your authenticator app and enter its latest six-digit code.")
 			return
 		}
 		codes := totp.RecoveryCodes(recoveryCount)

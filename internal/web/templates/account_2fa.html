@@ -1,6 +1,6 @@
 {{define "content"}}<div class="narrow">
 <h1>2-step verification</h1>
-{{if .D.Needed}}<p class="banner" style="margin-top:14px">Staff pages need 2-step verification. Turn it on here, then carry on.</p>{{end}}
+{{if and .D.Needed (not .D.On)}}<p class="banner" style="margin-top:14px">{{if .Viewer.Staff}}Staff pages need 2-step verification.{{else}}To create a project or upload a release, turn on 2-step verification.{{end}}</p>{{end}}
 {{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
 {{if .D.Recovery}}
 <p class="banner ok" style="margin-top:14px">2-step verification is on.</p>
@@ -17,11 +17,14 @@
   <p style="margin-top:12px"><button class="btn ghost" type="submit">Turn off</button></p>
 </form>
 {{else}}
-<p class="by" style="margin-top:4px">After your provider's sign-in, DRED asks for a code from an authenticator app (any app that takes TOTP codes). Anyone who creates projects or uploads needs it, and so does all staff work.</p>
-<h2>1. Add DRED to your app</h2>
-<p>Enter this key in the app, or <a href="{{.D.URI}}">open it in the app</a> on this device.</p>
+<p>Once you turn this on, {{.Site}} will ask for a code each time you sign in. This code is separate from any code you use for single sign-on.</p>
+<h2>1. Add {{.Site}} to your authenticator app</h2>
+<p>Open an authenticator app on your phone or computer. The DRED desktop app doesn’t take setup keys.</p>
+<p>Choose <strong>Enter a setup key</strong> or <strong>Manual entry</strong>. Name the account <strong>{{.Site}}</strong> and enter the key below without spaces. If asked, choose <strong>Time based (TOTP)</strong>.</p>
 <p class="mono secret" id="secret" data-secret="{{.D.Secret}}">{{.D.Grouped}}</p>
-<h2>2. Enter the code it shows</h2>
+<p>Already have an authenticator on this device? <a href="{{.D.URI}}">Open {{.Site}} setup in your authenticator app</a>.</p>
+<h2>2. Enter your six-digit code here</h2>
+<p>Use the current code for {{.Site}} in your authenticator app. Keep the setup key and codes private.</p>
 <form method="post" action="/account/2fa" class="rivet card">
   <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="on"><input type="hidden" name="return" value="{{.D.Return}}">
   <label for="code">Code</label><input id="code" name="code" autocomplete="one-time-code" inputmode="numeric" required maxlength="20">
