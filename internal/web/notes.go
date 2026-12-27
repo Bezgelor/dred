@@ -32,7 +32,7 @@ var websiteNotes = []releaseNote{
 }
 
 var desktopNotes = []releaseNote{
-	{"Desktop", "0.1.2", "2026-12-23", "Install WSMod when WildStar is in Program Files", []string{
+	{"Desktop", "0.1.2", "2026-12-26", "Install WSMod when WildStar is in Program Files", []string{
 		"Windows can ask for approval when you install, update or remove a native mod. Run DRED normally.",
 		"Setup and Settings warn you when Windows protects the game folder. Start updates that need approval from My Addons. Background checks leave them pending and record the reason in Activity.",
 		"Choose Allow file creation to let WSMod save settings in its own folder. You can also do this later in Settings.",
