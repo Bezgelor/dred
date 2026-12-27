@@ -54,8 +54,15 @@ const feed = "https://dred.bezgelor.com/app/downloads.json";
 if (!key) stop("the app has no update key yet, so no copy of it would take this update");
 const version = fs.readFileSync(path.join(here, "Cargo.toml"), "utf8").match(/^version = "([^"]+)"/m)?.[1] ?? stop("no version in Cargo.toml");
 // What each system's app updates from, by the name Tauri gives the file.
-const systems = { [`DRED_${version}_amd64.AppImage`]: "linux-x86_64", [`DRED_${version}_x64-setup.exe`]: "windows-x86_64" };
-for (const f of files) if (!systems[path.basename(f)]) stop(`${path.basename(f)} is not an AppImage or a Windows installer of version ${version}, which this checkout is`);
+const systems = {
+  [`DRED_${version}_amd64.AppImage`]: "linux-x86_64",
+  [`DRED_${version}_x64-setup.exe`]: "windows-x86_64",
+  [`DRED_${version}_aarch64.dmg`]: "darwin-aarch64",
+  [`DRED_${version}_aarch64.app.tar.gz`]: "darwin-aarch64-update",
+};
+for (const f of files) if (!systems[path.basename(f)]) stop(`${path.basename(f)} is not an AppImage, a Windows installer or a Mac disk image or archive of version ${version}, which this checkout is`);
+const given = files.map((f) => systems[path.basename(f)]);
+if (given.includes("darwin-aarch64") !== given.includes("darwin-aarch64-update")) stop("the Mac disk image and .app.tar.gz go together: players download one, installed apps update from the other");
 
 const notes = fs.readFileSync(notesFile, "utf8").trim();
 const platforms = {};
@@ -71,8 +78,10 @@ const signed = files.map((bundle) => {
   const signature = fs.readFileSync(`${file}.sig`, "utf8").trim();
   const comment = verify(key, signature, data);
   if (!comment.split("\t").includes(`version:${version}`)) stop("the signature does not name the version");
-  platforms[system] = { signature, url: new URL(name, feed).href };
-  return { name, data, signature };
+  // The website offers installers only.
+  const site = !system.endsWith("-update");
+  if (site) platforms[system] = { signature, url: new URL(name, feed).href };
+  return { name, data, signature, site };
 });
 
 // The manifest goes last, so it never names a file that is not there.
@@ -85,4 +94,4 @@ for (const { name, data, signature } of signed) {
 const latest = { version, notes, pub_date: new Date().toISOString(), platforms };
 fs.writeFileSync(path.join(out, "downloads.json.new"), `${JSON.stringify(latest, null, 2)}\n`);
 fs.renameSync(path.join(out, "downloads.json.new"), path.join(out, "downloads.json"));
-console.log(`Signed DRED ${version}. Copy ${signed.map((f) => f.name).join(" and ")} to <data_dir>/app/ on the DRED host first, then downloads.json.`);
+console.log(`Signed DRED ${version}. Copy ${signed.filter((f) => f.site).map((f) => f.name).join(" and ")} to <data_dir>/app/ on the DRED host first, then downloads.json.`);
