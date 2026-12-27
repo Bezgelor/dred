@@ -248,43 +248,43 @@ GitHub SHA-256 digest, it checks the archive in memory and stores the DLL checks
 most three new archives per project per pass, each at most 32 MiB. The project API exposes those fingerprints
 under `upstream`. The app compares them locally. No GitHub binary is served as a DRED release.
 
-### Dispatching mirrored native builds to CircleCI
+### Dispatching mirrored native builds to GitHub Actions
 
-DRED can start native builds on CircleCI from a linked GitHub project. The server sends
-the build ID, recipe, version and expected filenames as public pipeline parameters. The
-CircleCI API credential stays on the DRED host.
+DRED can start native builds on GitHub Actions, in the repository that holds DRED's own source. The server
+sends the build ID, recipe, version and expected filenames as public workflow inputs. The GitHub
+credential stays on the DRED host.
 
-1. Install `ci/native/dispatch.py` with Python 3 on the host. Set `DRED_CIRCLE_TOKEN` in the
-   dispatcher's environment. It needs permission to trigger the project on `main`.
-2. In the server's `forge` settings, configure the command and trusted CircleCI identity.
-   Replace the example IDs with your CircleCI organization and project UUIDs.
+1. Install `ci/native/dispatch.py` with Python 3 on the host. Set `DRED_ACTIONS_TOKEN` in the
+   dispatcher's environment. Use a fine-grained token limited to that repository, with **Actions: read and write**.
+   Keep it separate from the read-only `DRED_GITHUB_TOKEN`.
+2. In the server's `forge` settings, configure the command and the trusted repository.
+   `gh api repos/your-org/dred --jq .id` prints the repository ID. Write the name as GitHub does, capitals included.
 
    ```json
    {
-     "native_command": ["/usr/local/bin/dred-dispatch", "gh/your-org/dred"],
-     "circleci": {
-       "org_id": "00000000-0000-0000-0000-000000000001",
-       "project_id": "00000000-0000-0000-0000-000000000002",
-       "source": "github.com/your-org/dred"
+     "native_command": ["/usr/local/bin/dred-dispatch", "your-org/dred"],
+     "actions": {
+       "repository": "your-org/dred",
+       "repository_id": 123456789
      }
    }
    ```
 
-3. Set the native job's fixed `DRED_URL` in `.circleci/config.yml` to the HTTPS origin of your DRED.
-   Protect `main` and keep the native job alone in its pipeline. A build of a fork, a different
-   branch or a different configuration repository must never represent the trusted builder.
-4. Trigger a pipeline on `main` with `native=true` and the string `build="0"` to test OIDC.
+3. Set the fixed `DRED_URL` in `.github/workflows/native-mod.yml` to `base_url`, with no slash at the end.
+   Protect `main`: whoever can change that file there can change how mods are built.
+4. Run the **Native mod** workflow on `main` with `build` left at `0` to test OIDC.
    This verifies the job identity without issuing a build credential or creating a release.
 
-The dispatcher returns the pipeline run ID. DRED checks [CircleCI's V3 identity](https://circleci.com/docs/guides/permissions-authentication/openid-connect-tokens/),
-including the issuer, audience, project, checkout and configuration sources and refs.
-Only the matching run can exchange its identity for a credential for the queued build.
-SSH reruns are refused. Each attempt can be claimed once, and starting a new attempt
+The dispatcher returns the workflow run ID. DRED checks [GitHub's OIDC identity](https://docs.github.com/en/actions/reference/security/oidc),
+including the issuer, audience, repository, workflow file, branch, event and runner. Forks, other branches,
+other workflows and self-hosted runners are refused. Only the matching run can exchange its identity for a
+credential for the queued build. Each attempt can be claimed once, and starting a new attempt
 invalidates the previous credential. The native job builds in an isolated container.
 A moderator reviews the result before DRED signs it.
 
 When upgrading, let current jobs finish and update the server, dispatcher, configuration and
-workflow together. Keep credentials out of [pipeline parameters](https://circleci.com/docs/guides/orchestrate/pipeline-variables/).
+workflow together. A server that still has the old `forge.circleci` setting refuses to start.
+Keep credentials out of workflow inputs, which are public.
 The native command takes priority over Forgejo runners for mirrored mods.
 
 ### Importing a list of addons
@@ -322,8 +322,8 @@ new paths in DRED before installation.
 
 An administrator can start or retry a build with
 `dred build-native -owner PROVIDER:SUBJECT PROJECT TAG`. This syncs the mirror and checks the tag.
-With CircleCI configured, run it with access to the same dispatcher credentials as the service.
-It submits the job and reports the build ID. Without CircleCI, it prints private runner inputs,
+With GitHub Actions configured, run it with access to the same dispatcher credentials as the service.
+It submits the job and reports the build ID. Without it, the command prints private runner inputs,
 including the build token. Keep those inputs private. The token expires after six hours or when
 the job finishes, whichever comes first.
 
@@ -370,7 +370,7 @@ See [Forgejo’s Git authentication guide](https://forgejo.org/docs/v15.0/user/a
 Native mods run with the player’s permissions. DRED builds them from source and requires a moderator
 to review every release before publication. For a project hosted on GitHub, see
 [automatic release checks](#checking-github-for-new-releases) and
-[CircleCI builds](#dispatching-mirrored-native-builds-to-circleci).
+[GitHub Actions builds](#dispatching-mirrored-native-builds-to-github-actions).
 
 A discovery-only listing links to the author’s page and carries a “Not built or checked by DRED” warning.
 DRED hosts no downloads for that listing. Include discovery listings in browse and API results with

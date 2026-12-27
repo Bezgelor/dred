@@ -37,10 +37,10 @@ These come with `modernc.org/sqlite`: `modernc.org/libc`, `modernc.org/mathutil`
 * **WebP re-encoding of screenshots** (spec 3.2): decided 2026-12-17 to re-encode to PNG or JPEG with the
   standard library instead, so no dependency is needed.
 
-## Optional CircleCI dispatcher
+## Optional GitHub Actions dispatcher
 
 The example `ci/native/dispatch.py` uses only the Python 3 standard library to send the native build parameters
-to CircleCI. Only hosts using this example need Python for dispatch. The Go service and the Forgejo runner
+to GitHub Actions. Only hosts using this example need Python for dispatch. The Go service and the Forgejo runner
 continue to run without it.
 
 ## Windows file operations

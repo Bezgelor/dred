@@ -260,7 +260,7 @@ failures to staff. DRED syncs the mirror, waits for the tag and checks it is on 
 runs as the person who saved the recipe, set up the webhook or pressed the button, respectively.
 A mirror's tags are not held to the signed-tag rule, which the forge can
 only check for keys on its own accounts; the moderator's link and the review of every release stand in for it.
-An optional native dispatcher accepts a job on stdin for a separate runner such as CircleCI. Without a runner,
+An optional native dispatcher accepts a job on stdin for a separate runner such as GitHub Actions. Without a runner,
 staff see the pending tag in the review queue and an administrator starts the job by hand.
 
 ### 1.5 DRED plugins (decision 14)
@@ -708,12 +708,12 @@ project's source, issues and CI, and where DRED's own build jobs run.
   `meson-mingw64` recipe, 1.4.2; runners labelled `forge.native_label`, default `dred-native`). The runners themselves (rootless
   Podman on the forge's host, and the native toolchain image) wait until the app runs (Kaihanga, 2026-12-18); until
   then the build path is tested with the job played by the test run.
-* **Native mods build on CircleCI** (Kaihanga, 2026-12-19). For mirrored native mods,
-  DRED dispatches the job on main and records the pipeline run ID. The job presents a CircleCI
-  OIDC identity to DRED. After checking its signature, validity, project, sources, refs and run,
-  DRED issues a credential for that build alone. No credential travels as a pipeline parameter.
+* **Native mods build on GitHub Actions** (Kaihanga, 2026-12-27; on CircleCI before that). For mirrored native mods,
+  DRED dispatches the job on main and records the workflow run ID. The job presents a GitHub
+  OIDC identity to DRED. After checking its signature, validity, repository, workflow, branch and run,
+  DRED issues a credential for that build alone. No credential travels as a workflow input.
   The job fetches tagged source and sends the result back. The mod runs in a container without
-  network access or credentials. The toolchain base and package date are pinned. CircleCI is trusted
+  network access or credentials. The toolchain base and package date are pinned. GitHub is trusted
   to build the binary. The signing key stays off the runner and every native release requires human review.
 * **Operations:** 2-step verification as for DRED; daily backups on the same schedule as DRED's (on the shared instance, encrypted, to another machine: HOSTING.md);
   rate limits and the moderation queue for issues and comments; abandoned repositories archived, never deleted.
@@ -756,7 +756,7 @@ releases and download counts.
 Native client mods (section 1.4, decision 9): the DRED build job, signing and the native-mod review were built with
 phase 1b. The app's install, consent and uninstall came forward (Kaihanga,
 2026-12-19, for a first tester). Mirrored native builds now start automatically when a dispatcher is
-configured. The DRED host holds the CircleCI API credential used for dispatch.
+configured. The DRED host holds the GitHub credential used for dispatch.
 
 Later, after phase 2 and not yet specified: the app helping a player run their own Bezgelor server for testing and
 development (with server modules from DRED, section 1.2), so that improving the server is as easy to start as
