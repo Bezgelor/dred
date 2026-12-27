@@ -83,8 +83,8 @@ class PreviewTests(unittest.TestCase):
         home = self.root / "personal"
         for sub in ("db", "tbl", "map"):
             (home / sub).mkdir(parents=True)
-        (home / "login.json").write_text("private")
-        (home / "Account.txt").write_text("private")
+        (home / "login.json").write_text("synthetic-login-marker")
+        (home / "Account.txt").write_text("synthetic-login-marker")
         hero = home / "db/hero"
         hero.write_text("before")
         def send(**action):
@@ -93,7 +93,7 @@ class PreviewTests(unittest.TestCase):
                     patch.object(server.sys, "stdout", io.StringIO()) as out, \
                     patch.object(server, "check_ports"):
                 server.serve(self.root)
-            self.assertNotIn("private", out.getvalue())
+            self.assertNotIn("synthetic-login-marker", out.getvalue())
             return json.loads(out.getvalue())
         self.assertNotIn("restore", send(op="status")["capabilities"])
         send(op="backup")
