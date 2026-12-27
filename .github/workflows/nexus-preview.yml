@@ -1,0 +1,55 @@
+name: NexusForever preview
+on:
+  push:
+    branches: [feature/nexusforever-server]
+permissions:
+  contents: read
+jobs:
+  recovery:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python -B scripts/nexus-forever/test_backups.py
+      - if: runner.os == 'Linux'
+        run: python3 -B scripts/nexus-forever/test_server.py
+      - working-directory: app
+        run: cargo test --locked -p dred-core plugins::tests
+  windows-services:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: NexusForever/NexusForever
+          ref: a5befcbc474887e510721c5a7ca878f13e877925
+          persist-credentials: false
+          path: upstream
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: '11.0.101'
+      - name: Build Windows services and map generator from pinned sources
+        working-directory: upstream/Source
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+          DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -I ../../scripts/nexus-forever/prepare_source.py
+          foreach ($name in 'MapGenerator','WorldServer','Aspire.Database.Migrations','AuthServer','StsServer','API.Account','API.Character','Server.GroupServer','Server.ChatServer','Server.Character','Server.Friendship') {
+            dotnet publish "NexusForever.$name" -c Release -o "$env:RUNNER_TEMP/run/$name" --no-self-contained --nologo -v:q -m:2
+            if (!(Test-Path "$env:RUNNER_TEMP/run/$name/NexusForever.$name.exe")) { throw "Missing $name" }
+          }
+          foreach ($project in Get-ChildItem NexusForever.Script.* -Directory) {
+            dotnet build $project.FullName "-p:SolutionDir=$($PWD.Path)/" -c Release -o "$env:RUNNER_TEMP/modules" --nologo -m:2 -v:q
+          }
+          if (@(Get-ChildItem "$env:RUNNER_TEMP/modules/NexusForever.Script.*.dll").Count -ne 7) { throw 'Missing script assemblies' }
