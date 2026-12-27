@@ -59,3 +59,20 @@ jobs:
             dotnet build $project.FullName "-p:SolutionDir=$($PWD.Path)/" -c Release -o "$env:RUNNER_TEMP/modules" --nologo -m:2 -v:q
           }
           if (@(Get-ChildItem "$env:RUNNER_TEMP/modules/NexusForever.Script.*.dll").Count -ne 7) { throw 'Missing script assemblies' }
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Walk the desktop with both private test services
+        working-directory: app
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends dbus-x11 imagemagick libayatana-appindicator3-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev libssl-dev libwebkit2gtk-4.1-dev xauth xvfb
+          npm ci --no-audit --no-fund
+          xvfb-run -a -s "-screen 0 1180x760x24" dbus-run-session -- node e2e/run.mjs

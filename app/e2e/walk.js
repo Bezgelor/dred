@@ -532,6 +532,15 @@ async function plugins() {
     (await until("NexusForever installed", () => view("Check status"))).click();
     await until("NexusForever ready", () => view("Start server"));
     check(!view("Developer"), "NexusForever inherited developer controls");
+    view("Back up now").click();
+    (await until("NexusForever backup listed", () => view("Restore"))).click();
+    (await until("cancel restore", () => button("dialog", "Cancel"))).click();
+    await until("cancelled restore", () => !document.querySelector("dialog"));
+    check(!byId("view-plugin").textContent.includes("restore acknowledged"), "restored despite cancellation");
+    view("Restore").click();
+    (await until("confirm restore", () => button("dialog", "Restore"))).click();
+    await until("NexusForever safety copy", () => byId("view-plugin").textContent.includes("restore acknowledged")
+      && byId("view-plugin").querySelectorAll("time").length === 2);
     const nf = op => call("local_action", {project:"nexus-forever",action:{op}});
     check(await nf("create_test").then(() => false, () => true), "NexusForever acquired developer access");
     check((await nf("start")).status.version === "1.2.9", "wrong NexusForever release");

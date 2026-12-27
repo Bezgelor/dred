@@ -10,21 +10,46 @@ fn main() {
         return;
     }
     let mut running = false;
+    let mut backups = Vec::new();
     for line in io::stdin().lock().lines() {
         let req: Value = serde_json::from_str(&line.unwrap()).unwrap();
         assert_eq!(req["protocol"], 1);
         let op = req["action"]["op"].as_str().unwrap();
         let personal = req["world"] == "personal";
-        assert_eq!(personal, matches!(op, "status" | "start" | "stop" | "backup"));
+        assert_eq!(personal, matches!(op, "status" | "start" | "stop" | "backup" | "restore"));
         match op {
             "start" => running = true,
             "stop" => running = false,
+            "backup" | "restore" => {
+                assert!(!running);
+                if op == "restore" {
+                    assert_eq!(req["action"]["id"], 1);
+                }
+                backups.push(json!({"id":backups.len()+1,"time":1720000000,"size":4096}));
+            }
             _ => {}
         }
         let capabilities = if personal {
-            json!([if running { "stop" } else { "start" }, "backup"])
+            if running {
+                json!(["stop"])
+            } else if backups.is_empty() {
+                json!(["start", "backup"])
+            } else {
+                json!(["start", "backup", "restore"])
+            }
         } else {
-            json!(["seed", "create_test", "preview", "apply", "smoke", "snapshot", "report", "compare", "reset", "end_test"])
+            json!([
+                "seed",
+                "create_test",
+                "preview",
+                "apply",
+                "smoke",
+                "snapshot",
+                "report",
+                "compare",
+                "reset",
+                "end_test"
+            ])
         };
         let mut result = json!({
             "protocol": 1, "request": req["request"], "version": option_env!("DRED_WALK_VERSION"),
@@ -33,6 +58,9 @@ fn main() {
             "run": 9, "events": ["private path /home/fixture"],
             "results": [{"step":"character","outcome":"pass","ms":10},{"step":"gameplay","outcome":"blocked","ms":0}]
         });
+        if personal && !running {
+            result["points"] = json!(backups);
+        }
         match op {
             "preview" => result["preview"] = json!(5),
             "snapshot" => result["points"] = json!([{"id":1,"time":1720000000,"size":64}]),
