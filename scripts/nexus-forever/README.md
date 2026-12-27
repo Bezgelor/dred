@@ -20,6 +20,7 @@ git -C ../NexusForever archive --format=tar.gz a5befcbc474887e510721c5a7ca878f13
 git -C ../NexusForever.WorldDatabase archive --format=tar.gz 693c527017be4586a229a9b79c954fe7026e9070 > /tmp/world.tar.gz
 bash scripts/nexus-forever/build-linux.sh /tmp/server.tar.gz /tmp/world.tar.gz /tmp/nexus-local
 python3 -B scripts/nexus-forever/test_server.py
+python3 -B scripts/nexus-forever/test_backups.py
 ```
 
 The build applies the changes in [prepare_source.py](prepare_source.py)
@@ -64,6 +65,17 @@ node scripts/nexus-forever/preview.mjs app/target/debug/dred-app /tmp/nexus-loca
    Stop the world before closing DRED. The preview script prints the new
    profile directory and leaves it in place for inspection. Each invocation
    creates a new test account, world and signing key.
+
+### Back up and restore
+
+Stop the server and choose **Back up now** under **World backups**.
+DRED saves a private copy of the database, login, maps and tables. The list
+shows the date, time and size of each copy. Keep these files private.
+
+Choose **Restore** beside a backup and confirm. DRED checks the saved files
+and creates a safety copy of the current world before switching. To undo the
+restore, choose that safety copy. Allow free space for two full copies.
+Use this preview with the same server and database versions throughout.
 
 Inspect private logs under the printed profile's
 `.local/share/dred/nexus-forever/log-*`. A port conflict, failed import or

@@ -79,6 +79,32 @@ class PreviewTests(unittest.TestCase):
         self.assertFalse((self.root / "personal").exists())
         self.assertFalse(list(self.root.glob("setup-*")))
 
+    def test_offline_backup_and_restore_through_the_pipe(self):
+        home = self.root / "personal"
+        for sub in ("db", "tbl", "map"):
+            (home / sub).mkdir(parents=True)
+        (home / "login.json").write_text("private")
+        (home / "Account.txt").write_text("private")
+        hero = home / "db/hero"
+        hero.write_text("before")
+        def send(**action):
+            request = dict(protocol=1, world="personal", request=1, action=action)
+            with patch.object(server.sys, "stdin", io.StringIO(json.dumps(request))), \
+                    patch.object(server.sys, "stdout", io.StringIO()) as out, \
+                    patch.object(server, "check_ports"):
+                server.serve(self.root)
+            self.assertNotIn("private", out.getvalue())
+            return json.loads(out.getvalue())
+        self.assertNotIn("restore", send(op="status")["capabilities"])
+        send(op="backup")
+        self.assertIn("restore", send(op="status")["capabilities"])
+        hero.write_text("after")
+        send(op="restore", id=1)
+        self.assertEqual(hero.read_text(), "before")
+        self.assertEqual(len(send(op="status")["points"]), 2)
+        send(op="restore", id=2)
+        self.assertEqual(hero.read_text(), "after")
+
     def test_partial_import_even_if_process_succeeds(self):
         supervisor = server.Supervisor(self.root, -1)
         supervisor.log = supervisor.work = self.root

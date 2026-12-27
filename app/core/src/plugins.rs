@@ -103,7 +103,15 @@ impl Control {
             && (scope != "personal"
                 || !matches!(
                     self.op.as_str(),
-                    "" | "status" | "settings" | "show_account" | "install_runtime" | "setup" | "start" | "stop"
+                    "" | "status"
+                        | "settings"
+                        | "show_account"
+                        | "install_runtime"
+                        | "setup"
+                        | "start"
+                        | "stop"
+                        | "backup"
+                        | "restore"
                 ))
         {
             return false;
@@ -250,7 +258,7 @@ impl Manifest {
                 if cfg!(all(target_os = "linux", target_arch = "x86_64"))
                     && self.protocol == 1
                     && self.views.iter().all(|v| v.scope == "personal")
-                    && self.permissions == ["client.readSelected", "runtime.manage"]
+                    && self.permissions == ["client.readSelected", "runtime.manage", "world.backup"]
                     && self.optional_permissions.is_empty() =>
             {
                 Ok(())
@@ -576,6 +584,9 @@ mod tests {
         let mut r = p.release;
         r.min_dred = m.min_dred.clone();
         m.validate(&r).unwrap();
+        m.permissions.pop();
+        assert!(m.validate(&r).is_err());
+        m.permissions.push("world.backup".into());
         m.service = LOCAL.into();
         assert!(m.validate(&r).is_err());
         m.service = "com.nexusforever.local".into();

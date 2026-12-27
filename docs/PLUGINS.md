@@ -97,7 +97,7 @@ The signed view can request actions from its service. It cannot provide
 a shell command, direct a request to another service or pick an executable.
 The desktop walkthrough exercises both plugins together on Linux.
 
-NexusForever exposes setup, start, status, local login and stop. Its
+NexusForever exposes setup, start, status, local login, stop, backup and restore. Its
 helper uses a private MariaDB instance and a private RabbitMQ broker.
 It never connects to Bezgelor's PostgreSQL instance. Setup reads the
 selected client and generates maps and tables in a staging directory.
@@ -106,8 +106,8 @@ A world lock prevents a second copy from starting. A busy port stops
 startup and leaves the other process alone.
 
 Updates to the signed plugin UI and updates to a saved world's runtime
-are separate operations. Only Bezgelor currently supports runtime upgrades,
-recovery points and developer tools. Use disposable characters on the preview.
+are separate operations. Both servers support offline recovery points. Only Bezgelor currently
+supports runtime upgrades and developer tools. Use disposable characters on the preview.
 
 ### Linux test coverage
 
@@ -132,7 +132,7 @@ part of release testing.
 - Verify Windows separately. On both platforms test both installation
   orders, restart offline, port conflicts and a graphical client login.
   Measure peak memory during map generation and play.
-- Add backup, restore, migration and recovery tests before enabling
+- Test migrating and restoring backups across server versions before enabling
   runtime upgrades. Verify that removing or updating either plugin
   preserves the other world's credentials and characters.
 - Provision a dedicated signing key and HTTPS feed. Check cross-service

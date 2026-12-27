@@ -11,14 +11,14 @@
   "service": "com.nexusforever.local",
   "protocol": 1,
   "description": "Run a private NexusForever world on this computer with its own account and characters.",
-  "permissions": ["client.readSelected", "runtime.manage"],
+  "permissions": ["client.readSelected", "runtime.manage", "world.backup"],
   "optionalPermissions": [],
   "author": "Kaihanga",
   "source": "https://github.com/NexusForever/NexusForever/tree/a5befcbc474887e510721c5a7ca878f13e877925",
   "license": "AGPL-3.0-only",
-  "removal": "Removing the plugin leaves your world and local account on this computer.",
+  "removal": "Removing the plugin leaves your world, backups and local account on this computer.",
   "overview": "Developer preview for single-user Debian 13 (x86-64). Requires Python 3, MariaDB, RabbitMQ and your own copy of WildStar 16042 with English game files. Use a disposable world for testing. The server is built from NexusForever and NexusForever.WorldDatabase by their respective contributors.",
-  "changelog": "Local setup, startup and shutdown for NexusForever.",
+  "changelog": "Back up stopped worlds and restore earlier saves with a safety copy.",
   "views": [
     {
       "id": "overview", "label": "Overview", "scope": "personal",
@@ -36,6 +36,13 @@
             {"type":"button","label":"Show local login file","op":"show_account","when":"start|show_account"},
             {"type":"button","label":"Start server","op":"start","when":"start","primary":true},
             {"type":"button","label":"Stop server","op":"stop","when":"stop","confirm":"Disconnect players and stop NexusForever? During setup, this cancels the installation."}
+          ]}
+        ]},
+        {"type":"panel","label":"World backups","when":"ready","children":[
+          {"type":"text","label":"Stop NexusForever to back up or restore your world. Backups include your characters and private login. Keep them on this computer."},
+          {"type":"button","label":"Back up now","op":"backup","when":"backup"},
+          {"type":"points","when":"points","children":[
+            {"type":"button","label":"Restore","op":"restore","confirm":"Save a safety copy of your current world, then restore this backup and its local login?"}
           ]}
         ]}
       ]

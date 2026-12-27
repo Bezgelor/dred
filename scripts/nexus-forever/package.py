@@ -12,6 +12,7 @@ with dest.open("xb") as out:
     out.write(b"#!/usr/bin/python3 -I\n")
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=2) as z:
         z.write(Path(__file__).with_name("server.py"), "__main__.py")
+        z.write(Path(__file__).with_name("backups.py"), "backups.py")
         for p in sorted(root.rglob("*")):
             if p.is_symlink() or p.suffix in {".tbl", ".nfmap", ".log", ".archive", ".index"}:
                 raise SystemExit("Unexpected file in the build.")

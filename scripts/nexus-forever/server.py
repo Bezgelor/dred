@@ -19,6 +19,8 @@ import threading
 import time
 import zipfile
 
+import backups
+
 VERSION = "0.1.0"
 DATABASES = ("auth", "character", "world", "group", "chat", "friendship", "query")
 SERVICES = ("StsServer", "AuthServer", "API.Account", "API.Character", "Server.GroupServer",
@@ -113,6 +115,8 @@ class Supervisor:
     def __init__(self, root, lock):
         self.root, self.lock = root, lock
         self.home = root / "personal"
+        self.store = backups.Store(root)
+        self.store.recover()
         self.children = []
         self.cancel = threading.Event()
         self.failed = False
@@ -299,6 +303,8 @@ class Supervisor:
                     self.stop()
         except InterruptedError:
             pass
+        except backups.Invalid as e:
+            self.failed = str(e)
         except Problem as e:
             self.failed = str(e)
         except Exception:
@@ -310,6 +316,16 @@ class Supervisor:
 
     def operate(self, op, selected):
         check_ports()
+        if op in ("backup", "restore"):
+            if self.children or not self.home.is_dir():
+                raise Problem("Stop NexusForever before managing backups.")
+            if op == "backup":
+                self.set("busy", "Saving and checking your world.")
+                self.store.save()
+            else:
+                self.set("busy", "Checking the backup and saving your current world before restoring.")
+                self.store.restore(selected)
+            return
         if not Path(BROKER).is_file() or not Path("/usr/sbin/mariadbd").is_file():
             raise Problem("This preview requires Debian 13 with MariaDB and RabbitMQ installed.")
         self.extract()
@@ -329,6 +345,7 @@ def serve(root):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         server = Supervisor(root, lock.fileno())
         worker = None
+        saving = False
         try:
             for line in sys.stdin:
                 req = json.loads(line)
@@ -336,12 +353,18 @@ def serve(root):
                     raise ValueError
                 op = req["action"]["op"]
                 stage, _ = server.state
-                if op in ("setup", "start") and stage == ("missing" if op == "setup" else "stopped"):
+                if op in ("backup", "restore") and stage == "stopped":
+                    saving = True
+                    server.set("busy", "Preparing a private world copy.")
+                    worker = threading.Thread(target=server.execute, args=(op, req["action"].get("id")))
+                    worker.start()
+                elif op in ("setup", "start") and stage == ("missing" if op == "setup" else "stopped"):
+                    saving = False
                     server.cancel.clear()
                     server.set("starting", "Preparing NexusForever…")
                     worker = threading.Thread(target=server.execute, args=(op, req.get("selected")))
                     worker.start()
-                elif op == "stop" and stage in ("starting", "busy", "running"):
+                elif op == "stop" and not saving and stage in ("starting", "busy", "running"):
                     server.set("stopping", "Waiting for services to close.")
                     server.cancel.set()
                 elif op != "status":
@@ -349,11 +372,19 @@ def serve(root):
                 stage, message = server.state
                 actions = {"missing": ["setup"], "stopped": ["start"], "running": ["stop", "show_account"],
                            "busy": ["stop"], "starting": ["stop"]}
+                points = []
+                if stage == "stopped":
+                    points = server.store.points()
+                    actions["stopped"].append("backup")
+                    if points:
+                        actions["stopped"].append("restore")
+                elif stage == "busy" and saving:
+                    actions["busy"] = []
                 if stage == "failed":
                     server.failed = False
                     server.reset()
                 print(json.dumps(dict(protocol=1, request=req["request"], stage=stage, message=message,
-                                      version=VERSION, capabilities=actions.get(stage, []))), flush=True)
+                                      version=VERSION, points=points, capabilities=actions.get(stage, []))), flush=True)
         finally:
             server.cancel.set()
             if worker:
