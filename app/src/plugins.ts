@@ -1,10 +1,11 @@
 // Only the host supplies controls. A signed manifest contributes data, never HTML or code.
 import { $, el, button, chip, call, busy, log, show, openPage, refresh, checkApp, state, pickCategory, type Project, type Child } from "./main.js";
-import { localView, resetLocal, checkServer, serverUpdate, updateServer, serverNotice } from "./local.js";
+import { pluginView, type View, localPlugin, resetLocal, checkServer, serverUpdate, updateServer, serverNotice } from "./local.js";
 
-interface Manifest {
+export interface Manifest {
+  author:string; source:string; removal:string;
   id: string; project: string; name: string; version: string; minDred: string;
-  description: string; icon: string; views: string[]; service: string;
+  description: string; icon: string; views: View[]; service: string;
   permissions: string[]; optionalPermissions: string[];
 }
 export interface Installed {
@@ -24,7 +25,7 @@ const access: Record<string,string> = {
 export const available = new Map<string, string>();
 export const find = (id: string): Installed | undefined => state.plugins.find(p => p.manifest.project === id);
 let current = "";
-let tab = "overview";
+let tab = "";
 
 export async function browse(): Promise<void> {
   ($("search-kind") as HTMLSelectElement).value = "plugin";
@@ -62,21 +63,21 @@ export async function install(id: string, version: string): Promise<void> {
   const previous = find(id);
   const label = previous ? "Install version" : "Install and enable";
   if (!await consent(`${m.name} ${version}`, label,
-    el("p", "by", `Bezgelor · DRED ${m.minDred}+ · Signed plugin`), el("p", "", m.description),
+    el("p", "by", `${m.author} · DRED ${m.minDred}+ · Signed plugin`), el("p", "", m.description),
     el("div", "card", ...m.permissions.map(key => el("p", "", access[key]))),
-    el("p", "note", "Source · github.com/Bezgelor/dred"),
+    el("p", "note", "Source · " + m.source),
     !!m.optionalPermissions.length && el("div", "note",
       "Developer tools run only when you use them. Installing this plugin starts no server.",
       ...m.optionalPermissions.map(key => el("p", "", access[key]))))) return;
   await call("activate_plugin", { manifest: m });
   log(`Installed ${m.name} ${version}.`, "ok");
   available.delete(id);
-  if (id === current) { tab = "overview"; resetLocal(); }
+  if (id === current) { tab = ""; resetLocal(); }
   await refresh();
   if (!previous) open(id);
 }
 
-const localEnabled = () => !!find("local-server")?.enabled && state.runtime_ready && state.runtime_offered;
+const localEnabled = () => !!localPlugin() && state.runtime_ready && state.runtime_offered;
 export const updateCount = () => available.size + Number(localEnabled() && !!serverUpdate);
 
 export async function checkUpdates(): Promise<void> {
@@ -104,11 +105,11 @@ export async function updateAll(failed: string[]): Promise<void> {
   }
   if (localEnabled() && serverUpdate) {
     try { await updateServer(); }
-    catch (e) { failed.push("Bezgelor Server · " + String(e)); }
+    catch (e) { failed.push("Server update · " + String(e)); }
   }
 }
 
-function open(id: string, view = "overview"): void {
+function open(id: string, view = ""): void {
   if (id !== current) resetLocal();
   current = id;
   tab = view;
@@ -129,7 +130,7 @@ export function action(project: Project, cls: string): HTMLElement {
 
 async function change(p: Installed, action: string): Promise<void> {
   const m = p.manifest;
-  if (action === "remove" && !await consent(`Remove ${m.name}?`, "Remove", "Worlds and backups will stay on this computer.")) return;
+  if (action === "remove" && !await consent(`Remove ${m.name}?`, "Remove", m.removal)) return;
   await call("change_plugin", {id: m.project, action});
   if (action === "remove") available.delete(m.project);
   if (m.project === current) {
@@ -164,7 +165,7 @@ function row(p: Installed, settings: boolean): HTMLElement {
     el("div", "line", button(m.name, "name", () => openPage(id)), p.channel === "beta" && chip("Beta", "t-warn"), el("small", "dim", m.version),
       chip(p.withdrawn ? "Withdrawn" : p.enabled ? "Enabled" : "Disabled", p.enabled ? "t-ok" : ""), el("span", "grow"),
       v && button("Update", "btn", () => install(id, v)),
-      p.enabled && button(settings ? "Open" : "Settings", "btn ghost", async () => open(id, settings ? "overview" : "settings")),
+      p.enabled && button(settings ? "Open" : "Settings", "btn ghost", async () => open(id, settings ? "" : "settings")),
       !p.withdrawn && button(p.enabled ? "Disable" : "Enable", "btn ghost", () => change(p, p.enabled ? "disable" : "enable")),
       p.previous && button(`Roll back to ${p.previous}`, "btn ghost", () => install(id, p.previous!)),
       button("Remove", "btn ghost", () => change(p, "remove"))),
@@ -186,7 +187,13 @@ export function render(): void {
   let anchor = document.querySelector("[data-rail=addons]")!;
   for (const p of state.plugins.filter(p => p.enabled)) {
     const m = p.manifest;
-    const item = button(m.icon === "server" ? "▤" : m.name.slice(0, 1), "ri", async () => open(m.project));
+    const item = button(m.name.slice(0, 1), "ri", async () => open(m.project));
+    if (m.icon) {
+      const icon = new Image(30, 30);
+      icon.alt = "";
+      icon.onload = () => item.replaceChildren(icon);
+      icon.src = m.icon;
+    }
     item.dataset.rail = "plugin";
     item.dataset.plugin = m.project;
     item.title = m.name;
@@ -199,13 +206,11 @@ export function render(): void {
   const box = $("view-plugin");
   if (!p?.enabled) { box.replaceChildren(); if (!box.hidden) show("installed"); return; }
   const m = p.manifest;
-  const views = [...m.views];
-  if (!views.includes(tab)) tab = "overview";
-  const title = (v: string) => v[0].toUpperCase() + v.slice(1);
-  const tabs = el("nav", "tabs", ...views.map(v => button(title(v), v === tab ? "on" : "", async () => { tab = v; render(); })));
+  const view = m.views.find(v => v.id === tab) ?? m.views[0];
+  tab = view.id;
+  const tabs = el("nav", "tabs", ...m.views.map(v => button(v.label, v.id === tab ? "on" : "", async () => { tab = v.id; render(); })));
   box.replaceChildren(el("div", "bar plugin-heading", el("h1", "", m.name), chip("DRED Plugin"), p.channel === "beta" && chip("Beta", "t-warn"), el("small", "dim", "v" + m.version)), tabs);
   if (tab === "settings") box.append(row(p, true));
   else if (m.service === "com.bezgelor.local" && localEnabled() && serverUpdate) box.append(serverNotice()!);
-  if (m.service === "com.bezgelor.local") box.append(localView(tab, render));
-  else if (tab === "overview") box.append(el("p", p.compact ? "note" : "card", m.description));
+  box.append(pluginView(m, view, render));
 }

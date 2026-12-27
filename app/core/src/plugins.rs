@@ -14,7 +14,7 @@ use std::{
 };
 
 const MAX: u64 = 64 * 1024;
-pub const LOCAL: &str = "com.bezgelor.local-server";
+pub const LOCAL: &str = "com.bezgelor.local";
 fn refuse(reason: &str) -> Error {
     Error::Refused(reason.into())
 }
@@ -38,51 +38,204 @@ pub struct Manifest {
     targets: Vec<String>,
     name: String,
     icon: String,
-    service: String,
+    pub service: String,
     protocol: u32,
-    views: Vec<String>,
+    views: Vec<View>,
+    author: String,
+    source: String,
+    license: String,
+    overview: String,
+    changelog: String,
+    removal: String,
     description: String,
     permissions: Vec<String>,
     optional_permissions: Vec<String>,
 }
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct View {
+    id: String,
+    label: String,
+    scope: String,
+    body: Vec<Control>,
+}
+
+// No javascript, URLs, selectors, native command names or filesystem paths.
+// The same validation runs at review, activation and each offline read.
+#[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+struct Control {
+    #[serde(rename = "type")]
+    kind: String,
+    label: String,
+    button: String,
+    op: String,
+    confirm: String,
+    primary: bool,
+    all: bool,
+    when: String,
+    key: String,
+    min: Option<u32>,
+    max: Option<u32>,
+    limit: Option<usize>,
+    options: Vec<String>,
+    children: Vec<Control>,
+}
+
+impl Control {
+    fn contains(&self, op: &str) -> bool {
+        self.op == op || self.children.iter().any(|c| c.contains(op))
+    }
+    fn valid(&self, service: &str, scope: &str, depth: usize) -> bool {
+        if depth > 6
+            || (!self.children.is_empty() && !matches!(self.kind.as_str(), "panel" | "row" | "fields" | "points"))
+            || !self.children.iter().all(|c| c.valid(service, scope, depth + 1))
+        {
+            return false;
+        }
+        if matches!(self.kind.as_str(), "panel" | "row" | "text") {
+            return self.op.is_empty();
+        }
+        if service != LOCAL {
+            return false;
+        }
+        let test = scope == "test";
+        match self.kind.as_str() {
+            "status" => self.op == if test { "test_status" } else { "status" },
+            "button" if !self.label.is_empty() => {
+                let op = self.op.as_str();
+                let known = if test {
+                    matches!(
+                        op,
+                        "test_status"
+                            | "create_test"
+                            | "test_account"
+                            | "start_test"
+                            | "play_test"
+                            | "end_test"
+                            | "inspect_build"
+                            | "run_build"
+                            | "seed"
+                            | "preview"
+                            | "apply"
+                            | "snapshot"
+                            | "reset"
+                            | "compare"
+                            | "smoke"
+                            | "cancel"
+                            | "field_kit"
+                            | "report"
+                            | "export_report"
+                    )
+                } else {
+                    matches!(
+                        op,
+                        "status"
+                            | "settings"
+                            | "install_runtime"
+                            | "check_updates"
+                            | "setup"
+                            | "create_account"
+                            | "start"
+                            | "stop"
+                            | "play"
+                            | "portal"
+                            | "backup"
+                            | "restore"
+                            | "logs"
+                            | "uninstall"
+                    )
+                };
+                known
+                    && (!matches!(
+                        op,
+                        "setup"
+                            | "create_account"
+                            | "stop"
+                            | "restore"
+                            | "uninstall"
+                            | "create_test"
+                            | "test_account"
+                            | "end_test"
+                            | "run_build"
+                            | "apply"
+                            | "reset"
+                    ) || !self.confirm.is_empty())
+            }
+            "number" | "select" => {
+                test && matches!(
+                    self.key.as_str(),
+                    "case" | "level" | "equipment" | "location" | "quest" | "stage" | "pair"
+                ) && self.op.is_empty()
+            }
+            "digest" | "fields" | "results" | "report" => test && self.op.is_empty(),
+            "client" | "events" | "points" => self.op.is_empty(),
+            _ => false,
+        }
+    }
+}
+
+// No network requests, web documents or executable image formats in the rail.
+fn valid_icon(icon: &str) -> bool {
+    if icon.is_empty() {
+        return true;
+    }
+    let Some((format, encoded)) = icon.split_once(',') else { return false };
+    let Ok(bytes) = B64.decode(encoded) else { return false };
+    match format {
+        "data:image/x-icon;base64" if bytes.starts_with(&[0, 0, 1, 0]) && bytes.len() >= 6 => {
+            let count = u16::from_le_bytes([bytes[4], bytes[5]]) as usize;
+            (1..=16).contains(&count) && bytes.len() >= 6 + count * 16
+        }
+        "data:image/png;base64" if bytes.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR") && bytes.len() >= 24 => {
+            bytes[16..24].as_chunks::<4>().0.iter().all(|&n| (1..=256).contains(&u32::from_be_bytes(n)))
+        }
+        _ => false,
+    }
+}
+
 impl Manifest {
+    fn declares(&self, op: &str) -> bool {
+        self.views.iter().any(|v| v.body.iter().any(|c| c.contains(op)))
+    }
+
     fn validate(&self, r: &Release) -> Result<()> {
         let target = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
+        let mut ids = std::collections::HashSet::new();
         if self.kind != "plugin"
-            || self.host_api != 1
+            || self.host_api != 2
             || self.project != r.project
             || self.version != r.version
             || self.min_dred != r.min_dred
             || !self.targets.contains(&target)
-            || self.id != format!("com.bezgelor.{}", self.project)
+            || self.name.trim().is_empty()
+            || !valid_icon(&self.icon)
+            || self.id.is_empty()
+            || self.id.len() > 128
+            || !self.id.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-'))
             || self.views.is_empty()
-            || !self
-                .views
-                .iter()
-                .all(|v| matches!(v.as_str(), "overview" | "settings" | "logs" | "backups" | "developer"))
+            || self.views.len() > 12
+            || !self.views.iter().all(|v| {
+                !v.id.is_empty()
+                    && !v.label.is_empty()
+                    && ids.insert(&v.id)
+                    && matches!(v.scope.as_str(), "personal" | "test")
+                    && !v.body.is_empty()
+                    && v.body.iter().all(|c| c.valid(&self.service, &v.scope, 0))
+            })
         {
-            return Err(refuse("This plugin does not match its listing, host API or platform."));
+            return Err(refuse("This plugin has an invalid identity, screen, action, host API or platform."));
         }
-        match self.id.as_str() {
+        match self.service.as_str() {
             LOCAL
-                if self.service == "com.bezgelor.local"
-                    && self.views == ["overview", "backups", "logs", "settings", "developer"]
-                    && self.protocol == 1
+                if self.protocol == 1
                     && self.permissions
                         == ["client.readSelected", "runtime.manage", "world.backup", "launcher.local"]
                     && self.optional_permissions == ["testWorld.manage", "build.runSelected", "report.export"] =>
             {
                 Ok(())
             }
-            _ if self.id != LOCAL
-                && self.service.is_empty()
-                && self.protocol == 0
-                && self.permissions.is_empty()
-                && self.optional_permissions.is_empty()
-                && self.views == ["overview", "settings"] =>
-            {
-                Ok(())
-            }
+            "" if self.protocol == 0 && self.permissions.is_empty() && self.optional_permissions.is_empty() => Ok(()),
             _ => Err(refuse("Unknown service, protocol or access requested.")),
         }
     }
@@ -252,9 +405,19 @@ impl Host {
             return Err(refuse("Review this release again."));
         }
         let id = &reviewed.project;
+        if self.list().iter().any(|p| {
+            p.manifest.project != *id
+                && (p.manifest.id == reviewed.id
+                    || (!reviewed.service.is_empty() && p.manifest.service == reviewed.service))
+        }) {
+            return Err(refuse("Another installed plugin already manages this service or identity."));
+        }
         let mut saved = Saved { withdrawn: false, package, enabled: true, compact: false, previous: None };
         if self.path(id)?.try_exists()? {
             let (old, m) = self.read(id)?;
+            if m.service != reviewed.service || m.id != reviewed.id {
+                return Err(refuse("Plugin identity or service changed. Remove the previous installation first."));
+            }
             saved.previous = Some(m.version);
             saved.enabled = old.enabled;
             saved.compact = old.compact;
@@ -291,10 +454,13 @@ impl Host {
         }
         self.save(id, &saved)
     }
-    pub fn local(&self) -> Result<()> {
-        let (s, m) = self.read("local-server")?;
-        if self.safe || !s.enabled || s.withdrawn || m.id != LOCAL {
-            return Err(refuse("The requested Local Server tool is disabled."));
+    pub fn uses_local(&self, id: &str) -> bool {
+        self.read(id).is_ok_and(|(_, m)| m.service == LOCAL)
+    }
+    pub fn local(&self, id: &str, op: &str) -> Result<()> {
+        let (s, m) = self.read(id)?;
+        if self.safe || !s.enabled || s.withdrawn || m.service != LOCAL || !m.declares(op) {
+            return Err(refuse("This plugin cannot use the requested service."));
         }
         Ok(())
     }
@@ -310,16 +476,17 @@ mod tests {
 
     fn package(id: &str, name: &str, version: &str) -> (Keys, Package) {
         let mut m: Manifest =
-            serde_json::from_str(include_str!("../../../internal/plugins/local-server.json")).unwrap();
+            serde_json::from_str(include_str!("../../../scripts/plugins/bezgelor-server.json")).unwrap();
         m.version = version.into();
-        if id != "local-server" {
+        if id != "bezgelor-server" {
             m.project = id.into();
             m.id = format!("com.bezgelor.{id}");
             m.service.clear();
             m.protocol = 0;
             m.permissions.clear();
             m.optional_permissions.clear();
-            m.views = vec!["overview".into(), "settings".into()];
+            m.views.truncate(1);
+            m.views[0].body = vec![Control { kind: "text".into(), label: "A guide".into(), ..Default::default() }];
         }
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
         zip.start_file(name, SimpleFileOptions::default()).unwrap();
@@ -330,7 +497,7 @@ mod tests {
         keys.add("test", &B64.encode(key.verifying_key().to_bytes())).unwrap();
         let sha256 = hex::encode(Sha256::digest(&bytes));
         let at = "2026-12-25T13:40:00Z";
-        let channel = if id == "local-server" { "beta" } else { "release" };
+        let channel = if id == "bezgelor-server" { "beta" } else { "release" };
         let record = Record { project: id, version, channel, sha256: &sha256, published_at: at };
         let sig = key.sign(canonical(&record).unwrap().as_bytes());
         let release = Release {
@@ -352,35 +519,68 @@ mod tests {
         host.activate(manifest).unwrap();
     }
     #[test]
+    fn changing_a_panel_and_identity_needs_no_host_release() {
+        let (keys, p) = package("bezgelor-server", "plugin.json", "1.0.0");
+        let mut m = p.verify(&keys).unwrap();
+        let mut r = p.release;
+        m.id = "org.example.world".into();
+        m.project = "other-world".into();
+        m.name = "My world".into();
+        assert!(valid_icon(&m.icon));
+        assert!(!valid_icon("https://example.com/icon.png"));
+        assert!(!valid_icon("data:image/svg+xml;base64,PHN2Zy8+"));
+        m.icon.clear();
+        r.project = m.project.clone();
+        m.views[0].label = "Dashboard".into();
+        m.views.swap(0, 1);
+        m.validate(&r).unwrap();
+        m.views[0].body.push(Control {
+            kind: "button".into(),
+            label: "Bogus".into(),
+            op: "shell".into(),
+            ..Default::default()
+        });
+        assert!(m.validate(&r).is_err());
+        m.views[0].body.pop();
+        m.permissions.clear();
+        assert!(m.validate(&r).is_err());
+        m.service.clear();
+        m.protocol = 0;
+        m.optional_permissions.clear();
+        assert!(m.validate(&r).is_err());
+    }
+    #[test]
     fn offline_isolation_grants_rollback_and_safe_mode() {
         let tmp = tempfile::tempdir().unwrap();
-        let id = "local-server";
+        let id = "bezgelor-server";
         let (keys, p) = package(id, "plugin.json", "1.0.0");
         let mut h = Host::new(tmp.path(), keys.clone(), false);
         assert!(h.list().is_empty());
-        assert!(h.local().is_err());
+        assert!(h.local(id, "start").is_err());
         install(&mut h, p.clone());
         install(&mut h, package("guide", "plugin.json", "1.0.0").1);
         h.change("guide", Change::Compact).unwrap();
-        h.local().unwrap();
+        assert!(h.local("guide", "start").is_err());
+        assert!(h.local(id, "shell").is_err());
+        h.local(id, "start").unwrap();
         assert!(serde_json::from_str::<Change>(r#""developer_on""#).is_err());
         let mut h = Host::new(tmp.path(), keys.clone(), false);
-        h.local().unwrap();
+        h.local(id, "start").unwrap();
         let safe = Host::new(tmp.path(), keys, true);
-        assert!(safe.local().is_err());
+        assert!(safe.local(id, "start").is_err());
         assert!(safe.list().iter().all(|x| !x.enabled));
         install(&mut h, package(id, "plugin.json", "1.1.0").1);
-        h.local().unwrap();
-        assert_eq!(h.list()[1].previous.as_deref(), Some("1.0.0"));
+        h.local(id, "start").unwrap();
+        assert_eq!(h.list()[0].previous.as_deref(), Some("1.0.0"));
         install(&mut h, p);
         h.change(id, Change::Disable).unwrap();
-        assert!(h.local().is_err());
+        assert!(h.local(id, "start").is_err());
         h.change(id, Change::Enable).unwrap();
-        h.local().unwrap();
+        h.local(id, "start").unwrap();
         h.withdraw(id, "1.0.0").unwrap();
         assert!(h.change(id, Change::Enable).is_err());
-        assert!(h.local().is_err());
-        assert!(h.list()[1].withdrawn);
+        assert!(h.local(id, "start").is_err());
+        assert!(h.list()[0].withdrawn);
         h.change(id, Change::Remove).unwrap();
         assert_eq!(h.list().len(), 1);
         assert!(h.list()[0].compact);
@@ -388,8 +588,8 @@ mod tests {
     }
     #[test]
     fn refuses_tampering_withdrawal_and_extra_paths() {
-        let (keys, mut p) = package("local-server", "plugin.json", "1.0.0");
-        assert!(package("local-server", "../plugin.json", "1.0.0").1.verify(&keys).is_err());
+        let (keys, mut p) = package("bezgelor-server", "plugin.json", "1.0.0");
+        assert!(package("bezgelor-server", "../plugin.json", "1.0.0").1.verify(&keys).is_err());
         assert!(p.verify(&Keys::default()).is_err());
         p.release.channel = "release".into();
         assert!(p.verify(&keys).is_err());
@@ -399,7 +599,7 @@ mod tests {
         p.release.state = "published".into();
         p.release.min_dred = "0.1.0".into();
         assert!(p.verify(&keys).is_err());
-        p.release.min_dred = "0.2.0".into();
+        p.release.min_dred = "0.2.1".into();
         p.bytes.clear();
         assert!(p.verify(&keys).is_err());
         p.release.signed = None;

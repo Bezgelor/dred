@@ -1,6 +1,6 @@
 # Testing the DRED plugin host
 
-The 0.2.0 development build implements the first version of the [plugin design](PLUGINS.md). [Local Server](LOCAL-SERVER.md) is the first catalogue entry. The desktop extension and the native Bezgelor server have separate installation steps. A clean DRED profile has neither.
+DRED 0.2.1 implements version 2 of the [plugin design](PLUGINS.md). [Bezgelor Server](LOCAL-SERVER.md) is the first catalogue entry. The desktop extension and the native Bezgelor server have separate installation steps. A clean DRED profile has neither.
 
 ## Try the catalogue
 
@@ -9,12 +9,12 @@ For Linux, put a debug build of `dred-app` with the embedded UI and the Go `dred
 The launcher starts a catalogue on loopback with a temporary SQLite database, signing key, empty Addons folder and DRED profile. Closing the app deletes the temporary profile. Leave the game folders set to their preview defaults.
 
 1. Open **Browse → Show → DRED Plugins** or use the project page the launcher opens. Choose **Install**. Cancel once and check that no new icon appears.
-2. Choose **Install and enable**. Local Server appears below Addons. The overview says **Package required** until a native helper is available. Installation alone starts no server.
-3. Open **Local Server → Developer**. No service starts. With a runtime installed, choose **Check status** to see supported tools. Cancel test world creation before confirming it on a second attempt.
+2. Choose **Install and enable**. Bezgelor Server appears below Addons. The overview offers **Get server helper** until a native helper is available. Installation alone starts no server.
+3. Open **Bezgelor Server → Developer**. No service starts. With a runtime installed, choose **Check status** to see supported tools. Cancel test world creation before confirming it on a second attempt.
 4. Disable the plugin and check that its rail entry disappears. Enable it and verify that Developer is present and no test restarts. Removing the extension preserves saved worlds.
 5. Start DRED with `--no-plugins` to suppress all extensions for a session.
 
-For a persistent test catalogue, start the release signer as described in [SIGNING.md](SIGNING.md). Run `dred migrate -config dred.json` followed by `dred publish-plugin -config dred.json`. This command publishes only the reviewed manifest compiled into the binary. Repeating it for identical bytes does nothing. Running migrations alone never lists a plugin. Use a debug client with the corresponding test public key. Keep production signing material off development machines.
+For a persistent test catalogue, start the release signer as described in [SIGNING.md](SIGNING.md). Run `dred migrate -config dred.json` followed by `dred publish-plugin -config dred.json -owner local:kaihanga scripts/plugins/bezgelor-server.json`. Supply a reviewed manifest as the final argument. Repeating it for identical bytes does nothing. Running migrations alone never lists a plugin. Use a debug client with the corresponding test public key. Keep production signing material off development machines.
 
 ### Preview with the real Linux server
 
@@ -32,9 +32,9 @@ with a temporary key in memory and serve them on loopback. It labels them
 It does not authenticate the origin of the builds.
 
 Select a private copy of the game's Client64 directory in Settings. Install
-and enable Local Server, download the first package and set up a test world.
+and enable Bezgelor Server, download the first package and set up a test world.
 Use a throwaway login. Stop the server, run the printed touch command and
-check for updates in Local Server settings. Cancel once, then accept the
+check for updates in Bezgelor Server settings. Cancel once, then accept the
 offer and check that the login still works. Closing the preview removes the
 temporary profile including both worlds. Game files and an explicitly
 configured Wine prefix live outside that profile.
@@ -43,7 +43,17 @@ configured Wine prefix live outside that profile.
 
 The project kind is `plugin`. Release JSON includes `min_dred`. Existing search, project, releases and download endpoints are shared. App compatibility is checked before fetching the archive. The download endpoint requires a compatible `dred-app/x.y.z` user agent and returns 426 without counting rejected requests. This is a compatibility check. Trust comes from the pinned release signature and file digest.
 
-Version 1 accepts a signed ZIP up to 64 KiB containing only `plugin.json`. See the [actual manifest](../internal/plugins/local-server.json). DRED compares the manifest identity, release version, minimum app version and platform to the selected release. It rejects unrecognised service capabilities and any plugin dependencies in this first version. Permissions, version and views are bound to the signed ZIP through its digest. The catalogue uploader cannot publish plugins.
+Version 2 accepts a signed ZIP up to 64 KiB containing only `plugin.json`. See the [actual manifest](../scripts/plugins/bezgelor-server.json). DRED compares the manifest identity, release version, minimum app version and platform to the selected release. It rejects unrecognised service capabilities and any plugin dependencies in this first version. Permissions, version and views are bound to the signed ZIP through its digest. The catalogue uploader cannot publish plugins.
+
+The package supplies the display name, byline, source link and sidebar icon. The icon is a base64 PNG or ICO data URL inside the signed manifest. Use an empty string for a letter. Rendering needs no external request, even after a restart.
+
+Each entry in `views` supplies a stable ID, tab label, scope and ordered `body`. Group text and controls in panels and rows. Bind service buttons to typed operations with `op`. Use `when` to show controls for particular states or capabilities. For example, a plugin can add a help tab with this entry.
+
+```json
+{"id":"help","label":"Help","scope":"personal","body":[{"type":"text","label":"Open Settings to change your folders."}]}
+```
+
+The host renders plain text and controls. It checks service, protocol, operation, enabled state and permissions before native work. A plugin can change its screens, name or icon in a new signed release. A new native capability needs a host implementation. Keep the project ID, plugin ID and service stable across updates.
 
 DRED stores the original signed package and settings under its per-user plugins directory. Offline loading rechecks the signature and package. An update or rollback goes through review again. Rollback needs the previous version to remain published. A known withdrawal disables the installed copy across restarts. Manual **Update all** asks before each plugin. Background checks leave plugin updates for the player to review.
 
@@ -126,7 +136,7 @@ reviewed builds of the corresponding server version with no fixture code.
 Test with `node --test scripts/runtime-release.test.mjs`.
 
 The Windows and Linux desktop jobs share
-`DRED_RUNTIME_FEED=https://dred.bezgelor.com/runtimes/local-server` in
+`DRED_RUNTIME_FEED=https://dred.bezgelor.com/runtimes/bezgelor` in
 [the build configuration](../.circleci/config.yml). The URL alone does
 not enable downloads. Before building a release, pin the same reviewed
 `DRED_RUNTIME_PUBLIC_KEY` in both desktop jobs. Manual builds need both
@@ -141,7 +151,7 @@ the signature against the original public key. Keep the recovery copy on
 separate storage and the passphrase in a password manager. Never sign a
 test package with the production key.
 
-The website reads `<data_dir>/runtimes/local-server/<target>/`.
+The website reads `<data_dir>/runtimes/bezgelor/<target>/`.
 Only the digest filenames at that level and the two manifest files in
 `active/` are public. Keep keys outside the data directory.
 Copy the signed package into its target directory first. Store the two

@@ -22,7 +22,7 @@ impl Plugins {
             return Ok(());
         }
         host.withdraw(id, version).map_err(text)?;
-        if id == "local-server" {
+        if host.uses_local(id) {
             let runtime = self.runtime.clone();
             tauri::async_runtime::spawn_blocking(move || {
                 let mut service = runtime.lock().map_err(|_| "Could not stop Local Server.".to_string())?;
@@ -47,7 +47,7 @@ pub async fn review_plugin(app: State<'_, App>, id: String, version: String) -> 
 #[tauri::command]
 pub async fn activate_plugin(app: State<'_, App>, manifest: Manifest) -> Answer<()> {
     let mut host = app.plugins.host.lock().await;
-    if manifest.project == "local-server" {
+    if manifest.service == dred_core::plugins::LOCAL || host.uses_local(&manifest.project) {
         app.plugins.idle()?
     }
     host.activate(manifest).map_err(text)
@@ -55,7 +55,7 @@ pub async fn activate_plugin(app: State<'_, App>, manifest: Manifest) -> Answer<
 #[tauri::command]
 pub async fn change_plugin(app: State<'_, App>, id: String, action: Change) -> Answer<()> {
     let mut host = app.plugins.host.lock().await;
-    if id == "local-server" {
+    if host.uses_local(&id) {
         app.plugins.idle()?
     }
     host.change(&id, action).map_err(text)
@@ -68,9 +68,15 @@ pub struct Reply {
 }
 
 #[tauri::command]
-pub async fn local_action(window: WebviewWindow, app: State<'_, App>, action: Action) -> Answer<Reply> {
+pub async fn local_action(
+    window: WebviewWindow,
+    project: String,
+    app: State<'_, App>,
+    action: Action,
+) -> Answer<Reply> {
     let host = app.plugins.host.lock().await;
-    host.local().map_err(text)?;
+    host.local(&project, serde_json::to_value(&action).map_err(text)?["op"].as_str().unwrap_or_default())
+        .map_err(text)?;
     let selected = match action {
         Action::Setup | Action::CreateTest => Some(app.manager.lock().await.client().map_err(text)?),
         Action::InspectBuild => {
@@ -97,8 +103,8 @@ pub async fn local_action(window: WebviewWindow, app: State<'_, App>, action: Ac
 }
 
 #[tauri::command]
-pub async fn export_report(window: WebviewWindow, app: State<'_, App>) -> Answer<()> {
-    app.plugins.host.lock().await.local().map_err(text)?;
+pub async fn export_report(window: WebviewWindow, project: String, app: State<'_, App>) -> Answer<()> {
+    app.plugins.host.lock().await.local(&project, "export_report").map_err(text)?;
     let contents = app
         .plugins
         .runtime
@@ -126,28 +132,32 @@ pub async fn export_report(window: WebviewWindow, app: State<'_, App>) -> Answer
 }
 
 #[tauri::command]
-pub async fn runtime_offer(app: State<'_, App>) -> Answer<dred_core::local::Distribution> {
-    app.plugins.host.lock().await.local().map_err(text)?;
+pub async fn runtime_offer(project: String, app: State<'_, App>) -> Answer<dred_core::local::Distribution> {
+    app.plugins.host.lock().await.local(&project, "install_runtime").map_err(text)?;
     dred_core::local::offer().await.map_err(text)
 }
 #[tauri::command]
-pub async fn install_runtime(app: State<'_, App>, reviewed: dred_core::local::Distribution) -> Answer<()> {
+pub async fn install_runtime(
+    project: String,
+    app: State<'_, App>,
+    reviewed: dred_core::local::Distribution,
+) -> Answer<()> {
     let host = app.plugins.host.lock().await;
-    host.local().map_err(text)?;
+    host.local(&project, "install_runtime").map_err(text)?;
     app.plugins.idle()?;
     dred_core::local::install(&data_dir().join("local-server"), reviewed).await.map_err(text)
 }
 
 #[tauri::command]
-pub async fn check_server_update(app: State<'_, App>) -> Answer<Option<dred_core::local::Upgrade>> {
-    app.plugins.host.lock().await.local().map_err(text)?;
+pub async fn check_server_update(project: String, app: State<'_, App>) -> Answer<Option<dred_core::local::Upgrade>> {
+    app.plugins.host.lock().await.local(&project, "check_updates").map_err(text)?;
     dred_core::local::check_upgrade(&data_dir().join("local-server")).await.map_err(text)
 }
 
 #[tauri::command]
-pub async fn update_server(app: State<'_, App>, reviewed: dred_core::local::Upgrade) -> Answer<()> {
+pub async fn update_server(project: String, app: State<'_, App>, reviewed: dred_core::local::Upgrade) -> Answer<()> {
     let host = app.plugins.host.lock().await;
-    host.local().map_err(text)?;
+    host.local(&project, "check_updates").map_err(text)?;
     app.plugins.idle()?;
     dred_core::local::upgrade(&data_dir().join("local-server"), reviewed).await.map_err(text)
 }

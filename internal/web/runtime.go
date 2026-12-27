@@ -17,7 +17,7 @@ func (s *Server) runtimeFile(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	root, err := os.OpenRoot(filepath.Join(s.cfg.DataDir, "runtimes", "local-server", target))
+	root, err := os.OpenRoot(filepath.Join(s.cfg.DataDir, "runtimes", "bezgelor", target))
 	if err != nil {
 		s.notFound(w, r)
 		return

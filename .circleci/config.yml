@@ -46,7 +46,7 @@ jobs:
     # until a matching public verification key is pinned at build time.
     environment:
       DRED_RUNTIME_PUBLIC_KEY: &runtime_public_key "j736aTSl0W3OZe77hyADEv6OeqpwesUYtNctLLlu6yY="
-      DRED_RUNTIME_FEED: &runtime_feed "https://dred.bezgelor.com/runtimes/local-server"
+      DRED_RUNTIME_FEED: &runtime_feed "https://dred.bezgelor.com/runtimes/bezgelor"
     working_directory: ~/dred
     steps:
       - checkout

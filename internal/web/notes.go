@@ -16,6 +16,7 @@ type releaseNote struct {
 // Keep each list newest first. The website ships with the server. Desktop
 // releases appear only once the corresponding downloads are available.
 var websiteNotes = []releaseNote{
+	{"Website", "0.2.1", "2026-12-26", "Plugin listings", []string{"Plugin authors can supply screens with each reviewed release. Listings now include the project owner, source and licence."}},
 	{"Website", "0.2.0", "2026-12-26", "DRED Plugins in Browse", []string{
 		"Find optional plugins alongside addons and native client mods. Each plugin lists the DRED version it needs.",
 		"Open a screenshot without leaving the project page. Use the arrow keys to browse, then press Escape or click × to close.",
@@ -36,6 +37,7 @@ var websiteNotes = []releaseNote{
 }
 
 var desktopNotes = []releaseNote{
+	{"Desktop", "0.2.1", "2026-12-26", "Screens that update with your plugins", []string{"Plugins can now bring their own tabs, controls and help text. DRED checks the requested permissions before enabling them.", "Update DRED before installing the Bezgelor Server beta. Search for Bezgelor Server in Browse and choose Install beta."}},
 	{"Desktop", "0.2.0", "2026-12-26", "DRED Plugins and the Bezgelor Server beta", []string{
 		"Find DRED Plugins in Browse. Review permissions before installing. Disable or remove a plugin from Settings.",
 		"The optional Bezgelor Server beta manages a private Bezgelor world on this computer. The server download is separate and needs WildStar build 16042.",

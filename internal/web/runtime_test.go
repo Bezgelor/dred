@@ -12,10 +12,10 @@ import (
 func TestRuntimeFeed(t *testing.T) {
 	dir := t.TempDir()
 	b := newApp(t, func(c *config.Config) { c.DataDir = dir }).browser()
-	const base = "/runtimes/local-server/"
+	const base = "/runtimes/bezgelor/"
 	const target = "linux-x86_64"
 	digest := strings.Repeat("a", 64)
-	root := filepath.Join(dir, "runtimes", "local-server", target)
+	root := filepath.Join(dir, "runtimes", "bezgelor", target)
 	if err := os.MkdirAll(filepath.Join(root, "offers", "1.0.0"), 0700); err != nil {
 		t.Fatal(err)
 	}

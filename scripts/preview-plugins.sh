@@ -29,14 +29,15 @@ site=(env -i "PATH=$PATH" "HOME=$HOME" "$bin/dred")
 pids+=("$!")
 for _ in {1..100}; do [[ -S "$work/signer.sock" ]] && break; sleep 0.1; done
 "${site[@]}" migrate -config "$work/site.json"
-"${site[@]}" publish-plugin -config "$work/site.json"
+openssl rand -hex 24 | "${site[@]}" user add-local -config "$work/site.json" kaihanga
+"${site[@]}" publish-plugin -owner local:kaihanga -config "$work/site.json" "$(dirname "$0")/plugins/bezgelor-server.json"
 "${site[@]}" serve -config "$work/site.json" > "$work/site.log" 2>&1 &
 pids+=("$!")
 for _ in {1..100}; do
-  if curl -fsS "$base/api/v1/projects/local-server" >/dev/null 2>&1; then break; fi
+  if curl -fsS "$base/api/v1/projects/bezgelor-server" >/dev/null 2>&1; then break; fi
   sleep 0.1
 done
-curl -fsS "$base/api/v1/projects/local-server" >/dev/null || { cat "$work/site.log"; exit 1; }
+curl -fsS "$base/api/v1/projects/bezgelor-server" >/dev/null || { cat "$work/site.log"; exit 1; }
 DRED_APP_DEV_KEY=$(awk '/^key id/{id=$3} /^public key/{print id ":" $3}' "$work/key-info")
 export DRED_APP_DEV_KEY
 unset DRED_DEV_RUNTIME_FEED DRED_DEV_RUNTIME_PUBLIC_KEY
@@ -62,5 +63,5 @@ if (( $# )); then
     printf 'After setup, offer 0.1.1 by running this in another terminal\ntouch %q/update\n' "$work"
   fi
 fi
-printf 'Preview catalogue %s/p/local-server\nClose the preview to discard this temporary profile.\n' "$base"
-dbus-run-session -- "$bin/dred-app" dred://install/local-server
+printf 'Preview catalogue %s/p/bezgelor-server\nClose the preview to discard this temporary profile.\n' "$base"
+dbus-run-session -- "$bin/dred-app" dred://install/bezgelor-server

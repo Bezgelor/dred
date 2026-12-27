@@ -89,14 +89,17 @@ export async function serve(told) {
     build: { tag: "v0.9.1", commit: "51d0e7a9c3", commit_url: "https://example.org/c", log_url: "" },
   });
 
-  const manifest = fs.readFileSync(new URL("../../internal/plugins/local-server.json", import.meta.url));
-  add("local-server", "1.0.0", "beta", "2026-12-24T10:00:00Z", zip("plugin.json", manifest), "local-server.zip", {min_dred: "0.2.0"});
+  const manifest = fs.readFileSync(new URL("../../scripts/plugins/bezgelor-server.json", import.meta.url));
+  // Exercise a package-only UI change, without recompiling the host.
+  const panel = JSON.parse(manifest);
+  panel.views.push({id:"guide",label:"Handbook",scope:"personal",body:[{type:"text",label:"A page supplied by the package."}]});
+  add("bezgelor-server", "1.0.0", "beta", "2026-12-24T10:00:00Z", zip("plugin.json", JSON.stringify(panel)), "bezgelor-server.zip", {min_dred: "0.2.1"});
 
   const picture = png(640, 360, (x, y) => [224 - y / 2, 118 - y / 5, 44, 255]);
   const red = png(64, 64, (x, y) => [180 - y * 2, 40, 40, 255]);
   const ring = png(64, 64, (x, y) => [102, 204, 255, Math.abs(Math.hypot(x - 32, y - 32) - 22) < 4 ? 255 : 0]);
   const projects = [
-    { id: "local-server", name: "Bezgelor Server", kind: "plugin", summary: "A private world.", downloads: 3, latest: { beta: "1.0.0" } },
+    { id: "bezgelor-server", name: "Bezgelor Server", kind: "plugin", summary: "A private world.", downloads: 3, latest: { beta: "1.0.0" } },
     { id: "field-kit", name: "Field Kit", icon: ring, summary: "Report bugs and check the server's status from inside the game.", downloads: 4200, latest: { release: "1.1.0" } },
     {
       id: "ledger", name: "Treasure Ledger", icon: red, license: "MIT", categories: ["Crafting", "Inventory"], summary: "Track tradeskill materials and bank contents across your characters.", downloads: 129, latest: { release: "2.4.0", beta: "2.5.0" },

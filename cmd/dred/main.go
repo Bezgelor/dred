@@ -57,7 +57,7 @@ const usage = `usage:
   dred user add-local [-config FILE] NAME      (password on standard input)
   dred role grant     [-config FILE] PROVIDER:SUBJECT ROLE
   dred role revoke    [-config FILE] PROVIDER:SUBJECT ROLE
-  dred publish-plugin [-config FILE]    (publish the reviewed Local Server plugin)
+  dred publish-plugin [-config FILE] -owner PROVIDER:SUBJECT MANIFEST.json
   dred seed-fieldkit  [-config FILE] [-zip FILE] [-owner PROVIDER:SUBJECT]
   dred import         [-config FILE] -owner PROVIDER:SUBJECT [-yes] LIST.json    (check a list of addons; -yes lists and publishes them)
   dred build-native   [-config FILE] -owner PROVIDER:SUBJECT PROJECT TAG    (dispatch a CircleCI build or print private runner parameters including a secret token)
@@ -81,7 +81,7 @@ func run(args []string) error {
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	cfgPath := fs.String("config", os.Getenv("DRED_CONFIG"), "configuration file (JSON)")
 	zipPath := fs.String("zip", "", "seed-fieldkit: a real Field Kit zip instead of the fixture")
-	owner := fs.String("owner", "", "seed-fieldkit, import, build-native: PROVIDER:SUBJECT of the listing's owner")
+	owner := fs.String("owner", "", "seed-fieldkit, import, build-native, publish-plugin: PROVIDER:SUBJECT of the listing's owner")
 	yes := fs.Bool("yes", false, "sign-again, import: do it, rather than only say what would be done")
 	if err := fs.Parse(rest); err != nil {
 		return err
@@ -122,6 +122,13 @@ func run(args []string) error {
 		}
 		return changeRole(ctx, st, cmd == "role grant", fs.Arg(0), catalog.Role(fs.Arg(1)))
 	case "publish-plugin":
+		if fs.NArg() != 1 || *owner == "" {
+			return errors.New(usage)
+		}
+		manifest, err := os.ReadFile(fs.Arg(0))
+		if err != nil {
+			return err
+		}
 		if cfg.SignerSocket == "" {
 			return errors.New("publish-plugin requires signer_socket")
 		}
@@ -133,14 +140,18 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		created, err := plugins.Publish(ctx, st, bs, time.Now(), sg)
+		maintainer, err := lookup(ctx, st, *owner)
+		if err != nil {
+			return err
+		}
+		created, err := plugins.Publish(ctx, st, bs, time.Now(), sg, maintainer, manifest)
 		if err != nil {
 			return err
 		}
 		if created {
-			fmt.Println("Local Server published")
+			fmt.Println("Plugin published")
 		} else {
-			fmt.Println("Local Server is already listed")
+			fmt.Println("Plugin is already listed")
 		}
 		return nil
 	case "seed-fieldkit":

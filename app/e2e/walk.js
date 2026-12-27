@@ -440,7 +440,7 @@ async function settings() {
 }
 
 async function plugins() {
-  const rail = () => document.querySelector("[data-plugin=local-server]");
+  const rail = () => document.querySelector("[data-plugin=bezgelor-server]");
   check(!rail(), "plugin enabled on a clean profile");
   document.querySelector("[data-rail=settings]").click();
   button("#plugin-options", "Browse DRED Plugins").click();
@@ -455,8 +455,12 @@ async function plugins() {
   (await until("plugin consent", () => button("dialog", "Install and enable"))).click();
   const view = text => button("#view-plugin", text);
   await until("plugin installed", () => rail() && view("Overview"));
+  await until("package icon", () => rail()?.querySelector("img")?.naturalWidth > 0);
+  view("Handbook").click();
+  check(byId("view-plugin").textContent.includes("A page supplied by the package."), "signed screen missing");
+  check(await call("local_action", {project:"other-plugin",action:{op:"status"}}).then(() => false, () => true), "another project could use this service");
   check(view("Developer"), "Developer tab missing on first install");
-  const denied = () => call("local_action", { action: {op:"create_test"} }).then(() => false, () => true);
+  const denied = () => call("local_action", { project:"bezgelor-server", action: {op:"create_test"} }).then(() => false, () => true);
   view("Developer").click();
   check(view("Create test world").disabled && await denied(), "opening Developer activated test tools");
   view("Overview").click();
@@ -478,7 +482,7 @@ async function plugins() {
     (await until("server update discovered", () => view("Update server"))).click();
     (await until("decline upgrade", () => button("dialog","Cancel"))).click();
     await until("cancelled", () => !document.querySelector("dialog"));
-    check((await call("local_action",{action:{op:"status"}})).status.version === "1.2.9", "cancel changed servers");
+    check((await call("local_action",{project:"bezgelor-server",action:{op:"status"}})).status.version === "1.2.9", "cancel changed servers");
     view("Update server").click();
     (await until("reviewed server update", () => button("dialog","Back up and update"))).click();
     await until("activated", () => !view("Update server") && view("Check status"));

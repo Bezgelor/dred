@@ -34,23 +34,23 @@ The plugin host, catalogue access, permissions, safe mode, settings, activity lo
 
 ## Extension contract
 
-Use one versioned host interface for all plugins. A plugin contributes a manifest, localised text, icons, declarative views and action bindings. DRED renders these through a fixed set of components. The proposed first release accepts reviewed official plugins only. A future publisher path needs its own review policy. The existing public addon uploader cannot submit executable plugins.
+Use one versioned host interface for all plugins. A plugin contributes a manifest, localised text, icons, declarative views and action bindings. DRED renders these through a fixed set of components. The first release accepts reviewed official plugins only. A future publisher path needs its own review policy. The existing public addon uploader cannot submit executable plugins.
 
 Illustrative manifest fields, with sample versions and a subset of the actions, follow.
 
 ```json
 {
   "kind": "plugin",
-  "id": "com.bezgelor.local-server",
+  "id": "com.bezgelor.bezgelor-server",
   "version": "1.0.0",
-  "hostApi": 1,
-  "minDred": "0.2.0",
+  "hostApi": 2,
+  "minDred": "0.2.1",
   "targets": ["windows-x86_64", "linux-x86_64", "macos-arm64", "macos-x86_64"],
-  "views": ["overview", "backups", "logs", "settings", "developer"],
-  "rail": { "name": "Local Server", "icon": "server" },
+  "views": [{"id":"overview","label":"Overview","scope":"personal","body":[{"type":"status","op":"status","button":"Check status"}]}],
+  "name": "Bezgelor Server", "icon": "", "project": "bezgelor-server",
   "permissions": ["client.readSelected", "runtime.manage", "world.backup", "launcher.local"],
   "optionalPermissions": ["testWorld.manage", "build.runSelected", "report.export"],
-  "service": { "id": "com.bezgelor.local", "protocol": 1 }
+  "service": "com.bezgelor.local", "protocol": 1
 }
 ```
 
@@ -78,10 +78,10 @@ Use these proposed identities for DRED-maintained integrations.
 
 | Identity | Bezgelor | NexusForever |
 |---|---|---|
-| Catalogue project | `local-server` | `nexus-forever` |
-| Plugin ID | `com.bezgelor.local-server` | `com.bezgelor.nexus-forever` |
+| Catalogue project | `bezgelor-server` | `nexus-forever` |
+| Plugin ID | `com.bezgelor.bezgelor-server` | `com.bezgelor.nexus-forever` |
 | Service ID | `com.bezgelor.local` | `com.nexusforever.local` |
-| Runtime feed path | `/runtimes/local-server/` | `/runtimes/nexus-forever/` |
+| Runtime feed path | `/runtimes/bezgelor/` | `/runtimes/nexus-forever/` |
 
 Only Bezgelor ships in the first host. Set the new listing's minimum DRED
 version to the first build containing its adapter. Installing NexusForever
