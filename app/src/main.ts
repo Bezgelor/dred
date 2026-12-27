@@ -780,7 +780,7 @@ const named = (id: string, name: string): HTMLElement => button(name, "name", ()
 const projectMark = (p: Project): Child => p.kind === "plugin" ? (!p.latest.release && p.latest.beta ? chip("DRED Plugin · Beta", "t-warn") : chip("DRED Plugin", "t-ok")) : p.kind === "native" && chip("Native mod", "t-nat");
 
 function projectRow(p: Project): HTMLElement {
-  return row(
+  const tr = row(
     el("td", "", el("div", "who", tile(p.id, p.name, p.icon), el("div", "", el("div", "nm", named(p.id, p.name), projectMark(p)), el("small", "", p.summary)))),
     el("td", "", action(p)),
     el("td", "", short.format(p.downloads)),
@@ -788,6 +788,8 @@ function projectRow(p: Project): HTMLElement {
     el("td", "", el("div", "chips", ...p.categories.slice(0, 2).map(categoryChip))),
     el("td", "", p.author || "–"),
   );
+  tr.dataset.kind = p.kind;
+  return tr;
 }
 
 // Discover (spec 6.5): addons and mods made for the player's game version.

@@ -267,9 +267,23 @@ impl Package {
         if bytes.len() as u64 > MAX {
             return Err(refuse("Plugin manifest too large."));
         }
-        let manifest: Manifest = serde_json::from_slice(&bytes)?;
+        let manifest = parse_manifest(&bytes)?;
         manifest.validate(r)?;
         Ok(manifest)
+    }
+}
+
+fn parse_manifest(bytes: &[u8]) -> Result<Manifest> {
+    #[derive(Deserialize)]
+    struct Header {
+        #[serde(rename = "hostApi")]
+        api: u32,
+    }
+    match serde_json::from_slice::<Header>(bytes).map(|h| h.api) {
+        Ok(2) => serde_json::from_slice(bytes).map_err(|_| refuse("Invalid plugin manifest.")),
+        Ok(1) => Err(refuse("This plugin uses the retired preview format. Check for a newer plugin release.")),
+        Ok(_) => Err(refuse("Unsupported plugin format. Check for a DRED update.")),
+        Err(_) => Err(refuse("Invalid plugin manifest.")),
     }
 }
 
@@ -517,6 +531,13 @@ mod tests {
         let manifest = p.verify(&host.keys).unwrap();
         host.pending = Some(p);
         host.activate(manifest).unwrap();
+    }
+    #[test]
+    fn preview_format_is_detected_before_decoding_views() {
+        let old = br#"{"hostApi":1,"views":["overview"]}"#;
+        assert!(parse_manifest(old).unwrap_err().to_string().contains("retired preview"));
+        assert!(parse_manifest(br#"{"hostApi":3}"#).unwrap_err().to_string().contains("DRED update"));
+        assert!(parse_manifest(br#"{"hostApi":2,"views":["overview"]}"#).is_err());
     }
     #[test]
     fn changing_a_panel_and_identity_needs_no_host_release() {

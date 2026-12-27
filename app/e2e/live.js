@@ -37,7 +37,7 @@ async function live(tell, installedWindows = false) {
   }
 
   go("browse");
-  const open = await until("an addon with Install in Browse", () => all("#browse-rows tbody tr").find((r) => !r.querySelector(".t-nat") && (within(r, "Install") || within(r, "Install beta"))), 60);
+  const open = await until("an addon with Install in Browse", () => all('#browse-rows tbody tr[data-kind="addon"]').find((r) => within(r, "Install") || within(r, "Install beta")), 60);
   const name = open.querySelector(".nm .name").textContent;
   await picture("live-browse");
   (within(open, "Install") ?? within(open, "Install beta")).click();
