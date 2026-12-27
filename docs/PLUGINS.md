@@ -74,7 +74,7 @@ Illustrative manifest fields, with sample versions and a subset of the actions, 
 NexusForever is a separate catalogue entry with its own plugin ID, service,
 version, signing policy, feed, install directory and rail icon. Installing
 or removing one server must leave the other server and its data untouched.
-Use these proposed identities for DRED-maintained integrations.
+The test branch uses these identities for DRED-maintained integrations.
 
 | Identity | Bezgelor | NexusForever |
 |---|---|---|
@@ -83,70 +83,58 @@ Use these proposed identities for DRED-maintained integrations.
 | Service ID | `com.bezgelor.local` | `com.nexusforever.local` |
 | Runtime feed path | `/runtimes/bezgelor/` | `/runtimes/nexus-forever/` |
 
-Only Bezgelor ships in the first host. Set the new listing's minimum DRED
-version to the first build containing its adapter. Installing NexusForever
-must work on a clean profile without the Bezgelor plugin installed.
+The [NexusForever manifest](../scripts/plugins/nexus-forever.json) targets
+Linux x86-64 and requires the DRED 0.2.2 test build. It is a private
+preview without a public listing, production signing key or live feed.
+See the [build and test guide](../scripts/nexus-forever/README.md).
 
 ### Shared controls and separate data
 
-Reuse the signed catalogue, enable and removal controls, version checks,
-status display, recovery point interface, update confirmation, report
-export and supervised control pipe. Render the same server tabs for each
-plugin, with actions drawn from that service's capabilities. Opening
-Developer must leave both servers idle.
+Both plugins use the signed catalogue, permission prompts, version checks,
+installation, updates, removal, tab renderer and supervised control pipe.
+The service determines the runtime key, feed, executable and data root.
+The signed view can request actions from its service. It cannot provide
+a shell command, direct a request to another service or pick an executable.
+The desktop walkthrough exercises both plugins together on Linux.
 
-Bind each approved project, plugin and service together in the host.
-Select the pinned key, feed, executable name, protocol and data root
-from that binding. Reject a manifest mixing identifiers from different
-rows. Keep running processes, pending offers, view state and reports
-keyed by plugin. Preserve the existing Bezgelor directory on upgrade.
-Use one lock per world plus a shared reservation for conflicting game
-ports. Explain which world to stop if both plugins need the same ports.
-Never stop another world automatically.
+NexusForever exposes setup, start, status, local login and stop. Its
+helper uses a private MariaDB instance and a private RabbitMQ broker.
+It never connects to Bezgelor's PostgreSQL instance. Setup reads the
+selected client and generates maps and tables in a staging directory.
+The helper moves the world into place after import and clean shutdown.
+A world lock prevents a second copy from starting. A busy port stops
+startup and leaves the other process alone.
 
-### Linux runtime proof
+Updates to the signed plugin UI and updates to a saved world's runtime
+are separate operations. Only Bezgelor currently supports runtime upgrades,
+recovery points and developer tools. Use disposable characters on the preview.
+
+### Linux test coverage
 
 The tested [game_rework revision](https://github.com/NexusForever/NexusForever/tree/a5befcbc474887e510721c5a7ca878f13e877925)
 targets .NET 11 and WildStar build 16042. Pair it with the tested
 [world database](https://github.com/NexusForever/NexusForever.WorldDatabase/tree/693c527017be4586a229a9b79c954fe7026e9070).
-The older server at `f9bb26e` accepted a login but failed 46 of 71 world
-imports. The migration process can exit successfully after individual SQL
-failures. Verify the applied files before starting a realm.
+An earlier combination failed 46 of 71 world imports despite a successful
+exit code. The helper now checks the migration log as well as the exit code.
 
-On Debian 13 x86-64, .NET 11.0.1, MariaDB 11.8.9 and RabbitMQ 4.0.5 ran
-on loopback in an isolated VM. Seven compiled script modules loaded with
-dynamic scripts disabled. All 71 migrations applied, populating 78,397
-entities. Game tables, English text and four base maps came from a local
-client. A protocol client signed in, created a veteran using creation
-entry 338 and entered world 426. After restarting all nine application
-services it found the same character and rejoined. The graphical client,
-Windows and the DRED adapter still need testing.
+On a Debian 13 x86-64 VM, both the desktop and core tests verified a test signature, installed
+the helper and prepared a local world. A protocol client created a veteran
+using creation entry 338 and entered world 426. After DRED stopped and
+restarted the stack the client found the same character and rejoined.
+This covers the login protocol. A graphical WildStar session remains
+part of release testing.
 
-Before packaging, address these findings from the proof.
+### Before public distribution
 
-- Wait for realm discovery. The authentication server returned result 18
-  while the world port was already listening.
-- Check for duplicate inserts into the character query database during
-  first login. Confirm that a new character becomes searchable.
-- Handle shutdown failures. The world host logged a fatal disposal error
-  after reporting a successful stop. Block replacement until the process
-  exits cleanly and a restore test verifies the save.
-- Measure memory on real clients. A 5 GiB Linux VM had less than 100 MiB
-  available after world entry and later stopped responding. An 8 GiB VM
-  completed restart and re-entry with over 4 GiB available. Review the
-  map generator's SharpCompress dependency before shipping any extraction tool.
-
-### Packaging checks
-
-Bundle a private database and broker independently of system services.
-Measure the complete package including .NET against the current 256 MiB
-limit. Check redistribution terms for each component. Extract game assets
-from the player's installation and exclude them from the package.
-
-Keep setup, account creation, client launch, backups and migrations specific
-to that stack. Never share credentials, saves or PostgreSQL with Bezgelor.
-On Windows and Linux, test both installation orders and restart offline.
-Swap the two offers and verify rejection even for equal version numbers.
-Upgrade, disable and remove one plugin while the other has a saved world.
-Verify that the untouched world still accepts its original login and
-retains its characters.
+- Package database and broker dependencies, check redistribution terms,
+  supply corresponding source and test the complete package against
+  the download size limit. Keep all game data on the player's machine.
+- Verify Windows separately. On both platforms test both installation
+  orders, restart offline, port conflicts and a graphical client login.
+  Measure peak memory during map generation and play.
+- Add backup, restore, migration and recovery tests before enabling
+  runtime upgrades. Verify that removing or updating either plugin
+  preserves the other world's credentials and characters.
+- Provision a dedicated signing key and HTTPS feed. Check cross-service
+  substitution with equal version numbers and exercise recovery from
+  failed downloads and interrupted upgrades.

@@ -40,3 +40,21 @@ edit("WorldServer/WorldServer.cs", """.ConfigureWebHostDefaults(wb =>
                     WorldServerEmbeddedWebServer.Build(wb);
                 })
                 .UseWindowsService()""", ".UseWindowsService()")
+
+# Nexus.Archive otherwise brings in SharpCompress 0.22.0 transitively.
+edit("MapGenerator/NexusForever.MapGenerator.csproj", '<PackageReference Include="Nexus.Archive" />',
+     '<PackageReference Include="Nexus.Archive" />\n    <PackageReference Include="SharpCompress" VersionOverride="0.48.0" />')
+source = Path(__file__).with_name("ClientArchive.cs")
+Path("NexusForever.MapGenerator/ClientArchive.cs").write_bytes(source.read_bytes())
+for path, archive, entry in (
+    ("ExtractionManager", "archive", "fileEntry"),
+    ("GenerationManager", "ArchiveManager.Instance.MainArchive", "grid"),
+    ("GameTable/GameTableManager", "ArchiveManager.Instance.MainArchive", "file"),
+):
+    edit("MapGenerator/" + path + ".cs", f"{archive}.OpenFileStream({entry})",
+         f"ClientArchive.Open({archive}, {entry})")
+edit("MapGenerator/ExtractionManager.cs", "string filePath = Path.Combine(outputDir, fileEntry.FileName);",
+     """if (Path.GetFileName(fileEntry.FileName) != fileEntry.FileName ||
+                fileEntry.FileName.Contains('\\\\') || fileEntry.FileName is "" or "." or "..")
+                throw new InvalidDataException("Expected a single filename.");
+            string filePath = Path.Combine(outputDir, fileEntry.FileName);""")

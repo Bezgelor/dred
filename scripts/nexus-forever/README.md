@@ -1,0 +1,71 @@
+# NexusForever Server for DRED
+
+This Linux preview runs a private world on a single-user Debian 13 x86-64
+test machine. Use a disposable profile. Keep the login file, logs and
+generated game data private. Stop other WildStar servers before starting.
+
+## Build the helper
+
+Use a trusted checkout of each repository. The build checks the revision
+recorded by Git so that mismatched archives fail early. This check does
+not authenticate the contents of a downloaded archive.
+
+Use Git, gzip, tar, Python 3, the .NET 11.0.101 SDK with the 11.0.1 shared
+runtimes and NuGet access on a disposable Linux builder. Run as an ordinary
+user. Starting at the DRED repository root, with the upstream repositories
+in sibling directories, run
+
+```sh
+git -C ../NexusForever archive --format=tar.gz a5befcbc474887e510721c5a7ca878f13e877925 > /tmp/server.tar.gz
+git -C ../NexusForever.WorldDatabase archive --format=tar.gz 693c527017be4586a229a9b79c954fe7026e9070 > /tmp/world.tar.gz
+bash scripts/nexus-forever/build-linux.sh /tmp/server.tar.gz /tmp/world.tar.gz /tmp/nexus-local
+python3 -B scripts/nexus-forever/test_server.py
+```
+
+The build applies the changes in [prepare_source.py](prepare_source.py)
+to a temporary source tree. It disables the unauthenticated web console,
+serializes message processing to avoid duplicate character records and
+keeps the script manager available during shutdown. The map generator uses
+[ClientArchive.cs](ClientArchive.cs) to read stored and LZMA assets with
+SharpCompress 0.48.0. The output includes the server, scripts, migration
+files and .NET runtime. No game installation is needed to build it.
+
+## Try it through DRED
+
+Use a throwaway Debian desktop session with at least 8 GiB RAM and several
+GiB free for setup. Install Python 3, MariaDB server and client, RabbitMQ
+server, Node.js with `zlib.crc32`, and [DRED's desktop build dependencies](../../app/README.md).
+The helper uses the installed binaries to launch separate unprivileged
+instances on loopback. System services need no account or password changes.
+Use a trusted installation of WildStar build 16042 with English data.
+The game directory must contain both `Client64/WildStar64.exe` and `Patch/`.
+
+Close all other DRED instances. In a disposable session, build the debug
+desktop and start a local test catalogue with a fresh signing key in memory.
+
+```sh
+cd app
+npm ci
+npm run build
+cargo build --locked --features custom-protocol -p dred-app
+cd ..
+node scripts/nexus-forever/preview.mjs app/target/debug/dred-app /tmp/nexus-local /path/to/WildStar/Client64
+```
+
+1. In **Browse**, install **NexusForever Server** and accept the permissions.
+   Other catalogue entries are simulated. Leave the selected folders unchanged.
+2. Select **Get NexusForever**, **Install helper**, **Check status**, then
+   **Set up world**. Setup extracts 384 tables, English text and four maps,
+   then imports 71 world migrations. Allow several minutes.
+3. Select **Start server**. Wait for **running** before connecting to
+   `127.0.0.1`. **Show local login file** locates the generated account.
+   Never reuse the password or share the file.
+4. Check that a character survives **Stop server** and another start.
+   Stop the world before closing DRED. The preview script prints the new
+   profile directory and leaves it in place for inspection. Each invocation
+   creates a new test account, world and signing key.
+
+Inspect private logs under the printed profile's
+`.local/share/dred/nexus-forever/log-*`. A port conflict, failed import or
+incomplete client should stop setup. Do not rely on this preview to migrate
+a real world. See the [release checklist](../../docs/PLUGINS.md#before-public-distribution).

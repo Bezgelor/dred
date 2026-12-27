@@ -2,6 +2,8 @@
 
 DRED 0.2.1 implements version 2 of the [plugin design](PLUGINS.md). [Bezgelor Server](LOCAL-SERVER.md) is the first catalogue entry. The desktop extension and the native Bezgelor server have separate installation steps. A clean DRED profile has neither.
 
+For the separate NexusForever Server Linux preview on the 0.2.2 test branch, see the [private build and test guide](../scripts/nexus-forever/README.md).
+
 ## Try the catalogue
 
 For Linux, put a debug build of `dred-app` with the embedded UI and the Go `dred` binary in the same directory. Set `DRED_PREVIEW_BIN` to that directory and run `scripts/preview-plugins.sh`. The launcher also works alongside those binaries without the variable. It needs Bash, curl, Python 3, dbus-run-session and the [desktop libraries](../app/README.md#building).
