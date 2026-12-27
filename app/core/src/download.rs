@@ -20,7 +20,7 @@ pub(crate) fn client() -> reqwest::ClientBuilder {
 }
 
 fn invalid(reason: &str) -> Error {
-    Error::Unsafe(format!("{reason}. Nothing was installed. {HELP}"))
+    Error::Unsafe(format!("{reason}. This file wasn't installed. {HELP}"))
 }
 
 struct Transfer {

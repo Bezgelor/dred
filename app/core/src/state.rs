@@ -148,13 +148,7 @@ impl State {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;
         }
-        let tmp = path.with_extension("json.tmp");
-        let mut f = fs::File::create(&tmp)?;
-        f.write_all(&serde_json::to_vec_pretty(self)?)?;
-        f.sync_all()?;
-        drop(f);
-        rename(&tmp, path)?;
-        Ok(())
+        save_bytes(path, &path.with_extension("json.tmp"), &serde_json::to_vec_pretty(self)?).map_err(Into::into)
     }
 
     pub fn get(&self, project: &str) -> Option<&Installed> {
@@ -173,6 +167,18 @@ impl State {
     pub fn owner_of(&self, folder: &str) -> Option<&Installed> {
         self.installed.iter().find(|i| i.folders.iter().any(|f| f.eq_ignore_ascii_case(folder)))
     }
+}
+
+/// Leave the previous metadata intact and release the staging space on failure.
+pub(crate) fn save_bytes(path: &Path, tmp: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = fs::File::create(tmp)?;
+    let written = file.write_all(bytes).and_then(|_| file.sync_all());
+    drop(file);
+    let result = written.and_then(|_| rename(tmp, path));
+    if result.is_err() {
+        let _ = fs::remove_file(tmp);
+    }
+    result
 }
 
 /// Whether Windows refused because a program has the file open, or a file below the folder.
@@ -224,6 +230,16 @@ mod tests {
         let prefs = State::load(&p).unwrap().prefs;
         assert!(prefs.minimize_to_tray);
         assert_eq!(prefs.check_hours, 6);
+    }
+
+    #[test]
+    fn failed_metadata_commit_removes_the_temporary_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.json");
+        fs::create_dir(&path).unwrap();
+        assert!(State::default().save(&path).is_err());
+        assert!(path.is_dir());
+        assert!(!path.with_extension("json.tmp").exists());
     }
 
     #[test]

@@ -160,9 +160,11 @@ pub async fn install(root: &Path, reviewed: Distribution) -> Result<()> {
     let stage = root.join(format!("stage-{}-{}", std::process::id(), crate::state::now()));
     fs::create_dir(&stage)?;
     let result = (|| {
-        fs::write(stage.join("manifest.json"), bytes)?;
-        fs::write(stage.join("manifest.sig"), sig)?;
-        fs::write(stage.join(helper_name()), data)?;
+        for (name, contents) in [("manifest.json", bytes), ("manifest.sig", sig), (helper_name().as_str(), data)] {
+            let mut file = fs::File::create_new(stage.join(name))?;
+            file.write_all(&contents)?;
+            file.sync_all()?;
+        }
         let _helper = verified(&stage, public_key())?;
         #[cfg(unix)]
         {

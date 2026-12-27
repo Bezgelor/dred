@@ -104,7 +104,8 @@ The **update key** signs new versions of the app. The app holds one, in
   apart. It is never put on the DRED host or given to the build runners.
 * From 0.1.1, DRED uses Praeco to check stable GitHub releases at `Bezgelor/dred`. It verifies
   the installer's SHA-256 and checks the publisher signature against both the file and the version.
-  When a release has a Packslip bundle, Praeco checks that proof in place of the checksum file.
+  Starting with 0.2.2, DRED requires the installer's `.sha256` file before staging the download.
+  When a release includes a Packslip bundle, Praeco also verifies that proof.
   The publisher signature remains mandatory. After accepting a bundle, Praeco expects the same
   repository and signing workflow on later releases.
 * Version 0.1.2 starts a new update key. Players on 0.1.0 or 0.1.1 must download the new version

@@ -82,7 +82,7 @@ async fn rejects_changes_even_at_the_same_size_and_wrong_ranges_even_with_the_ri
         "200 OK\r\nContent-Length: 6\r\n\r\nuvwxyz",
     ] {
         let (result, _) = download(vec![CUT, bad]).await;
-        assert!(result.unwrap_err().contains("Nothing was installed"), "{bad}");
+        assert!(result.unwrap_err().contains("This file wasn't installed"), "{bad}");
     }
 }
 
@@ -144,6 +144,6 @@ async fn invalid_sizes_and_encodings_fail_before_install() {
         "206 Partial Content\r\nContent-Range: bytes 0-5/6\r\n\r\nabcdef",
     ] {
         let (result, _) = download(vec![reply]).await;
-        assert!(result.unwrap_err().contains("Nothing was installed"), "{reply}");
+        assert!(result.unwrap_err().contains("This file wasn't installed"), "{reply}");
     }
 }
