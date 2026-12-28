@@ -1,5 +1,4 @@
-use super::patch::*;
-use super::*;
+use super::patch::{generate_patch, preview_patch, Patch};
 use serde_json::json;
 
 // Minimal independent two-column TBL with two rows, IDs 1 and 3.
