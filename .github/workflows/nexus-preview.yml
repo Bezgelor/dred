@@ -105,11 +105,11 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           python -I ../../scripts/nexus-forever/prepare_source.py
           foreach ($name in 'MapGenerator','WorldServer','Aspire.Database.Migrations','AuthServer','StsServer','API.Account','API.Character','Server.GroupServer','Server.ChatServer','Server.Character','Server.Friendship') {
-            dotnet publish "NexusForever.$name" -c Release -o "$env:RUNNER_TEMP/run/$name" --no-self-contained --nologo -v:q -m:2
+            dotnet publish "NexusForever.$name" -p:DebugType=None "-p:PathMap=$env:GITHUB_WORKSPACE=/src" -c Release -o "$env:RUNNER_TEMP/run/$name" --no-self-contained --nologo -v:q -m:2
             if (!(Test-Path "$env:RUNNER_TEMP/run/$name/NexusForever.$name.exe")) { throw "Missing $name" }
           }
           foreach ($project in Get-ChildItem NexusForever.Script.* -Directory) {
-            dotnet build $project.FullName "-p:SolutionDir=$($PWD.Path)/" -c Release -o "$env:RUNNER_TEMP/modules" --nologo -m:2 -v:q
+            dotnet build $project.FullName "-p:SolutionDir=$($PWD.Path)/" -p:DebugType=None "-p:PathMap=$env:GITHUB_WORKSPACE=/src" -c Release -o "$env:RUNNER_TEMP/modules" --nologo -m:2 -v:q
           }
           if (@(Get-ChildItem "$env:RUNNER_TEMP/modules/NexusForever.Script.*.dll").Count -ne 7) { throw 'Missing script assemblies' }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -188,3 +188,55 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends dbus-x11 imagemagick libayatana-appindicator3-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev libssl-dev libwebkit2gtk-4.1-dev xauth xvfb
           npm ci --no-audit --no-fund
           xvfb-run -a -s "-screen 0 1180x760x24" dbus-run-session -- node e2e/run.mjs
+  linux-services:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: NexusForever/NexusForever
+          ref: a5befcbc474887e510721c5a7ca878f13e877925
+          persist-credentials: false
+          path: upstream
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: NexusForever/NexusForever.WorldDatabase
+          ref: 693c527017be4586a229a9b79c954fe7026e9070
+          persist-credentials: false
+          path: world
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: '11.0.101'
+      - name: Assemble the Linux runtime from the pinned sources
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends gcc-mingw-w64-x86-64-posix
+          git -C upstream archive --format=tar.gz HEAD > server.tar.gz
+          git -C world archive --format=tar.gz HEAD > world.tar.gz
+          echo '{"sdk":{"version":"11.0.101"}}' > "$RUNNER_TEMP/global.json"
+          export TMPDIR="$RUNNER_TEMP"
+          mkdir package
+          bash scripts/nexus-forever/build-linux.sh server.tar.gz world.tar.gz package/nexus-local
+      - name: Exercise the package in a clean Debian 13 installation
+        run: |
+          docker run --rm -v "$PWD/package:/package:ro" -v "$PWD/scripts/nexus-forever:/tests:ro" debian:13 bash -eu -c '
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends python3 iproute2 mariadb-server rabbitmq-server libicu76
+            install -d -o nobody -g nogroup /home/test /home/test/runtime
+            install -o nobody -g nogroup -m 700 /package/nexus-local /home/test/runtime/
+            runuser -u nobody -- env HOME=/home/test GITHUB_ACTIONS=true python3 -B /tests/test_linux.py /home/test/runtime/nexus-local'
+          sha256sum package/nexus-local
+      - name: Encrypt the checked Linux package for signing
+        if: hashFiles('scripts/nexus-forever/preview-recipient.crt') != ''
+        run: openssl cms -encrypt -binary -aes-256-cbc -outform DER -in package/nexus-local -out linux.cms scripts/nexus-forever/preview-recipient.crt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: hashFiles('linux.cms') != ''
+        with:
+          name: private-linux
+          path: linux.cms
+          retention-days: 1
+          compression-level: 0

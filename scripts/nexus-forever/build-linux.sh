@@ -42,10 +42,10 @@ cp -r database/{Alizar,Instance,Isigrol,LiveEvent,Olyssia} "$dest/world/"
 cd server/Source
 python3 -I "$here/prepare_source.py"
 for name in MapGenerator WorldServer Aspire.Database.Migrations AuthServer StsServer API.Account API.Character Server.GroupServer Server.ChatServer Server.Character Server.Friendship; do
-  dotnet publish "NexusForever.$name" -c Release -o "$dest/run/$name" --no-self-contained --nologo -v:q -m:2
+  dotnet publish "NexusForever.$name" -p:DebugType=None -p:PathMap="$build=/src" -c Release -o "$dest/run/$name" --no-self-contained --nologo -v:q -m:2
 done
 for project in NexusForever.Script.*; do
-  dotnet build "$project" -p:SolutionDir="$PWD/" -c Release -o "$build/modules" --nologo -m:2 -v:q
+  dotnet build "$project" -p:SolutionDir="$PWD/" -p:DebugType=None -p:PathMap="$build=/src" -c Release -o "$build/modules" --nologo -m:2 -v:q
 done
 modules=("$build"/modules/NexusForever.Script.*.dll)
 [[ ${#modules[@]} == 7 ]]

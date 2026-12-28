@@ -46,6 +46,7 @@ def build(root, dest, bootstrap_only=False):
         if bootstrap_only:
             return
         payload = Payload(z)
+        payload.add("SOURCES.txt", (here / "SOURCES.txt").read_bytes())
         if len(list((root / "world").rglob("*.sql"))) != 71:
             raise ValueError("Expected 71 migrations")
         for directory in ("run", "sdk", "world"):

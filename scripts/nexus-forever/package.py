@@ -11,6 +11,7 @@ if len(list((root / "world").rglob("*.sql"))) != 71:
 with dest.open("xb") as out:
     out.write(b"#!/usr/bin/python3 -I\n")
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=2) as z:
+        z.write(Path(__file__).with_name("SOURCES.txt"), "SOURCES.txt")
         z.write(Path(__file__).with_name("server.py"), "__main__.py")
         z.write(Path(__file__).with_name("backups.py"), "backups.py")
         z.write(Path(__file__).with_name("world_config.py"), "world_config.py")

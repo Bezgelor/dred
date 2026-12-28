@@ -1,0 +1,32 @@
+NexusForever Server 0.1.1 beta for DRED
+
+NexusForever is an independent project. Its contributors maintain the server
+and world database. DRED packages modified sources under GNU AGPL v3.
+See NEXUSFOREVER-LICENSE and WORLD-LICENSE in the package.
+
+Server and game scripts
+https://github.com/NexusForever/NexusForever/tree/a5befcbc474887e510721c5a7ca878f13e877925
+World database
+https://github.com/NexusForever/NexusForever.WorldDatabase/tree/693c527017be4586a229a9b79c954fe7026e9070
+DRED integration, source changes, build instructions and tests
+https://github.com/Bezgelor/dred/tree/v0.2.3/scripts/nexus-forever
+https://github.com/Bezgelor/dred/blob/v0.2.3/.github/workflows/nexus-preview.yml
+
+Changes made for DRED, 27 December 2026
+prepare_source.py adapts startup and shutdown, client archive reading,
+character projection, world entry and movement. See ClientArchive.cs and
+the integration scripts in the linked source. Game files are supplied locally.
+
+.NET 11.0.1 runtime and notices in sdk
+https://github.com/dotnet/runtime/tree/v11.0.1
+https://github.com/dotnet/aspnetcore/tree/v11.0.1
+
+Windows dependencies
+MariaDB 11.4.10, db/COPYING and db/THIRDPARTY
+https://archive.mariadb.org/mariadb-11.4.10/source/mariadb-11.4.10.tar.gz
+RabbitMQ 4.3.9, broker/LICENSE*.txt
+https://github.com/rabbitmq/rabbitmq-server/tree/v4.3.9
+Erlang/OTP 28.5.0.11, OTP-LICENSE
+https://github.com/erlang/otp/tree/OTP-28.5.0.11
+Python 3.13.12, bootstrap/LICENSE.txt
+https://www.python.org/downloads/release/python-31312/
