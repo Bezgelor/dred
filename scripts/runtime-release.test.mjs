@@ -85,6 +85,17 @@ test("a NexusForever Windows preview can be staged independently of Bezgelor and
   pe.writeUInt32LE(0x4550, 64);
   pe.writeUInt16LE(0x8664, 68);
   writeFileSync(windows, pe);
+  const linux = join(dir, "nexus-local");
+  const both = join(dir, "both");
+  writeFileSync(linux, "#!/usr/bin/python3 -I\\nPK\\x03\\x04");
+  assert.throws(() => stage(privateKey, pin, "0.1.1", linux, windows, both, "nexus-forever"), /Linux/);
+  const zip = Buffer.from("#!/usr/bin/python3 -I\nPK\x03\x04");
+  writeFileSync(linux, zip);
+  assert.throws(() => stage(privateKey, pin, "0.1.1", linux, windows, both), /ELF/);
+  stage(privateKey, pin, "0.1.1", linux, windows, both, "nexus-forever");
+  const offer = JSON.parse(readFileSync(join(both, "linux-x86_64/active/manifest.json")));
+  assert.equal(offer.helper_sha256, createHash("sha256").update(zip).digest("hex"));
+  assert.equal(offer.min_dred, "0.2.3");
   const out = join(dir, "windows-only");
   assert.throws(() => stage(privateKey, pin, "0.1.0", "-", windows, out, "other"), /Unknown service/);
   stage(privateKey, pin, "0.1.0", "-", windows, out, "nexus-forever");

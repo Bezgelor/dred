@@ -98,6 +98,27 @@ func TestPluginRelease(t *testing.T) {
 		}
 	}
 
+	nexus, err := os.ReadFile("../../scripts/plugins/nexus-forever.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := plugins.Publish(context.Background(), a.store, a.blobs, a.now(), sg, owner, nexus); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	for ua, code := range map[string]int{"dred-app/0.2.2": 426, "dred-app/0.2.3": 200} {
+		req, _ := http.NewRequest("GET", a.srv.URL+"/p/nexus-forever/v/0.1.1/download", nil)
+		req.Header.Set("User-Agent", ua)
+		if resp, _ := b.do(req); resp.StatusCode != code {
+			t.Errorf("NexusForever for %q returned %d", ua, resp.StatusCode)
+		}
+	}
+	_, nexusPage := b.get("/p/nexus-forever")
+	for _, want := range []string{"NexusForever Server", "Beta", "Erlang", "AGPL-3.0", "a5befcbc474887e510721c5a7ca878f13e877925"} {
+		if !strings.Contains(nexusPage, want) {
+			t.Errorf("NexusForever page missing %q", want)
+		}
+	}
+
 	// Updating a signed package also updates the catalogue, keeping its URL and owners.
 	next := strings.Replace(string(manifest), "Bezgelor Server", "Private Worlds", 1)
 	publish := func(body string) (bool, error) {

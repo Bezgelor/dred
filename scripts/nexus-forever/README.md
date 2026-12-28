@@ -1,8 +1,16 @@
 # NexusForever Server for DRED
 
-This preview runs a private world on a single-user Windows or Debian 13
-x86-64 test machine. Use a disposable profile. Keep the login file, logs and
+The beta runs a private world on a single-user Windows or Debian 13
+x86-64 computer. Use DRED 0.2.3 or later. Keep the login file, logs and
 generated game data private. Stop other WildStar servers before starting.
+
+Install NexusForever Server from Browse, select Get NexusForever and set up
+a new world using an English 16042 client. Windows includes the services.
+On Debian install Python 3, MariaDB Server and RabbitMQ Server. Install
+Wine for Launch WildStar. See [source and notices](SOURCES.txt).
+Back up and restore while stopped. Automatic server upgrades and migration
+between versions are unavailable. The beta keeps separate data from the
+private preview and from Bezgelor.
 
 ## Windows test build
 

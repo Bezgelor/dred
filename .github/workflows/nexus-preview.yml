@@ -60,7 +60,9 @@ jobs:
           persist-credentials: false
       - name: Verify catalogue signing and version links
         if: runner.os == 'Linux'
-        run: go test ./internal/plugins ./internal/web -run TestPluginRelease
+        run: |
+          go test ./internal/plugins ./internal/web -run TestPluginRelease
+          node --test scripts/runtime-release.test.mjs
       - run: python -B scripts/nexus-forever/test_package.py
       - run: python -B scripts/nexus-forever/test_backups.py
       - if: runner.os == 'Linux'

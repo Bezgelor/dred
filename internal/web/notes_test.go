@@ -106,6 +106,15 @@ func TestReleaseNotes(t *testing.T) {
 			t.Errorf("published desktop notes missing %q", want)
 		}
 	}
+	if strings.Contains(body, "Desktop 0.2.3") {
+		t.Error("NexusForever notes appeared before the desktop update")
+	}
+	put("DRED_0.2.3_windows_x64-setup.exe", "windows")
+	put("DRED_0.2.3_linux_amd64.AppImage", "linux")
+	put("downloads.json", `{"version":"0.2.3","platforms":{"windows-x86_64":{"url":"/app/DRED_0.2.3_windows_x64-setup.exe"},"linux-x86_64":{"url":"/app/DRED_0.2.3_linux_amd64.AppImage"}}}`)
+	if _, body = b.get("/release-notes"); !strings.Contains(body, "Desktop 0.2.3") || !strings.Contains(body, "NexusForever") {
+		t.Error("missing NexusForever notes")
+	}
 }
 
 func TestReleaseHistory(t *testing.T) {

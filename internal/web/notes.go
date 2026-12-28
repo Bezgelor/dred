@@ -16,6 +16,9 @@ type releaseNote struct {
 // Keep each list newest first. The website ships with the server. Desktop
 // releases appear only once the corresponding downloads are available.
 var websiteNotes = []releaseNote{
+	{"Website", "0.2.8", "2026-12-27", "NexusForever Server", []string{
+		"DRED now serves signed NexusForever Server packages for Windows and Linux. Each server project has its own download and signing key.",
+	}},
 	{"Website", "0.2.7", "2026-12-27", "Project images and visibility", []string{
 		"Choose a project picture or screenshot to preview and save it immediately. The editor shows the result and keeps your unsaved project details.",
 		"Owners can make an approved addon public directly from its draft page.",
@@ -51,6 +54,10 @@ var websiteNotes = []releaseNote{
 }
 
 var desktopNotes = []releaseNote{
+	{"Desktop", "0.2.3", "2026-12-27", "NexusForever Server and sidebar tabs", []string{
+		"Install the optional NexusForever Server beta from Browse. Start a private world, launch WildStar and back up or restore your characters. Your Bezgelor world stays separate.",
+		"The selected sidebar tab now joins the panel it opens.",
+	}},
 	{"Desktop", "0.2.2", "2026-12-27", "Downloads on slow connections", []string{
 		"Large downloads keep going on slow connections. If the connection drops, DRED retries automatically and resumes where the server allows it.",
 		"If retries fail, DRED shows how far the download got and points you to Activity → Export log.",

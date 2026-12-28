@@ -16,7 +16,10 @@ function manifest(target, version, bytes, service) {
     "Expected major.minor.patch",
   );
   check(bytes.length > 0 && bytes.length <= 256 * 1024 ** 2, "Bad package size");
-  if (target === "linux-x86_64") {
+  if (target === "linux-x86_64" && service === "nexus-forever") {
+    const header = Buffer.from("#!/usr/bin/python3 -I\nPK\x03\x04");
+    check(bytes.subarray(0, header.length).equals(header), "Expected Linux NexusForever Python zipapp");
+  } else if (target === "linux-x86_64") {
     check(
       bytes.length >= 20 &&
         bytes.subarray(0, 5).toString("hex") === "7f454c4602" &&
