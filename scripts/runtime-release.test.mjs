@@ -72,3 +72,24 @@ test("both runtime offers pin their exact platform, version, bytes and signer", 
     assert.deepEqual(read(digest), bytes);
   }
 });
+
+test("a NexusForever Windows preview can be staged independently of Bezgelor and Linux", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "dred-nexus-"));
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const pin = publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("base64");
+  const windows = join(dir, "nexus-local.exe");
+  const pe = Buffer.alloc(80);
+  pe.write("MZ");
+  pe.writeUInt32LE(64, 60);
+  pe.writeUInt32LE(0x4550, 64);
+  pe.writeUInt16LE(0x8664, 68);
+  writeFileSync(windows, pe);
+  const out = join(dir, "windows-only");
+  assert.throws(() => stage(privateKey, pin, "0.1.0", "-", windows, out, "other"), /Unknown service/);
+  stage(privateKey, pin, "0.1.0", "-", windows, out, "nexus-forever");
+  const manifest = readFileSync(join(out, "windows-x86_64/active/manifest.json"));
+  assert.equal(JSON.parse(manifest).min_dred, "0.2.3");
+  assert.ok(verify(null, manifest, publicKey, readFileSync(join(out, "windows-x86_64/active/manifest.sig"))));
+  assert.throws(() => readFileSync(join(out, "linux-x86_64/active/manifest.json")), /ENOENT/);
+});

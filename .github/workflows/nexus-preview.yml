@@ -70,6 +70,9 @@ jobs:
         run: |
           New-Item -ItemType Directory "$env:RUNNER_TEMP/Private World/runtime"
           ./scripts/nexus-forever/package-windows.ps1 -Stage $env:RUNNER_TEMP -OutputFile "$env:RUNNER_TEMP/Private World/runtime/nexus-local.exe"
+      - name: Confirm the native executable answers within the DRED deadline
+        timeout-minutes: 2
+        run: python -B scripts/nexus-forever/test_windows.py "$env:RUNNER_TEMP/Private World/runtime/nexus-local.exe" --bootstrap
       - name: Start packaged services and recover a Windows world through the control pipe
         run: python -B scripts/nexus-forever/test_windows.py "$env:RUNNER_TEMP/Private World/runtime/nexus-local.exe"
       - name: Encrypt the tested executable for the private graphical check

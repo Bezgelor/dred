@@ -1,4 +1,5 @@
 """Apply the preview changes to a fresh copy of a5befcbc, under Source/."""
+import os
 from pathlib import Path
 
 
@@ -94,7 +95,6 @@ edit("MapGenerator/ExtractionManager.cs", "string filePath = Path.Combine(output
 
 # DRED runs without a Windows console. Ask each host to drain and save
 # through its normal lifetime callbacks, without opening another listener.
-import os
 if os.name == "nt":
     for project, entry in (
         ("WorldServer", "WorldServer"), ("AuthServer", "AuthServer"), ("StsServer", "StsServer"),

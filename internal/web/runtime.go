@@ -12,12 +12,17 @@ var runtimeDigest = regexp.MustCompile("^[0-9a-f]{64}$")
 // Runtime packages are signed offline. Only the active offer and immutable
 // package files are public, never arbitrary files from a staging directory.
 func (s *Server) runtimeFile(w http.ResponseWriter, r *http.Request) {
+	service := r.PathValue("service")
+	if service != "bezgelor" && service != "nexus-forever" {
+		s.notFound(w, r)
+		return
+	}
 	target, name := r.PathValue("target"), r.PathValue("name")
 	if target != "windows-x86_64" && target != "linux-x86_64" {
 		s.notFound(w, r)
 		return
 	}
-	root, err := os.OpenRoot(filepath.Join(s.cfg.DataDir, "runtimes", "bezgelor", target))
+	root, err := os.OpenRoot(filepath.Join(s.cfg.DataDir, "runtimes", service, target))
 	if err != nil {
 		s.notFound(w, r)
 		return

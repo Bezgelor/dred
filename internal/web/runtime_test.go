@@ -45,3 +45,25 @@ func TestRuntimeFeed(t *testing.T) {
 		}
 	}
 }
+
+func TestRuntimeServiceIsolation(t *testing.T) {
+	dir := t.TempDir()
+	b := newApp(t, func(c *config.Config) { c.DataDir = dir }).browser()
+	for _, service := range []string{"nexus-forever", "bezgelor", "staging"} {
+		root := filepath.Join(dir, "runtimes", service, "windows-x86_64", "active")
+		if err := os.MkdirAll(root, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "manifest.json"), []byte(service), 0600); err != nil {
+			t.Fatal(err)
+		}
+		resp, body := b.get("/runtimes/" + service + "/windows-x86_64/manifest.json")
+		if service == "staging" {
+			if resp.StatusCode != 404 {
+				t.Error("unexpected staging access")
+			}
+		} else if resp.StatusCode != 200 || body != service {
+			t.Errorf("incorrect feed for %s", service)
+		}
+	}
+}

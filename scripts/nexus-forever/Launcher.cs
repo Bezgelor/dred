@@ -48,8 +48,23 @@ static class Launcher
             info.WorkingDirectory = dir;
             info.UseShellExecute = false;
             info.CreateNoWindow = true;
+            info.RedirectStandardInput = true;
+            info.RedirectStandardOutput = true;
             info.EnvironmentVariables["DRED_NEXUS_EXE"] = exe;
             using (var p = Process.Start(info)) {
+                // CREATE_NO_WINDOW gives the child no console. Forward both
+                // pipes explicitly and preserve EOF even during a long setup.
+                var input = new System.Threading.Thread(delegate() {
+                    try {
+                        using (var dest = p.StandardInput.BaseStream)
+                            Console.OpenStandardInput().CopyTo(dest);
+                    } catch (IOException) {
+                        // The worker closed its pipe during shutdown.
+                    }
+                });
+                input.IsBackground = true;
+                input.Start();
+                p.StandardOutput.BaseStream.CopyTo(Console.OpenStandardOutput());
                 p.WaitForExit();
                 return p.ExitCode;
             }

@@ -8,7 +8,7 @@ function check(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-function manifest(target, version, bytes) {
+function manifest(target, version, bytes, service) {
   check(["linux-x86_64", "windows-x86_64"].includes(target), "Unknown runtime target");
   const number = "(0|[1-9][0-9]{0,8})";
   check(
@@ -40,14 +40,15 @@ function manifest(target, version, bytes) {
     protocol: 1,
     target,
     version,
-    min_dred: "0.2.0",
+    min_dred: service === "nexus-forever" ? "0.2.3" : "0.2.0",
     client_build: 16042,
     helper_sha256: createHash("sha256").update(bytes).digest("hex"),
     helper_size: bytes.length,
   };
 }
 
-export function stage(key, pin, version, linux, windows, out) {
+export function stage(key, pin, version, linux, windows, out, service = "bezgelor") {
+  check(["bezgelor", "nexus-forever"].includes(service), "Unknown service");
   check(key.asymmetricKeyType === "ed25519", "Expected an Ed25519 key");
   const pub = createPublicKey(key);
   check(
@@ -55,14 +56,14 @@ export function stage(key, pin, version, linux, windows, out) {
     "Wrong runtime key",
   );
   const files = [
-    ["linux-x86_64", linux],
+    ...(service === "nexus-forever" && linux === "-" ? [] : [["linux-x86_64", linux]]),
     ["windows-x86_64", windows],
   ];
   const offers = files.map(([target, file]) => {
     const info = lstatSync(file);
     check(info.isFile() && info.size <= 256 * 1024 ** 2, "Expected a regular package up to 256 MiB");
     const bytes = readFileSync(file);
-    const offer = manifest(target, version, bytes);
+    const offer = manifest(target, version, bytes, service);
     const json = Buffer.from(JSON.stringify(offer));
     const signature = sign(null, json, key);
     check(verify(null, json, pub, signature), "Runtime signature did not verify");
@@ -82,14 +83,18 @@ export function stage(key, pin, version, linux, windows, out) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [keyPath, version, linux, windows, out] = process.argv.slice(2);
-  const pin = process.env.DRED_RUNTIME_PUBLIC_KEY;
+  const service = process.env.DRED_RUNTIME_SERVICE ?? "bezgelor";
+  const pin = service === "nexus-forever" ? process.env.DRED_NEXUS_PUBLIC_KEY : process.env.DRED_RUNTIME_PUBLIC_KEY;
+  if (service === "nexus-forever") {
+    check(pin && pin !== process.env.DRED_RUNTIME_PUBLIC_KEY, "Set a dedicated DRED_NEXUS_PUBLIC_KEY");
+  }
   check(
     out && pin,
-    "Set DRED_RUNTIME_PUBLIC_KEY and pass key.pem version linux.bin windows.exe NEW_DIRECTORY",
+    "Set the runtime public key and pass key.pem version linux.bin windows.exe NEW_DIRECTORY",
   );
   const pem = readFileSync(keyPath);
   check(pem.toString().startsWith("-----BEGIN ENCRYPTED PRIVATE KEY-----"), "Use an encrypted PKCS#8 key");
   check(!process.stdin.isTTY, "Pipe the passphrase from a secret manager");
   const passphrase = readFileSync(0, "utf8").replace(/\r?\n$/, "");
-  stage(createPrivateKey({ key: pem, passphrase }), pin, version, linux, windows, out);
+  stage(createPrivateKey({ key: pem, passphrase }), pin, version, linux, windows, out, service);
 }

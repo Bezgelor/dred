@@ -6,8 +6,8 @@ from pathlib import Path
 import secrets
 import subprocess
 import sys
-import tempfile
 import time
+import threading
 
 from server import Supervisor, check_ports, listening
 from world_config import configure
@@ -21,14 +21,23 @@ def control(exe):
             req = dict(protocol=1, world="personal", request=1, action=dict(op=op, **args))
             p.stdin.write(json.dumps(req) + "\n")
             p.stdin.flush()
-            reply = json.loads(p.stdout.readline())
+            timer = threading.Timer(15, p.kill)
+            timer.start()
+            try:
+                line = p.stdout.readline()
+            finally:
+                timer.cancel()
+            if not line:
+                raise RuntimeError(f"Windows helper closed or timed out during {op}")
+            reply = json.loads(line)
             assert reply["request"] == 1 and reply["protocol"] == 1
             return reply
         try:
             yield request
         finally:
             p.stdin.close()
-            assert p.wait(timeout=45) == 0
+            if p.poll() is None:
+                assert p.wait(timeout=45) == 0
 
 
 def finish(request, op, **args):
@@ -117,4 +126,9 @@ if __name__ == "__main__":
         raise SystemExit("Use a disposable Windows runner with assertions enabled")
     exe = Path(sys.argv[1]).resolve()
     assert exe.parent.name == "runtime"
-    exercise(exe.parent.parent, exe)
+    if "--bootstrap" in sys.argv:
+        with control(exe) as request:
+            assert request()["stage"] == "missing"
+        print("PASS Windows bootstrap and control pipe")
+    else:
+        exercise(exe.parent.parent, exe)

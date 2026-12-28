@@ -241,8 +241,10 @@ class Supervisor:
         self.start_services()
 
     def start_broker(self):
-        commands = windows_support.broker(self.work) if os.name == "nt" else [("Directory", ["epmd", "-port", "14369", "-address", HOST], 14369),
-                                 ("Broker", [BROKER], 15673)]
+        commands = windows_support.broker(self.work) if os.name == "nt" else [
+            ("Directory", ["epmd", "-port", "14369", "-address", HOST], 14369),
+            ("Broker", [BROKER], 15673),
+        ]
         for name, args, port in commands:
             self.children.append((name, self.spawn(name, args)))
             self.wait(lambda: listening(port), 60, name)
