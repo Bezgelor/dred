@@ -1,5 +1,5 @@
 // The original image links still work without JavaScript or when opening a new tab.
-(() => {
+function bindGallery() {
   const viewer = document.querySelector("dialog.viewer");
   if (!viewer?.showModal) return;
   const links = [...document.querySelectorAll(".shots figure > a")];
@@ -36,4 +36,6 @@
       event.preventDefault();
     };
   }
-})();
+}
+bindGallery();
+document.addEventListener("gallery-changed", bindGallery);

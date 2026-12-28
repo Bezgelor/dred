@@ -424,3 +424,16 @@ html:has(.viewer[open]){overflow:hidden}
 .copy-link[data-copied=true] .tick{display:inline;color:var(--ok)}
 .copy-link span:not(:empty){position:absolute;bottom:100%;left:50%;transform:translateX(-50%);z-index:2;background:var(--black);color:var(--text);border:1px solid var(--line);padding:3px 7px;border-radius:4px;font:600 12px/1.4 var(--narrow);white-space:nowrap;pointer-events:none}
 .copy-field{position:fixed;left:-9999px;top:0}
+
+/* Project details and images save independently. */
+.edit-links{display:flex;flex-wrap:wrap;gap:6px 20px;margin:10px 0 20px}
+.draft-notice p{margin:0 0 8px}
+.draft-notice p:last-child{margin:0}
+.image-editor,#visibility{scroll-margin-top:16px}
+.image-editor .image-auto{color:var(--steel2);font-size:14px}
+.image-editor .status{margin:12px 0;font-size:14px}
+.image-editor .status:empty{display:none}
+.image-preview{max-width:100%;max-height:200px;border-radius:4px}
+#picture .image-preview{width:120px;height:120px;object-fit:cover}
+.image-editor button:disabled,#edit-project button:disabled{opacity:.6;cursor:wait}
+#edit-project .submit{flex-wrap:wrap}

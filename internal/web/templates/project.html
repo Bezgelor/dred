@@ -1,6 +1,16 @@
 {{define "content"}}{{$p := .D.P}}
 {{if $p.Discovery}}<p class="banner bad" id="discovery">Not built or checked by DRED. This native client mod is listed so you can find it: DRED did not build it, has not reviewed it and does not host it. It runs native code with your full rights on your computer. Get it from its author only if you trust them.</p>{{end}}
-{{if $p.ArchivedAddon}}{{template "archive-notice" $p}}{{else if eq $p.State "archived"}}<p class="banner">Archived: kept for the record and no longer updated.</p>{{else if .D.OwnDraft}}<p class="banner">Draft saved. Only owners and staff can see it. Come back through <a href="/account#drafts">Account → Your drafts</a>.</p>{{else if ne $p.State "listed"}}<p class="banner bad">This project is {{$p.State}}: only staff and its owners can see it.</p>{{end}}
+{{if $p.ArchivedAddon}}{{template "archive-notice" $p}}{{else if eq $p.State "archived"}}<p class="banner">Archived: kept for the record and no longer updated.</p>{{else if .D.OwnDraft}}<div class="banner draft-notice">
+  <p><strong>Private draft.</strong> Only owners and staff can see this project. Find it under <a href="/account#drafts">Account → Your drafts</a>.</p>
+  {{if eq $p.Kind "addon"}}{{if .D.Current}}
+  <form method="post" action="/p/{{$p.ID}}/list">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <p>Version {{.D.Current.Version}} is approved. Make the listing, published downloads{{if $p.ForgeRepo}} and hosted source repository{{end}} visible to everyone.</p>
+    <button class="btn" type="submit">Make public</button>
+  </form>
+  {{else if not .D.Releases}}<p><a href="/p/{{$p.ID}}/upload">Upload your first release</a> to start review. Approval makes this listing public.</p>
+  {{else}}<p>A draft needs an approved release to go public. Check the status under <a href="#versions">Versions</a>.</p>{{end}}{{end}}
+</div>{{else if ne $p.State "listed"}}<p class="banner bad">This project is {{$p.State}}: only staff and its owners can see it.</p>{{end}}
 <p class="by crumbs"><a href="/projects">Browse</a> &#8250; <a href="/projects?kind={{$p.Kind}}">{{if eq $p.Kind "addon"}}Addons{{else if eq $p.Kind "module"}}Server modules{{else if eq $p.Kind "plugin"}}DRED Plugins{{else}}Native client mods{{end}}</a></p>
 <div class="cols project">
 <div>
@@ -18,7 +28,7 @@
   <div class="prose overview">{{with overview $p.Description}}{{.}}{{else}}<p class="by">No description.</p>{{end}}</div>
   {{if .D.Shots}}<h2 id="screenshots">Gallery</h2>
   <div class="shots">{{range .D.Shots}}<figure><a href="/p/{{.ProjectID}}/s/{{.SHA256}}{{.Ext}}"><img src="/p/{{.ProjectID}}/s/{{.SHA256}}{{.Ext}}" width="{{.Width}}" height="{{.Height}}" alt="{{if .Caption}}{{.Caption}}{{else}}Screenshot of {{$p.Name}}{{end}}" loading="lazy"></a>{{with .Caption}}<figcaption>{{.}}</figcaption>{{end}}</figure>{{end}}</div>
-  {{template "screenshot-viewer" .D.Shots}}{{end}}
+  {{template "screenshot-viewer" .D.Shots}}<script src="/static/gallery.js" defer></script>{{end}}
   <h2 id="versions">Versions</h2>
   {{if .D.Releases}}<table>
     <tr><th>Version</th><th>Channel</th><th>{{if eq $p.Kind "native"}}Client build{{else if eq $p.Kind "plugin"}}DRED{{else}}API{{end}}</th><th>Published</th><th>Size</th><th>Downloads</th><th>State</th></tr>

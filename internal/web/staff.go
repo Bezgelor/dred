@@ -604,6 +604,45 @@ func (s *Server) editForm(w http.ResponseWriter, r *http.Request) {
 	s.renderEdit(w, r, http.StatusOK, editData{P: p, F: formFromProject(p), Lock: s.editLocked(r, p), Shots: shots})
 }
 
+// listDraft changes visibility alone. Never accept project fields from the
+// listing button, and recheck approval even when the page is out of date.
+func (s *Server) listDraft(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.editableProject(w, r)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	if err := r.ParseForm(); err != nil || !s.checkPost(r) {
+		s.errorPage(w, r, http.StatusForbidden, "Form expired", "Reload the page and try again.")
+		return
+	}
+	actor := viewerFrom(r).User.ID
+	if !ownsProject(p, actor) || p.Kind != catalog.KindAddon || p.State != catalog.StateDraft {
+		s.errorPage(w, r, http.StatusConflict, "Cannot list this project", "Only an owner can make a draft addon public. Reload the project to see its current status.")
+		return
+	}
+	err := s.saveProject(r.Context(), p, catalog.StateListed, func() error {
+		releases, err := s.store.Releases(r.Context(), p.ID, true)
+		if err != nil {
+			return err
+		}
+		if len(releases) == 0 {
+			return catalog.ErrConflict
+		}
+		return s.store.SetProjectState(r.Context(), p.ID, catalog.StateListed)
+	})
+	if errors.Is(err, catalog.ErrConflict) {
+		s.errorPage(w, r, http.StatusConflict, "Cannot list this project", "A draft needs an approved, published release. Reload the project to check its status.")
+		return
+	}
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.audit(r, actor, "project.state", "project:"+p.ID, "draft to listed by owner")
+	http.Redirect(w, r, "/p/"+p.ID, http.StatusSeeOther)
+}
+
 func (s *Server) editSave(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.editableProject(w, r)
 	if !ok {

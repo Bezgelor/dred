@@ -222,6 +222,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /projects/check", s.publisher(s.checkProject))
 	mux.HandleFunc("GET /p/{id}/edit", s.publisher(s.editForm))
 	mux.HandleFunc("POST /p/{id}/edit", s.publisher(s.editSave))
+	mux.HandleFunc("POST /p/{id}/list", s.publisher(s.listDraft))
 	mux.HandleFunc("POST /p/{id}/screenshots", s.publisher(s.addScreenshot))
 	mux.HandleFunc("POST /p/{id}/picture", s.publisher(s.saveIcon))
 	mux.HandleFunc("POST /p/{id}/picture/delete", s.publisher(s.deleteIcon))

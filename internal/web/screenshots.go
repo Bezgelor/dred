@@ -90,6 +90,9 @@ func (s *Server) postedImage(w http.ResponseWriter, r *http.Request, what string
 		s.log.Error("read an uploaded image", "err", err)
 		return nil, http.StatusInternalServerError, "The image could not be read. Try again."
 	}
+	if len(data) > maxScreenshotBytes {
+		return nil, http.StatusRequestEntityTooLarge, tooBig
+	}
 	return data, 0, ""
 }
 

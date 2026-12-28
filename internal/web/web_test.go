@@ -3614,10 +3614,11 @@ func TestScreenshots(t *testing.T) {
 		caption string
 		want    int
 	}{
-		"not an image": {[]byte("GIF89a not really"), "", http.StatusUnprocessableEntity},
-		"huge":         {huge, "", http.StatusUnprocessableEntity},
-		"no file":      {nil, "", http.StatusUnprocessableEntity},
-		"long caption": {pngWithText(t, 4, 4, ""), strings.Repeat("c", 201), http.StatusUnprocessableEntity},
+		"not an image":  {[]byte("GIF89a not really"), "", http.StatusUnprocessableEntity},
+		"one byte over": {make([]byte, maxScreenshotBytes+1), "", http.StatusRequestEntityTooLarge},
+		"huge":          {huge, "", http.StatusUnprocessableEntity},
+		"no file":       {nil, "", http.StatusUnprocessableEntity},
+		"long caption":  {pngWithText(t, 4, 4, ""), strings.Repeat("c", 201), http.StatusUnprocessableEntity},
 	} {
 		if resp, body := add(staff, "shown", c.data, c.caption); resp.StatusCode != c.want {
 			t.Errorf("%s: %d\n%s", name, resp.StatusCode, body)
