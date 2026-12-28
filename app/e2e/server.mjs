@@ -103,7 +103,7 @@ export async function serve(told) {
   const ring = png(64, 64, (x, y) => [102, 204, 255, Math.abs(Math.hypot(x - 32, y - 32) - 22) < 4 ? 255 : 0]);
   const projects = [
     { id: "bezgelor-server", name: "Bezgelor Server", kind: "plugin", summary: "A private world.", downloads: 3, latest: { beta: "1.0.0" } },
-    ...(process.platform === "linux" ? [{id:nexus.project, name:nexus.name, kind:"plugin", summary:nexus.description, downloads:1, latest:{beta:nexus.version}}] : []),
+    {id:nexus.project, name:nexus.name, kind:"plugin", summary:nexus.description, downloads:1, latest:{beta:nexus.version}},
     { id: "field-kit", name: "Field Kit", icon: ring, summary: "Report bugs and check the server's status from inside the game.", downloads: 4200, latest: { release: "1.1.0" } },
     {
       id: "ledger", name: "Treasure Ledger", icon: red, license: "MIT", categories: ["Crafting", "Inventory"], summary: "Track tradeskill materials and bank contents across your characters.", downloads: 129, latest: { release: "2.4.0", beta: "2.5.0" },

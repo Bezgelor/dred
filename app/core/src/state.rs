@@ -204,8 +204,14 @@ pub(crate) fn rename(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
+/// A private test binary must never open a player's usual profile.
+pub const PRIVATE_PREVIEW: bool = cfg!(debug_assertions) && option_env!("DRED_PRIVATE_PREVIEW").is_some();
+
 /// The app's data folder.
 pub fn data_dir() -> PathBuf {
+    if PRIVATE_PREVIEW {
+        return std::env::current_exe().expect("preview executable").with_file_name("profile");
+    }
     dirs::data_dir().unwrap_or_else(std::env::temp_dir).join("dred")
 }
 

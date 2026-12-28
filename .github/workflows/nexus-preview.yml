@@ -72,6 +72,47 @@ jobs:
           ./scripts/nexus-forever/package-windows.ps1 -Stage $env:RUNNER_TEMP -OutputFile "$env:RUNNER_TEMP/Private World/runtime/nexus-local.exe"
       - name: Start packaged services and recover a Windows world through the control pipe
         run: python -B scripts/nexus-forever/test_windows.py "$env:RUNNER_TEMP/Private World/runtime/nexus-local.exe"
+      - name: Encrypt the tested executable for the private graphical check
+        shell: bash
+        run: |
+          openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$RUNNER_TEMP/Private World/runtime/nexus-local.exe" -out runtime.cms scripts/nexus-forever/preview-recipient.crt
+          sha256sum "$RUNNER_TEMP/Private World/runtime/nexus-local.exe"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: private-runtime
+          path: runtime.cms
+          retention-days: 1
+          compression-level: 0
+  private-desktop:
+    if: contains(github.event.head_commit.message, '[private desktop]')
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build isolated Windows preview without updates or URL registration
+        working-directory: app
+        env:
+          DRED_PRIVATE_PREVIEW: '1'
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          TAURI_CONFIG: '{"identifier":"com.bezgelor.dred.preview","productName":"DRED Preview"}'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm ci --no-audit --no-fund
+          npm run build
+          cargo build --locked --features custom-protocol -p dred-app
+      - name: Encrypt preview for private testing
+        shell: bash
+        run: |
+          openssl cms -encrypt -binary -aes-256-cbc -outform DER -in app/target/debug/dred-app.exe -out desktop.cms scripts/nexus-forever/preview-recipient.crt
+          sha256sum app/target/debug/dred-app.exe
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: private-desktop
+          path: desktop.cms
+          retention-days: 1
+          compression-level: 0
   desktop:
     runs-on: ubuntu-24.04
     timeout-minutes: 35

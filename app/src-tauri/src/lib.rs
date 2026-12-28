@@ -382,12 +382,18 @@ struct NewApp {
 
 #[tauri::command]
 async fn app_update() -> Answer<Option<NewApp>> {
+    if state::PRIVATE_PREVIEW {
+        return Ok(None);
+    }
     tauri::async_runtime::spawn_blocking(update::find).await.map_err(text)?
 }
 
 /// Keep the manager locked until exit so no addon is left half changed.
 #[tauri::command]
 async fn install_app_update(handle: AppHandle, app: State<'_, App>, version: String) -> Answer<()> {
+    if state::PRIVATE_PREVIEW {
+        return Err("This private preview cannot update DRED.".into());
+    }
     app.plugins.idle()?;
     let _busy = app.manager.lock().await;
     tauri::async_runtime::spawn_blocking(move || update::install(&version))
@@ -434,6 +440,9 @@ pub fn run() {
                 asked_for(&handle, urls.iter().map(|u| u.to_string()));
             }
             app.deep_link().on_open_url(move |e| asked_for(&handle, e.urls().iter().map(|u| u.to_string())));
+            if state::PRIVATE_PREVIEW {
+                return Ok(());
+            }
             // An AppImage or a bare executable has no installer to claim the scheme.
             #[cfg(any(target_os = "linux", windows))]
             if let Err(e) = app.deep_link().register("dred") {

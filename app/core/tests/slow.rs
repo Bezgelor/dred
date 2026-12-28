@@ -65,9 +65,9 @@ async fn slow_runtime() {
         }
     });
     let dir = tempfile::tempdir().unwrap();
-    let offer = local::offer().await.unwrap();
+    let offer = local::Server::Bezgelor.offer().await.unwrap();
     let begin = Instant::now();
-    let result = local::install(dir.path(), offer).await;
+    let result = local::Server::Bezgelor.install(dir.path(), offer).await;
     println!("{target} {size} bytes at {rate} Mbps in {:?}: {result:?}", begin.elapsed());
     if result.is_err() {
         assert!(!dir.path().join("runtime").exists());
