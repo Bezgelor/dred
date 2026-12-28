@@ -5,6 +5,28 @@ on:
 permissions:
   contents: read
 jobs:
+  portable:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Try the one-file launcher with a disposable catalogue
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $csc = "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+          & $csc /nologo /platform:x64 /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll scripts/nexus-forever/PrivatePreview.cs
+          & $csc /nologo /platform:x64 /r:System.Web.Extensions.dll /r:Microsoft.CSharp.dll scripts/nexus-forever/TestPreview.cs
+          node scripts/nexus-forever/private-kit.mjs TestPreview.exe PrivatePreview.exe kit
+          python scripts/nexus-forever/portable.py PrivatePreview.exe kit Check.exe
+          ./Check.exe
+          Get-FileHash PrivatePreview.exe | Format-List
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: preview-launcher
+          path: PrivatePreview.exe
+          retention-days: 1
   bootstrap:
     runs-on: windows-2025
     timeout-minutes: 3
