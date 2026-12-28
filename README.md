@@ -1,6 +1,6 @@
 # DRED · WildStar addon manager
 
-**Public beta for Windows and Linux**
+**Public beta for Windows, Linux and Mac (Apple silicon)**
 
 [**Download DRED**](https://dred.bezgelor.com/get) · [Browse addons](https://dred.bezgelor.com/projects) · [Publish an addon](https://dred.bezgelor.com/projects/new) · [Report a bug](https://github.com/Bezgelor/dred/issues)
 
@@ -11,7 +11,7 @@ client mods. You can browse and install without an account.
 
 ## Install your first addon
 
-1. [Get the Windows installer or Linux AppImage](https://dred.bezgelor.com/get). The download page has setup instructions for both.
+1. [Get the Windows installer, Linux AppImage or Mac disk image](https://dred.bezgelor.com/get). The download page has setup instructions for each.
 2. Open DRED and confirm your **Addons** folder. If you use native mods such as WSMod, also choose the game folder containing `WildStar64.exe`.
 3. Open **Discover** or **Browse**, pick an addon and click **Install**. DRED puts the files in the right folder.
 

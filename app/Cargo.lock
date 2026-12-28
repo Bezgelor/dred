@@ -3099,7 +3099,7 @@ checksum = "4a6394b9e965e73d0a289ee54f589087e2c676aedf60885baf52c76b771e4958"
 [[package]]
 name = "praeco"
 version = "0.4.0"
-source = "git+https://github.com/jrimmer/praeco?rev=d085d53cb621b94b083ba952fbdb2825a98f696b#d085d53cb621b94b083ba952fbdb2825a98f696b"
+source = "git+https://github.com/krptg0/praeco?rev=09ecc9e31bd9cb2f5c9e162e122d2342febfe522#09ecc9e31bd9cb2f5c9e162e122d2342febfe522"
 dependencies = [
  "base64 0.22.1",
  "flate2",

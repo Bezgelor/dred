@@ -128,32 +128,43 @@ To release a version, from the commit it was built from:
 
 ```sh
 npm run tauri build -- --bundles appimage         # can be done on another machine
+npx tauri build --bundles app,dmg && node mac-archive.mjs    # on a Mac
 (
   export TAURI_SIGNING_PRIVATE_KEY_PATH=~/dred-update-0.1.2.key
   IFS= read -rs TAURI_SIGNING_PRIVATE_KEY_PASSWORD || exit 1
   export TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-  node release.mjs notes.txt out DRED_1.2.3_amd64.AppImage DRED_1.2.3_x64-setup.exe
+  node release.mjs notes.txt out DRED_1.2.3_amd64.AppImage DRED_1.2.3_x64-setup.exe \
+    DRED_1.2.3_aarch64.dmg DRED_1.2.3_aarch64.app.tar.gz
 )
 ```
 
 Apply Windows code signing before running `release.mjs`, as it changes the installer.
-Give the script both installers together. It checks each signature against the embedded key.
+
+On the Mac, set `APPLE_SIGNING_IDENTITY` to the name of a Developer ID Application certificate before the build. Also set
+`APPLE_ID`, `APPLE_PASSWORD` (an app-specific password) and `APPLE_TEAM_ID`, and Tauri has Apple notarize the app.
+Do this at build time, not afterwards: the disk image and the `.app.tar.gz` each hold a copy of the app. Before
+running `release.mjs`, check it with `spctl --assess --type execute -v target/release/bundle/macos/DRED.app`.
+Without these variables the app is signed ad hoc, as in CI.
+
+Give the script all the files together. macOS has two: players download the disk image, and
+an installed app updates from the `.app.tar.gz`, which goes on the GitHub release only. It checks each signature against the embedded key.
 Use the same files from `out/` for both destinations.
 
 1. Create a draft GitHub release on the build commit with a tag such as `v0.1.2`. Attach each installer,
-   its `.sig` and its `.sha256` file. Include the release notes and publish only once both sets are complete.
-2. On the DRED host, copy both installers to `<data_dir>/app/`, then replace `downloads.json` last.
+   its `.sig` and its `.sha256` file. Include the release notes and publish only once every set is complete.
+2. On the DRED host, copy the installers to `<data_dir>/app/`, then replace `downloads.json` last.
    This selects the downloads and desktop release notes. Keep old files available for clients already downloading.
 
 The desktop CI jobs test both paths against a loopback server with a disposable signing key.
-They install over the published 0.1.0 files on isolated machines. A test harness supplies the old
+They install over the published 0.1.0 files on isolated machines; the Mac job has no such file
+and upgrades a stand-in. A test harness supplies the old
 version and test URLs to the updater libraries. The shipped app never accepts these overrides.
 
 ## Still to build
 
 * **Windows.** The publisher's update signature does not provide an Authenticode identity for SmartScreen.
-* **macOS.** Nothing makes its installer or update files yet, so there "release an app that no longer trusts the key"
-  means asking players to download it.
+* **macOS.** CI builds are signed ad hoc, so players must allow them in System Settings. For updates, DRED checks the
+  publisher's signature, not Apple's.
 
 ## Decided (2026-12-19)
 

@@ -6,7 +6,13 @@ use tauri_plugin_updater::UpdaterExt;
 fn publisher_key_and_installer_name_are_ready_for_praeco() {
     Key::parse(KEY).expect("Praeco must accept the embedded publisher key");
     // DRED 0.1.1 recognises the original Tauri names and trusts the previous key.
-    let expected = if cfg!(windows) { "DRED_1.2.3_windows_x64-setup.exe" } else { "DRED_1.2.3_linux_amd64.AppImage" };
+    let expected = if cfg!(windows) {
+        "DRED_1.2.3_windows_x64-setup.exe"
+    } else if cfg!(target_os = "macos") {
+        "DRED_1.2.3_macos_aarch64.app.tar.gz"
+    } else {
+        "DRED_1.2.3_linux_amd64.AppImage"
+    };
     assert_eq!(filename("1.2.3"), expected);
 }
 
@@ -51,7 +57,7 @@ fn from_installed_version() {
 
     let source = Source::github_with_api_base(REPO, &api).unwrap();
     let mut env = Env::from_process();
-    if !cfg!(windows) {
+    if cfg!(target_os = "linux") {
         env.appimage = Some(exe.clone());
         env.appdir = Some(exe.parent().unwrap().to_owned());
     }

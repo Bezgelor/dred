@@ -23,6 +23,8 @@ struct Client {
 fn kind() -> InstallKind {
     if cfg!(windows) {
         InstallKind::Nsis
+    } else if cfg!(target_os = "macos") {
+        InstallKind::AppBundle
     } else {
         InstallKind::AppImage
     }
@@ -30,18 +32,29 @@ fn kind() -> InstallKind {
 
 fn filename(version: &str) -> String {
     // Match installer-name.mjs. Copies using the retired key look for unqualified names.
-    let suffix = if cfg!(windows) { "windows_x64-setup.exe" } else { "linux_amd64.AppImage" };
+    let suffix = if cfg!(windows) {
+        "windows_x64-setup.exe"
+    } else if cfg!(target_os = "macos") {
+        "macos_aarch64.app.tar.gz"
+    } else {
+        "linux_amd64.AppImage"
+    };
     format!("DRED_{version}_{suffix}")
 }
 
 impl Client {
     fn installed() -> Option<Self> {
-        if !cfg!(all(target_arch = "x86_64", any(windows, target_os = "linux"))) {
+        if !cfg!(any(
+            all(target_arch = "x86_64", any(windows, target_os = "linux")),
+            all(target_arch = "aarch64", target_os = "macos")
+        )) {
             return None;
         }
         let env = Env::from_process();
         let exe = std::env::current_exe().ok()?;
-        if !cfg!(windows) && (env.appimage.is_none() || !env.appdir.as_ref().is_some_and(|p| exe.starts_with(p))) {
+        if cfg!(target_os = "linux")
+            && (env.appimage.is_none() || !env.appdir.as_ref().is_some_and(|p| exe.starts_with(p)))
+        {
             return None;
         }
         if praeco::detect(&env, &exe).kind != Some(kind()) {
@@ -134,7 +147,13 @@ impl Client {
             praeco::installer::start(&path, &file.sha256, &args, &det.target, det.all_users).map_err(text)?;
             let _ = dir.keep(); // NSIS runs from this directory after DRED exits.
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        {
+            // The real name of the executable is the one in the bundle.
+            let exe = self.exe.canonicalize().map_err(text)?;
+            praeco::files::replace_bundle(&path, &det.target, exe.file_name().unwrap_or_default()).map_err(text)?;
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
         praeco::files::replace_file_atomically(&path, &det.target).map_err(text)?;
         Ok(())
     }
@@ -152,5 +171,5 @@ pub fn install(version: &str) -> Answer<()> {
     Client::installed().ok_or("This copy of DRED cannot update itself.")?.install(version)
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests;

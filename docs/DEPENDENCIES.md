@@ -52,8 +52,9 @@ system copy of `icacls.exe` for that separate, optional permission change.
 ## Desktop updates
 
 The Rust app pins [Praeco](https://github.com/jrimmer/praeco) to a commit with Windows NSIS
-support. It checks GitHub releases, verifies publisher signatures and handles replacement of the
-installer or AppImage. The default signed feature also verifies Packslip bundles when present.
+and macOS application support. It checks GitHub releases, verifies publisher signatures and handles
+replacement of the installer, AppImage or Mac application. The default signed feature also verifies
+Packslip bundles when present.
 DRED uses Praeco's verification and install APIs around the same `reqwest` download as the
 catalogue and server packages. Tokio's timer, already used by `reqwest`, paces retries without
 blocking the UI. No additional runtime is started.

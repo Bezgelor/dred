@@ -63,12 +63,25 @@ builds it, installs it and tries the app (below). It runs only when someone star
 `windows` ticked. `linux` does the same for the AppImage, on Ubuntu 22.04: an
 AppImage needs at least the glibc of the system it was built on, so one built on a newer system leaves players out.
 
+On a Mac with Apple silicon and Xcode's command line tools:
+
+```sh
+npx tauri build --bundles app,dmg    # the disk image players download
+node mac-archive.mjs                 # the .app.tar.gz an installed app updates from; checks the code signature
+```
+
+The build is signed ad hoc unless you give it an Apple certificate (docs/SIGNING.md). Without one, macOS makes the player allow the app. Tick
+`macos` in the **Desktop app** workflow to build and try it. The app updates itself from any folder the player can write to, but not from the
+disk image, nor when macOS runs it from a temporary copy because it was not moved after the download.
+On macOS DRED finds the prefix `bezgelor-macos.sh` makes, CrossOver bottles and `~/.wine`. It does not look for
+game folders on the Desktop there, as macOS would ask the player for permission.
+
 The app can only update itself on Linux when it runs from the AppImage.
 
 The app trusts only the release keys built into it (`core/src/record.rs`). A debug build also takes one key from
 `DRED_APP_DEV_KEY` (`key_id:base64`, as `GET /api/v1/key` shows it), for working against a local DRED.
 
-The Windows installer and Linux AppImage use Praeco to check stable releases of `Bezgelor/dred`
+The Windows installer, Linux AppImage and Mac app use Praeco to check stable releases of `Bezgelor/dred`
 on GitHub. The player chooses **Update and restart**. The app verifies the version and installer
 with the publisher key in `src-tauri/src/update.rs`. A package installed by a Linux distribution
 remains under the package manager's control.
@@ -131,4 +144,4 @@ Nothing here starts WildStar: whether an addon loads in the game still takes a p
 
 ## Not yet in it
 
-An installer for macOS, the launcher and client set-up of spec 6.4, and code signing.
+An app for Intel Macs, Local Server on macOS, the launcher and client set-up of spec 6.4, and code signing.
