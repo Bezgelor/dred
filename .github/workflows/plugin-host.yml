@@ -12,7 +12,7 @@ jobs:
         with:
           persist-credentials: false
       - run: node --test scripts/runtime-release.test.mjs
-      - run: go test ./internal/plugins ./internal/web
+      - run: go test ./...
       - run: python3 -m unittest discover -s scripts/nexus-forever -p test_package.py
   portable:
     runs-on: windows-2025

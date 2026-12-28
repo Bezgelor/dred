@@ -111,14 +111,15 @@ func NameKey(name string) string { return strings.ToLower(strings.Join(strings.F
 type Kind string
 
 const (
-	KindAddon  Kind = "addon"
-	KindModule Kind = "module" // a Bezgelor feature (decision 11), off unless configured
-	KindPlugin Kind = "plugin"
-	KindNative Kind = "native" // a native client mod (spec 1.4); until DRED builds them, discovery listings only
+	KindAddon      Kind = "addon"
+	KindModule     Kind = "module" // a Bezgelor feature (decision 11), off unless configured
+	KindClientData Kind = "client-data"
+	KindPlugin     Kind = "plugin"
+	KindNative     Kind = "native" // a native client mod (spec 1.4); until DRED builds them, discovery listings only
 )
 
 func (k Kind) Valid() bool {
-	return k == KindAddon || k == KindModule || k == KindNative || k == KindPlugin
+	return k == KindAddon || k == KindModule || k == KindNative || k == KindPlugin || k == KindClientData
 }
 
 // ProjectState is a project's visibility.
@@ -552,6 +553,7 @@ type SearchQuery struct {
 	// asked for (spec 1.4.1). Asking for the native kind asks for them too.
 	IncludeDiscovery bool
 
+	ExcludeClientData     bool // older app versions cannot manage Client Data
 	ExcludeArchivedAddons bool // omit from installable results and home page shelves
 }
 

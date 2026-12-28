@@ -2,7 +2,7 @@
 {{if $p.Discovery}}<p class="banner bad" id="discovery">Not built or checked by DRED. This native client mod is listed so you can find it: DRED did not build it, has not reviewed it and does not host it. It runs native code with your full rights on your computer. Get it from its author only if you trust them.</p>{{end}}
 {{if $p.ArchivedAddon}}{{template "archive-notice" $p}}{{else if eq $p.State "archived"}}<p class="banner">Archived: kept for the record and no longer updated.</p>{{else if .D.OwnDraft}}<div class="banner draft-notice">
   <p><strong>Private draft.</strong> Only owners and staff can see this project. Find it under <a href="/account#drafts">Account → Your drafts</a>.</p>
-  {{if eq $p.Kind "addon"}}{{if .D.Current}}
+  {{if or (eq $p.Kind "addon") (eq $p.Kind "client-data")}}{{if .D.Current}}
   <form method="post" action="/p/{{$p.ID}}/list">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <p>Version {{.D.Current.Version}} is approved. Make the listing, published downloads{{if $p.ForgeRepo}} and hosted source repository{{end}} visible to everyone.</p>
@@ -11,7 +11,7 @@
   {{else if not .D.Releases}}<p><a href="/p/{{$p.ID}}/upload">Upload your first release</a> to start review. Approval makes this listing public.</p>
   {{else}}<p>A draft needs an approved release to go public. Check the status under <a href="#versions">Versions</a>.</p>{{end}}{{end}}
 </div>{{else if ne $p.State "listed"}}<p class="banner bad">This project is {{$p.State}}: only staff and its owners can see it.</p>{{end}}
-<p class="by crumbs"><a href="/projects">Browse</a> &#8250; <a href="/projects?kind={{$p.Kind}}">{{if eq $p.Kind "addon"}}Addons{{else if eq $p.Kind "module"}}Server modules{{else if eq $p.Kind "plugin"}}DRED Plugins{{else}}Native client mods{{end}}</a></p>
+<p class="by crumbs"><a href="/projects">Browse</a> &#8250; <a href="/projects?kind={{$p.Kind}}">{{if eq $p.Kind "addon"}}Addons{{else if eq $p.Kind "client-data"}}Client Data{{else if eq $p.Kind "module"}}Server modules{{else if eq $p.Kind "plugin"}}DRED Plugins{{else}}Native client mods{{end}}</a></p>
 <div class="cols project">
 <div>
 <div class="head page">
@@ -24,6 +24,7 @@
 </div>
 <div>
   <nav class="tabs" aria-label="On this page"><a href="#description">Overview</a>{{if .D.Shots}}<a href="#screenshots">Gallery</a>{{end}}<a href="#versions">Versions</a>{{if .D.Relations}}<a href="#relations">Relations</a>{{end}}{{if .D.Team}}<a href="#team">{{if eq (len .D.Team) 1}}Author{{else}}Team{{end}}</a>{{end}}</nav>
+  {{if eq $p.Kind "client-data"}}<p class="banner">Client Data changes character creation for every launch from the selected game folder. Check server compatibility before creating a character. DRED can restore game files, but existing characters may still need the change.</p>{{end}}
   <h2 id="description">Overview</h2>
   <div class="prose overview">{{with overview $p.Description}}{{.}}{{else}}<p class="by">No description.</p>{{end}}</div>
   {{if .D.Shots}}<h2 id="screenshots">Gallery</h2>
@@ -31,9 +32,9 @@
   {{template "screenshot-viewer" .D.Shots}}<script src="/static/gallery.js" defer></script>{{end}}
   <h2 id="versions">Versions</h2>
   {{if .D.Releases}}<table>
-    <tr><th>Version</th><th>Channel</th><th>{{if eq $p.Kind "native"}}Client build{{else if eq $p.Kind "plugin"}}DRED{{else}}API{{end}}</th><th>Published</th><th>Size</th><th>Downloads</th><th>State</th></tr>
+    <tr><th>Version</th><th>Channel</th><th>{{if or (eq $p.Kind "native") (eq $p.Kind "client-data")}}Client build{{else if eq $p.Kind "plugin"}}DRED{{else}}API{{end}}</th><th>Published</th><th>Size</th><th>Downloads</th><th>State</th></tr>
     {{range .D.Releases}}<tr{{if or (eq .State "withdrawn") (eq .State "deleted")}} class="withdrawn"{{end}}>
-      <td><span class="release-link"><a href="/p/{{$p.ID}}/v/{{.Version}}">{{.Version}}</a>{{template "copy-release" .}}</span></td><td>{{.Channel}}</td><td>{{if eq $p.Kind "native"}}{{.ClientBuild}}{{else if .MinDred}}{{.MinDred}}+{{else}}{{ints .APIVersions}}{{end}}</td>
+      <td><span class="release-link"><a href="/p/{{$p.ID}}/v/{{.Version}}">{{.Version}}</a>{{template "copy-release" .}}</span></td><td>{{.Channel}}</td><td>{{if or (eq $p.Kind "native") (eq $p.Kind "client-data")}}{{.ClientBuild}}{{else if .MinDred}}{{.MinDred}}+{{else}}{{ints .APIVersions}}{{end}}</td>
       <td>{{date .PublishedAt}}</td><td>{{bytes .FileSize}}</td><td>{{count .Downloads}}</td>
       <td>{{if and $p.ArchivedAddon (eq .State "published")}}<span class="chip t-warn">archived</span>{{else if eq .State "published"}}<span class="chip t-ok">published</span>{{else if or (eq .State "withdrawn") (eq .State "deleted")}}<span class="chip t-bad">{{.State}}</span>{{else}}<span class="chip t-warn">{{.State}}</span>{{end}}</td></tr>{{end}}
   </table><script src="/static/copy-link.js?v={{assets}}" defer></script>{{else}}<p class="empty">No releases yet.</p>{{end}}
@@ -54,7 +55,7 @@
 <div>
   <div class="act">{{if $p.Discovery}}{{with $p.ExternalURL}}<a class="btn big" href="{{.}}" rel="nofollow noopener noreferrer">Author's page</a><small>leaves DRED</small>{{end}}{{end}}{{with .D.Install}}<a class="btn big" id="install" href="{{.}}">Install</a><small>with the <a href="/get">DRED app</a></small>{{end}}{{with .D.Current}}{{if .MinDred}}<small>Requires <a href="/get">DRED {{.MinDred}} or newer</a></small>{{else}}<a class="btn {{if $.D.Install}}ghost{{else}}big{{end}}" href="/p/{{$p.ID}}/v/{{.Version}}/download">Download {{.Version}}</a><small>{{.Channel}} · {{bytes .FileSize}}</small>{{end}}{{end}}
     {{if .D.ConnectGit}}<a class="btn ghost" href="/p/{{$p.ID}}/git">Connect Git</a>{{end}}
-    {{if .D.CanUpload}}<a class="btn ghost" href="/p/{{$p.ID}}/upload">Upload release</a><a class="btn ghost" href="/p/{{$p.ID}}/import">Import from GitHub</a><a class="btn ghost" href="/p/{{$p.ID}}/tokens">Upload tokens</a>{{end}}
+    {{if .D.CanUpload}}<a class="btn ghost" href="/p/{{$p.ID}}/upload">Upload release</a>{{if eq $p.Kind "addon"}}<a class="btn ghost" href="/p/{{$p.ID}}/import">Import from GitHub</a><a class="btn ghost" href="/p/{{$p.ID}}/tokens">Upload tokens</a>{{end}}{{end}}
     {{if .D.CanEdit}}<a class="btn ghost" href="/p/{{$p.ID}}/edit">Edit</a>{{end}}</div>
 <aside class="side">
   <h3>Details</h3>

@@ -57,7 +57,7 @@ func (f *projectForm) validate(bezgelor bool) (catalog.Project, error) {
 	case !catalog.ValidProjectID(p.ID):
 		return p, errors.New(idRuleMsg)
 	case !p.Kind.Valid() || p.Kind == catalog.KindPlugin:
-		return p, errors.New("Kind: addon, server module or native client mod.")
+		return p, errors.New("Kind: addon, Client Data, server module or native client mod.")
 	case p.Kind == catalog.KindNative && f.Host != "forge" && (strings.TrimSpace(f.ExternalURL) == "" || !validURL(strings.TrimSpace(f.ExternalURL))):
 		return p, errors.New("Author's page: a native client mod not kept on DRED's forge is listed for discovery only, so it needs the full http(s) address of the page players get it from.")
 	case p.Kind == catalog.KindNative && !validURL(strings.TrimSpace(f.ExternalURL)):
@@ -256,6 +256,15 @@ type uploadData struct {
 }
 
 func (s *Server) uploadProject(w http.ResponseWriter, r *http.Request) (catalog.Project, bool) {
+	p, ok := s.releaseProject(w, r)
+	if ok && p.Kind != catalog.KindAddon {
+		s.errorPage(w, r, http.StatusConflict, "Addon required", "Use Upload release to submit Client Data for review.")
+		return p, false
+	}
+	return p, ok
+}
+
+func (s *Server) releaseProject(w http.ResponseWriter, r *http.Request) (catalog.Project, bool) {
 	p, ok, err := s.visibleProject(r, r.PathValue("id"))
 	if err != nil {
 		s.serverError(w, r, err)
@@ -277,15 +286,15 @@ func (s *Server) uploadProject(w http.ResponseWriter, r *http.Request) (catalog.
 		s.errorPage(w, r, http.StatusConflict, "Built by DRED", "A native client mod is never uploaded. DRED builds it from a signed tag on its forge repository; a mod kept elsewhere is a discovery listing that links to the author's page.")
 		return p, false
 	}
-	if p.Kind != catalog.KindAddon {
-		s.errorPage(w, r, http.StatusConflict, "Not yet", "Server module releases come with phase 1c; only addon zips are taken now.")
+	if p.Kind != catalog.KindAddon && p.Kind != catalog.KindClientData {
+		s.errorPage(w, r, http.StatusConflict, "Not yet", "Server module releases come with phase 1c; this project cannot take uploads.")
 		return p, false
 	}
 	return p, true
 }
 
 func (s *Server) uploadForm(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.uploadProject(w, r)
+	p, ok := s.releaseProject(w, r)
 	if !ok {
 		return
 	}
@@ -296,11 +305,14 @@ func (s *Server) uploadForm(w http.ResponseWriter, r *http.Request) {
 // versions and dependencies are read from its toc.xml and dred.json, the file
 // is stored under its SHA-256, and the release is published or held for review.
 func (s *Server) uploadRelease(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.uploadProject(w, r)
+	p, ok := s.releaseProject(w, r)
 	if !ok {
 		return
 	}
 	limit := int64(s.cfg.MaxUploadMB) << 20
+	if p.Kind == catalog.KindClientData {
+		limit = recipeLimit
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit+1<<20)
 	if err := r.ParseMultipartForm(1 << 20); err != nil {
 		var tooBig *http.MaxBytesError
@@ -330,7 +342,7 @@ func (s *Server) uploadRelease(w http.ResponseWriter, r *http.Request) {
 	}
 	file, _, err := r.FormFile("file")
 	if err != nil {
-		fail(http.StatusUnprocessableEntity, "Choose a zip file.")
+		fail(http.StatusUnprocessableEntity, "Choose a file.")
 		return
 	}
 	defer file.Close()
@@ -339,41 +351,59 @@ func (s *Server) uploadRelease(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	if p.Kind == catalog.KindClientData && len(data) > recipeLimit {
+		fail(http.StatusRequestEntityTooLarge, "Choose a JSON file up to 16 KiB.")
+		return
+	}
 	if int64(len(data)) > limit {
 		fail(http.StatusRequestEntityTooLarge, fmt.Sprintf("The file is larger than %d MB.", s.cfg.MaxUploadMB))
 		return
 	}
 	d.Expected = strings.TrimSpace(r.PostFormValue("version"))
-	m, err := addonzip.InspectUpload(data)
-	if err != nil {
-		fail(http.StatusUnprocessableEntity, "The zip was refused: "+err.Error()+".")
-		return
-	}
-	confirm := r.PostFormValue("confirm")
-	if confirm != "" && (m.Prerelease == "" || confirm != fmt.Sprintf("%x", sha256.Sum256(data)) || d.Channel != string(m.Prerelease)) {
-		fail(http.StatusUnprocessableEntity, "The zip or channel changed. Check your file and upload it again.")
-		return
-	}
-	if m.Prerelease != "" {
-		if d.Expected != "" && !m.MatchesVersion(d.Expected) {
-			fail(http.StatusUnprocessableEntity, fmt.Sprintf("You expected %s but toc.xml says %s (%s).", d.Expected, m.Version, m.Prerelease))
+	var rel catalog.Release
+	var refused *refusal
+	in := publishInput{Data: data, Channel: catalog.Channel(d.Channel), Changelog: d.Changelog, WantVersion: d.Expected}
+	if p.Kind == catalog.KindClientData {
+		var review []string
+		rel, review, err = packageRecipe(p, &in)
+		if err != nil {
+			fail(http.StatusUnprocessableEntity, err.Error())
 			return
 		}
-		d.Expected = m.Version.String()
-		d.Channel = string(m.Prerelease)
-		if confirm == "" {
-			if _, err := releaseFromManifest(p, m, m.Prerelease); err != nil {
-				fail(http.StatusUnprocessableEntity, err.Error())
+		rel, refused, err = s.storeRelease(r.Context(), p, viewerFrom(r).User.ID, s.clientAddr(r), in, rel, nil, review)
+	} else {
+		var m addonzip.Manifest
+		m, err = addonzip.InspectUpload(data)
+		if err != nil {
+			fail(http.StatusUnprocessableEntity, "The zip was refused: "+err.Error()+".")
+			return
+		}
+		confirm := r.PostFormValue("confirm")
+		if confirm != "" && (m.Prerelease == "" || confirm != fmt.Sprintf("%x", sha256.Sum256(data)) || d.Channel != string(m.Prerelease)) {
+			fail(http.StatusUnprocessableEntity, "The zip or channel changed. Check your file and upload it again.")
+			return
+		}
+		if m.Prerelease != "" {
+			if d.Expected != "" && !m.MatchesVersion(d.Expected) {
+				fail(http.StatusUnprocessableEntity, fmt.Sprintf("You expected %s but toc.xml says %s (%s).", d.Expected, m.Version, m.Prerelease))
 				return
 			}
-			d.NeedTerms = s.needsTerms(r)
-			d.Confirm = fmt.Sprintf("%x", sha256.Sum256(data))
-			s.render(w, r, http.StatusOK, "upload", "Confirm "+d.Channel+" release", d)
-			return
+			d.Expected = m.Version.String()
+			d.Channel = string(m.Prerelease)
+			in.WantVersion, in.Channel = d.Expected, m.Prerelease
+			if confirm == "" {
+				if _, err := releaseFromManifest(p, m, m.Prerelease); err != nil {
+					fail(http.StatusUnprocessableEntity, err.Error())
+					return
+				}
+				d.NeedTerms = s.needsTerms(r)
+				d.Confirm = fmt.Sprintf("%x", sha256.Sum256(data))
+				s.render(w, r, http.StatusOK, "upload", "Confirm "+d.Channel+" release", d)
+				return
+			}
 		}
+		rel, refused, err = s.publishInspected(r.Context(), p, viewerFrom(r).User.ID, s.clientAddr(r), in, m)
 	}
-	rel, refused, err := s.publishInspected(r.Context(), p, viewerFrom(r).User.ID, s.clientAddr(r), publishInput{Data: data, Channel: catalog.Channel(d.Channel), Changelog: d.Changelog,
-		WantVersion: d.Expected}, m)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
@@ -435,6 +465,9 @@ func (s *Server) publish(ctx context.Context, p catalog.Project, actor int64, ad
 }
 
 func (s *Server) publishInspected(ctx context.Context, p catalog.Project, actor int64, addr string, in publishInput, m addonzip.Manifest) (catalog.Release, *refusal, error) {
+	if p.Kind != catalog.KindAddon {
+		return catalog.Release{}, &refusal{http.StatusConflict, "Only addons accept addon zips."}, nil
+	}
 	rel, err := releaseFromManifest(p, m, in.Channel)
 	if err != nil {
 		return catalog.Release{}, &refusal{http.StatusUnprocessableEntity, err.Error()}, nil
@@ -449,6 +482,10 @@ func (s *Server) publishInspected(ctx context.Context, p catalog.Project, actor 
 		}
 		return catalog.Release{}, &refusal{http.StatusUnprocessableEntity, fmt.Sprintf("%s version %s but toc.xml says %s.", who, in.WantVersion, m.Version)}, nil
 	}
+	return s.storeRelease(ctx, p, actor, addr, in, rel, m.Flags, nil)
+}
+
+func (s *Server) storeRelease(ctx context.Context, p catalog.Project, actor int64, addr string, in publishInput, rel catalog.Release, flags, requiredReview []string) (catalog.Release, *refusal, error) {
 	staff, err := s.isStaff(ctx, actor)
 	if err != nil {
 		return catalog.Release{}, nil, err
@@ -462,8 +499,8 @@ func (s *Server) publishInspected(ctx context.Context, p catalog.Project, actor 
 	}
 	// A version is never replaced, and a file deleted for law or malware is
 	// not taken again: both are refused before anything is stored.
-	if _, err := s.store.Release(ctx, p.ID, m.Version); err == nil {
-		return catalog.Release{}, &refusal{http.StatusConflict, "Version " + m.Version.String() + " already exists. Versions are never replaced: raise the version."}, nil
+	if _, err := s.store.Release(ctx, p.ID, rel.Version); err == nil {
+		return catalog.Release{}, &refusal{http.StatusConflict, "Version " + rel.Version.String() + " already exists. Versions are never replaced: raise the version."}, nil
 	} else if !errors.Is(err, catalog.ErrNotFound) {
 		return catalog.Release{}, nil, err
 	}
@@ -473,10 +510,11 @@ func (s *Server) publishInspected(ctx context.Context, p catalog.Project, actor 
 	} else if gone {
 		return catalog.Release{}, &refusal{http.StatusUnprocessableEntity, "This file was removed from DRED for legal reasons or as malware, so it is not accepted again."}, nil
 	}
-	reasons, err := s.holdReasons(ctx, p, actor, addr, staff, m.Flags)
+	reasons, err := s.holdReasons(ctx, p, actor, addr, staff, flags)
 	if err != nil {
 		return catalog.Release{}, nil, err
 	}
+	reasons = append(reasons, requiredReview...)
 	sum, size, err := s.blobs.Put(bytes.NewReader(in.Data), ".zip")
 	if err != nil {
 		return catalog.Release{}, nil, err
@@ -500,7 +538,7 @@ func (s *Server) publishInspected(ctx context.Context, p catalog.Project, actor 
 	if rel, err = s.store.CreateRelease(ctx, rel); errors.Is(err, catalog.ErrArchived) {
 		return catalog.Release{}, &refusal{http.StatusConflict, "This addon is archived."}, nil
 	} else if errors.Is(err, catalog.ErrConflict) {
-		return catalog.Release{}, &refusal{http.StatusConflict, "Version " + m.Version.String() + " already exists. Versions are never replaced: raise the version."}, nil
+		return catalog.Release{}, &refusal{http.StatusConflict, "Version " + rel.Version.String() + " already exists. Versions are never replaced: raise the version."}, nil
 	} else if err != nil {
 		return catalog.Release{}, nil, err
 	}
@@ -617,7 +655,7 @@ func (s *Server) listDraft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor := viewerFrom(r).User.ID
-	if !ownsProject(p, actor) || p.Kind != catalog.KindAddon || p.State != catalog.StateDraft {
+	if !ownsProject(p, actor) || (p.Kind != catalog.KindAddon && p.Kind != catalog.KindClientData) || p.State != catalog.StateDraft {
 		s.errorPage(w, r, http.StatusConflict, "Cannot list this project", "Only an owner can make a draft addon public. Reload the project to see its current status.")
 		return
 	}

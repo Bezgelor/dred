@@ -873,6 +873,9 @@ func (s *Store) SearchProjects(ctx context.Context, q catalog.SearchQuery) ([]ca
 			OR EXISTS (SELECT 1 FROM project_owners o JOIN users u ON u.id = o.user_id WHERE o.project_id = p.id AND LOWER(u.display_name) LIKE ? ESCAPE '\'))`)
 		args = append(args, pat, pat, pat, pat, pat, pat)
 	}
+	if q.ExcludeClientData {
+		where = append(where, `p.kind <> 'client-data'`)
+	}
 	if q.Kind != "" {
 		where = append(where, `p.kind = ?`)
 		args = append(args, string(q.Kind))
@@ -889,7 +892,7 @@ func (s *Store) SearchProjects(ctx context.Context, q catalog.SearchQuery) ([]ca
 		match := `p.kind = 'plugin' OR (',' || r.api_versions || ',') LIKE ?`
 		args = append(args, "%,"+strconv.Itoa(q.APIVersion)+",%")
 		if q.NativeBuild > 0 {
-			match += ` OR (p.kind = 'native' AND r.client_build = ?)`
+			match += ` OR (p.kind IN ('native','client-data') AND r.client_build = ?)`
 			args = append(args, q.NativeBuild)
 		}
 		where = append(where, `EXISTS (SELECT 1 FROM releases r WHERE r.project_id = p.id AND r.state = 'published' AND (`+match+`))`)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"dred/internal/catalog"
@@ -182,6 +183,12 @@ func writeJSONError(w http.ResponseWriter, status int, msg string) {
 
 func (s *Server) apiProjects(w http.ResponseWriter, r *http.Request) {
 	sq, pg := searchFromQuery(r.URL.Query())
+	w.Header().Add("Vary", "User-Agent")
+	if ua, app := strings.CutPrefix(r.UserAgent(), "dred-app/"); app {
+		have, err := catalog.ParseVersion(ua)
+		need, _ := catalog.ParseVersion(clientDataMin)
+		sq.ExcludeClientData = err != nil || have.Compare(need) < 0
+	}
 	// The app sends only the addon API for "Made for my game version".
 	// WildStar build 16042 uses API 16. Include compatible native mods
 	// in the same results for Browse, Discover and text searches.

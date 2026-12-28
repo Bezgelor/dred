@@ -15,6 +15,7 @@
   <fieldset class="sect"><legend>What is it?</legend>
     <div class="choices">
       <label class="choice"><input type="radio" name="kind" value="addon"{{if eq .D.Kind "addon"}} checked{{end}}><b>Addon</b><span>Lua and XML in the game's Addons folder, with a <span class="mono">toc.xml</span>. Most projects are this.</span></label>
+      <label class="choice"><input type="radio" name="kind" value="client-data"{{if eq .D.Kind "client-data"}} checked{{end}}><b>Client Data</b><span>Change character creation using a small JSON file. DRED reviews every version. Keep game files on your computer.</span></label>
       <label class="choice"><input type="radio" name="kind" value="native"{{if eq .D.Kind "native"}} checked{{end}}><b>Native client mod</b><span>A DLL or program that changes the game client itself.</span></label>
       {{if .Bezgelor}}<label class="choice"><input type="radio" name="kind" value="module"{{if eq .D.Kind "module"}} checked{{end}}><b>Server module</b><span>An extension for a Bezgelor server, for people who run one.</span></label>{{end}}
     </div>
@@ -40,7 +41,7 @@
   <fieldset class="sect"><legend>Licence and source</legend>
     {{template "field-licence" .D}}
     {{if .ForgeURL}}<span class="lab">Where its source lives</span><div class="choices two">
-      <label class="choice"><input type="radio" name="host" value=""{{if ne .D.Host "forge"}} checked{{end}}><b>Elsewhere, or nowhere yet</b><span>Upload zips here, or have DRED import releases from GitHub.</span></label>
+      <label class="choice"><input type="radio" name="host" value=""{{if ne .D.Host "forge"}} checked{{end}}><b>Elsewhere, or nowhere yet</b><span>Upload releases here. Addons can also import releases from GitHub.</span></label>
       <label class="choice"><input type="radio" name="host" value="forge"{{if eq .D.Host "forge"}} checked{{end}}><b>On DRED's forge</b><span>Get a Git repository and issue tracker at {{.ForgeURL}}.{{if .D.ConnectGit}} Choose <strong>Connect Git</strong> on the project page to set up browser sign-in.{{end}}</span></label>
     </div>{{end}}
     <label for="source_url">Source page</label><input id="source_url" name="source_url" type="url" value="{{.D.SourceURL}}" placeholder="https://github.com/you/your-addon">

@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "build": 16042,
+  "changes": [
+    {"template": 480, "race": 13},
+    {"template": 352, "race": 13},
+    {"template": 553, "race": 13},
+    {"template": 479, "race": 5},
+    {"template": 482, "race": 5},
+    {"template": 351, "race": 5},
+    {"template": 354, "race": 5},
+    {"template": 552, "race": 5},
+    {"template": 555, "race": 5}
+  ]
+}

@@ -282,6 +282,10 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 		at := s.now()
 		signed := *rel
 		signed.PublishedAt = at
+		if p.Kind == catalog.KindClientData && s.signer == nil {
+			s.errorPage(w, r, http.StatusServiceUnavailable, "Signing required", "Client Data must be signed before publication.")
+			return
+		}
 		keyID, sig, serr := s.signRelease(r.Context(), signed)
 		if serr != nil {
 			s.log.Error("signing a release", "project", p.ID, "version", rel.Version.String(), "err", serr)

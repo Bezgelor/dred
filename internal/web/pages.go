@@ -136,7 +136,7 @@ type browseData struct {
 var sortNames = map[string]string{catalog.SortUpdated: "Latest update", catalog.SortDownloads: "Total downloads", catalog.SortNew: "Newest",
 	catalog.SortName: "Name", catalog.SortAuthor: "Author", catalog.SortRelevance: "Best match"}
 
-var kindNames = map[catalog.Kind]string{catalog.KindPlugin: "DRED Plugins", catalog.KindAddon: "Addons", catalog.KindNative: "Native client mods", catalog.KindModule: "Server modules"}
+var kindNames = map[catalog.Kind]string{catalog.KindClientData: "Client Data", catalog.KindPlugin: "DRED Plugins", catalog.KindAddon: "Addons", catalog.KindNative: "Native client mods", catalog.KindModule: "Server modules"}
 
 func (s *Server) browse(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -206,7 +206,7 @@ func (s *Server) browse(w http.ResponseWriter, r *http.Request) {
 		d.DiscoveryURL = with("discovery", "1")
 	}
 	d.Kinds = []browseLink{{Label: "Everything", URL: with("kind", ""), On: sq.Kind == ""}}
-	kinds := []catalog.Kind{catalog.KindAddon, catalog.KindNative, catalog.KindPlugin}
+	kinds := []catalog.Kind{catalog.KindAddon, catalog.KindNative, catalog.KindClientData, catalog.KindPlugin}
 	if s.cfg.Bezgelor.Enabled {
 		kinds = append(kinds, catalog.KindModule)
 	}
@@ -428,7 +428,7 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 		d.OwnDraft = p.State == catalog.StateDraft && ownsProject(p, v.User.ID)
 		d.CanEdit = p.Kind != catalog.KindPlugin
 		d.ConnectGit = s.canConnectGit(v, p)
-		d.CanUpload = p.Kind == catalog.KindAddon && !p.ArchivedAddon()
+		d.CanUpload = (p.Kind == catalog.KindAddon || p.Kind == catalog.KindClientData) && !p.ArchivedAddon()
 	}
 	s.render(w, r, http.StatusOK, "project", p.Name, d)
 }
@@ -546,14 +546,14 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "this release is "+string(rel.State)+": "+rel.WithdrawnReason, http.StatusGone)
 		return
 	}
-	if p.Kind == catalog.KindPlugin {
+	if p.Kind == catalog.KindPlugin || p.Kind == catalog.KindClientData {
 		w.Header().Add("Vary", "User-Agent")
 		w.Header().Set("Cache-Control", "private, no-store")
 		ua, ok := strings.CutPrefix(r.UserAgent(), "dred-app/")
 		have, e1 := catalog.ParseVersion(ua)
 		need, e2 := catalog.ParseVersion(rel.MinDred)
 		if !ok || e1 != nil || e2 != nil || have.Compare(need) < 0 || len(rel.Signature) == 0 {
-			http.Error(w, "Install this plugin with DRED "+rel.MinDred+" or newer.", http.StatusUpgradeRequired)
+			http.Error(w, "Install with DRED "+rel.MinDred+" or newer.", http.StatusUpgradeRequired)
 			return
 		}
 	}
@@ -578,7 +578,7 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Type", "application/zip")
 	h.Set("Content-Disposition", `attachment; filename="`+rel.FileName+`"`)
 	h.Set("X-Checksum-Sha256", rel.FileSHA256)
-	if p.Kind != catalog.KindPlugin {
+	if p.Kind != catalog.KindPlugin && p.Kind != catalog.KindClientData {
 		h.Set("Cache-Control", "public, max-age=31536000, immutable")
 	}
 	http.ServeContent(w, r, "", st.ModTime(), f)
