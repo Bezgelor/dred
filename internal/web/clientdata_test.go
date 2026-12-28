@@ -73,7 +73,7 @@ func TestClientDataSubmission(t *testing.T) {
 		t.Fatalf("approve %d", code)
 	}
 	verifyAPIRelease(t, a, "extra-choices", "1.0.0")
-	for _, path := range []string{"/api/v1/projects?kind=client-data&api=16", "/projects?kind=client-data", "/p/extra-choices", "/p/extra-choices/v/1.0.0"} {
+	for _, path := range []string{"/api/v1/projects?kind=client-data&api=16", "/projects?kind=client-data", "/projects?kind=client-data&api=16", "/p/extra-choices", "/p/extra-choices/v/1.0.0"} {
 		if resp, body := anon.get(path); resp.StatusCode != 200 || !strings.Contains(body, "extra-choices") {
 			t.Errorf("missing on %s", path)
 		}

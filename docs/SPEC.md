@@ -138,6 +138,30 @@ owner reviews the source, builds the server and deploys it.
 Client patches, game data and anything extracted from the client: never hosted (`CONTENT.md`). Executables of any
 kind in addon uploads. Server builds. Native client mods are not addon uploads; they have their own class, section 1.4.
 
+#### Client Data projects on the test branch
+
+Authors choose **New Project → Client Data** and submit a version, channel and
+[JSON file](../app/e2e/fixtures/expanded-race-class-choices.json). The catalogue accepts one
+operation on WildStar build 16042. Each entry copies a character creation template from the
+player’s own installation and sets its race. The upload contains only IDs, up to 64 entries
+in 16 KiB. DRED rebuilds the package from the validated fields. Every release, including
+staff submissions, needs review and signing before publication.
+
+Template IDs start at 700 in list order. Authors must list compatible servers in Overview.
+Check that the server recognises each ID with the same race, class, sex and start options.
+The client can show choices that the server will reject. DRED leaves the server alone.
+Updates must keep the existing entries in order and may append new ones.
+
+In DRED 0.2.4 and later, choose **Browse → Client Data**. Close WildStar and the launcher
+before confirming an install or update. One project can manage the table per installation.
+DRED verifies the signed package and the original table, then backs up the affected data
+locally. The change applies to every launch from that folder.
+
+Under **My Addons → Client Data**, **Disable** restores the original files and keeps the local
+package for **Enable**. **Remove** also deletes the backup. After an interrupted operation,
+use **Restore original**. These controls work offline. Existing characters stay on their
+server and may still require the modified client.
+
 ### 1.4 Native client mods (decision 9)
 
 Some community projects change the client itself rather than its UI: for example a `version.dll` placed next to

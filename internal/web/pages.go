@@ -91,6 +91,11 @@ func searchFromQuery(q url.Values) (catalog.SearchQuery, int) {
 	if n, err := strconv.Atoi(q.Get("api")); err == nil && n > 0 {
 		sq.APIVersion = n
 	}
+	// Build 16042 uses API 16. Both the site and the app should include
+	// native mods and Client Data for that build in the same results.
+	if sq.APIVersion == 16 {
+		sq.NativeBuild = 16042
+	}
 	page, _ := strconv.Atoi(q.Get("page"))
 	return sq, max(page, 1)
 }

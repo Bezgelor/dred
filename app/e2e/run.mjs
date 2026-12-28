@@ -371,13 +371,15 @@ async function live() {
 
 try {
   await (mode ? live() : walk());
-  console.log("APP E2E PASS");
 } catch (e) {
   console.error(e);
   const log = path.join(work, "app.log");
   if (fs.existsSync(log)) console.error(`The app's output:\n${fs.readFileSync(log, "utf8").slice(-3000)}`);
   process.exitCode = 1;
 } finally {
-  if (home) fs.rmSync(home, { recursive: true, force: true, maxRetries: 3 });
+  // A WebKit helper can finish writing its cache after the app exits.
+  // Retry the entire directory walk if a late entry appears during removal.
+  if (home) await fs.promises.rm(home, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 });
 }
+if (!process.exitCode) console.log("APP E2E PASS");
 process.exit();

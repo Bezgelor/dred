@@ -189,12 +189,6 @@ func (s *Server) apiProjects(w http.ResponseWriter, r *http.Request) {
 		need, _ := catalog.ParseVersion(clientDataMin)
 		sq.ExcludeClientData = err != nil || have.Compare(need) < 0
 	}
-	// The app sends only the addon API for "Made for my game version".
-	// WildStar build 16042 uses API 16. Include compatible native mods
-	// in the same results for Browse, Discover and text searches.
-	if sq.APIVersion == 16 {
-		sq.NativeBuild = 16042
-	}
 	sq.Limit, sq.Offset = 50, (pg-1)*50
 	ps, total, err := s.store.SearchProjects(r.Context(), sq)
 	if err != nil {
