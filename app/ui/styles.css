@@ -265,9 +265,11 @@ code{font:12px ui-monospace,Consolas,monospace;color:var(--warn);user-select:all
 .plugin-heading h1{margin:6px 0}
 .ri[data-plugin]{font-size:23px;font-weight:700}
 #view-browse .bar,.plugin-row .line,.local .line{flex-wrap:wrap}
-.plugin-row,.local,.local-card,.plugin-copy,#plugin-options,#installed-plugins{display:flex;flex-direction:column;gap:14px}
+.plugin-row,.local,.local-card,.plugin-copy,#plugin-options,#installed-plugins,#installed-data{display:flex;flex-direction:column;gap:14px}
 .plugin-row,.local-card{padding:18px}
 .plugin-row .line,.local .line{display:flex;align-items:center;gap:12px}
+.client-data .line{flex-wrap:wrap}
+#browse-rows table+.client-data{margin-top:14px}
 .plugin-row .name{font-size:16px}
 .plugin-copy p,.local p{margin:0;line-height:1.5}
 .plugin-copy .card{padding:14px;display:grid;gap:8px}

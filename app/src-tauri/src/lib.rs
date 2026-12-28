@@ -7,6 +7,7 @@ mod tray;
 mod update;
 
 use dred_core::api::{Client, Project, ProjectList, Release, Search};
+use dred_core::client_data;
 use dred_core::folders::{self, Candidate};
 use dred_core::manager::{Checked, Folder, InstallResult, LocalMod, Manager, ModMatch, ModTrouble, Outdated, Takeover};
 use dred_core::record::Keys;
@@ -48,6 +49,7 @@ struct RuntimeInfo {
 
 #[derive(Serialize)]
 struct Overview {
+    client_data: client_data::Info,
     runtimes: std::collections::HashMap<String, RuntimeInfo>,
     plugins: Vec<dred_core::plugins::Installed>,
     server: String,
@@ -75,6 +77,7 @@ async fn overview(app: State<'_, App>) -> Answer<Overview> {
     let plugins = app.plugins.host.lock().await.list();
     let m = app.manager.lock().await;
     Ok(Overview {
+        client_data: client_data::info(m.state.client_dir.as_deref()),
         runtimes: plugins
             .iter()
             .filter_map(|p| {
@@ -105,6 +108,20 @@ async fn overview(app: State<'_, App>) -> Answer<Overview> {
         version: env!("CARGO_PKG_VERSION"),
         self_update: update::supported(),
     })
+}
+
+/// Only the configured installation. The displayed path is a stale-dialog check.
+#[tauri::command]
+async fn change_client_data(app: State<'_, App>, action: client_data::Action, expected_client: PathBuf) -> Answer<()> {
+    let m = app.manager.lock().await;
+    let client = m.client().map_err(text)?;
+    if client != expected_client {
+        return Err("The WildStar folder changed. Check Settings and try again.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || client_data::change(&client, action))
+        .await
+        .map_err(text)?
+        .map_err(text)
 }
 
 #[tauri::command]
@@ -452,6 +469,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             overview,
+            change_client_data,
             plugins::review_plugin,
             plugins::activate_plugin,
             plugins::change_plugin,

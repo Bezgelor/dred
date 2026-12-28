@@ -3,6 +3,7 @@
 
 import { activityText, loadActivity, recentEntries, saveActivity, type Entry } from "./activity.js";
 
+import * as data from "./client-data.js";
 import * as plugins from "./plugins.js";
 export { $, el, button, chip, call, busy, log, show, openPage, refresh, checkApp, state, pickCategory, size, type Project, type Child };
 
@@ -27,7 +28,7 @@ interface Mod { upstream: boolean; project: string; name: string; version: strin
 interface Prefs { minimize_to_tray: boolean; check_hours: number; auto_update: boolean; auto_native: boolean; channel: string; keep_backups: number; delete_saves: boolean }
 interface Trouble { project: string; missing: string[]; changed: string[] }
 interface Withdrawn { project: string; name: string; version: string; reason: string }
-interface Overview { runtimes: Record<string, {ready:boolean; offered:boolean}>; plugins: plugins.Installed[]; server: string; addons_dir: string | null; addons_warning: string | null; client_dir: string | null; client_warning: string | null; wsmod_settings: boolean; mods: Mod[]; mod_trouble: Trouble[]; wine: boolean; prefs: Prefs; installed: Installed[]; outdated: Outdated[]; client_api: number; version: string; self_update: boolean }
+interface Overview { client_data: data.Info; runtimes: Record<string, {ready:boolean; offered:boolean}>; plugins: plugins.Installed[]; server: string; addons_dir: string | null; addons_warning: string | null; client_dir: string | null; client_warning: string | null; wsmod_settings: boolean; mods: Mod[]; mod_trouble: Trouble[]; wine: boolean; prefs: Prefs; installed: Installed[]; outdated: Outdated[]; client_api: number; version: string; self_update: boolean }
 interface Outdated { folder: string; api: number }
 interface NewApp { version: string; notes: string }
 interface Candidate { path: string; source: string; exists: boolean }
@@ -139,7 +140,7 @@ async function busy(b: HTMLButtonElement | null, run: () => Promise<unknown>, qu
   }
 }
 
-let state: Overview = { runtimes: {}, plugins: [], server: "", addons_dir: null, addons_warning: null, client_dir: null, client_warning: null, wsmod_settings: false, mods: [], mod_trouble: [], wine: false, prefs: { minimize_to_tray: false, check_hours: 1, auto_update: false, auto_native: false, channel: "release", keep_backups: 3, delete_saves: false }, installed: [], outdated: [], client_api: 0, version: "", self_update: false };
+let state: Overview = { client_data: { status: "absent", update: false }, runtimes: {}, plugins: [], server: "", addons_dir: null, addons_warning: null, client_dir: null, client_warning: null, wsmod_settings: false, mods: [], mod_trouble: [], wine: false, prefs: { minimize_to_tray: false, check_hours: 1, auto_update: false, auto_native: false, channel: "release", keep_backups: 3, delete_saves: false }, installed: [], outdated: [], client_api: 0, version: "", self_update: false };
 let updates: Update[] = [];
 let listings: Listing[] = []; // what the server lists for the installed addons
 let withdrawn: Withdrawn[] = []; // installed native mods whose version DRED pulled
@@ -327,6 +328,7 @@ function moreForUnmanaged(f: Folder): HTMLElement {
 function renderInstalled(): void {
   closeMenu();
   plugins.installedRows();
+  data.installedRows();
   const box = $("installed-rows");
   if (!state.addons_dir) {
     box.replaceChildren(el("div", "banner offer", "Choose WildStar's addons folder first.", button("Choose the folder", "btn", async () => show("settings"))));
@@ -368,6 +370,7 @@ function renderInstalled(): void {
     rows.push(row(el("td", "", el("div", "who", tile(f.name, f.name, undefined), el("div", "", el("div", "nm", f.name), el("div", "chips", chip("Not from DRED", "t-warn"), ...outOfDate([f.name]))))), el("td", "", "Unmanaged"), el("td", "", "–"), el("td", "", "–"), el("td", "", "–"), el("td", "more", moreForUnmanaged(f))));
   }
   if (rows.length) box.replaceChildren(table([["Name", ""], ["Action", "142px"], ["Latest version", "110px"], ["Channel", "118px"], ["Author", "130px"], ["", "44px"]], rows));
+  else if (!$("installed-data").hidden || !$("installed-plugins").hidden) box.replaceChildren();
   else box.replaceChildren(el("p", "note", q ? "No matching addons or mods." : "Nothing installed yet. Discover and Browse have addons and mods to try."));
 }
 
@@ -705,6 +708,12 @@ async function search(): Promise<void> {
   const fits_client = ($("search-fits") as HTMLInputElement).checked;
   const kind = ($("search-kind") as HTMLSelectElement).value;
   const turn = ++searches;
+  if (kind === "client-data") {
+    category = "";
+    found = { projects: [], total: 0, page: 1, per_page: 1 };
+    renderBrowse();
+    return;
+  }
   const list = await call<ProjectList>("search", { search: { q, category, sort, kind, fits_client, page } });
   if (turn !== searches) return; // another was asked for meanwhile
   found = list;
@@ -820,6 +829,7 @@ function shelf(title: string, sort: string, list: Project[]): HTMLElement {
   const move = (by: number): void => cards.scrollBy({ left: by * cards.clientWidth * 0.9 });
   const all = button("View all", "btn ghost", () => {
     ($("search-q") as HTMLInputElement).value = "";
+    ($("search-kind") as HTMLSelectElement).value = "";
     ($("search-sort") as HTMLSelectElement).value = sort;
     return pickCategory("");
   });
@@ -859,6 +869,7 @@ function renderDiscover(): void {
   if (latest.length) body.append(shelf("Recently updated", "updated", latest));
   if (most.length) body.append(shelf("Most downloaded", "downloads", most));
   body.append(el("div", "shelf", el("h3", "", "DRED Plugins"), button("Browse plugins", "arrow", plugins.browse)));
+  body.append(el("div", "shelf", el("h3", "", "Client Data"), button("Browse client data", "arrow", data.browse)));
   if (categories.length) body.append(el("div", "shelf", el("h3", "", "Categories")), el("div", "chips", ...categories.map(([c]) => categoryChip(c))));
   if (!most.length) body.append(el("p", "note", "Nothing for your game version right now."));
   // The rows stay where the player scrolled them.
@@ -869,11 +880,18 @@ function renderBrowse(): void {
   const list = found;
   if (!list) return;
   const box = $("browse-rows");
-  $("browse-count").textContent = `${list.total.toLocaleString("en")} ${list.total === 1 ? "result" : "results"} found`;
+  const kind = ($("search-kind") as HTMLSelectElement).value;
+  const local = (!kind || kind === "client-data") && !category && data.matches(($("search-q") as HTMLInputElement).value);
+  const total = list.total + (local ? 1 : 0);
+  $("browse-count").textContent = `${total.toLocaleString("en")} ${total === 1 ? "result" : "results"} found`;
   $("category").hidden = !category;
   $("category").replaceChildren(button(`${category} ✕`, "chip pick", () => pickCategory("")));
   if (list.projects.length) box.replaceChildren(table([["Name", ""], ["Action", "142px"], ["Downloads", "96px"], ["Updated", "100px"], ["Category", "140px"], ["Author", "120px"]], list.projects.map(projectRow)));
   else box.replaceChildren(el("p", "note", ($("search-fits") as HTMLInputElement).checked ? "Nothing found for your game version. Untick the box above to see everything." : "Nothing found."));
+  if (local && list.page === 1) {
+    if (!list.projects.length) box.replaceChildren();
+    box.append(data.card());
+  }
   const pages = Math.max(1, Math.ceil(list.total / Math.max(1, list.per_page)));
   $("page-info").textContent = pages > 1 ? `Page ${list.page} of ${pages}` : "";
   $("prev").hidden = list.page <= 1;
@@ -1146,7 +1164,7 @@ async function useFolder(path: string): Promise<void> {
 
 // A player with nothing installed starts at Discover, not at an empty list.
 function welcome(): void {
-  if (!state.installed.length && !state.mods.length && !wanted) show("discover");
+  if (!state.installed.length && !state.mods.length && state.client_data.status === "absent" && !wanted) show("discover");
 }
 
 // Offers a newer version of the app itself. Addons work without it, so a failed check is only noted.
