@@ -91,3 +91,29 @@ edit("MapGenerator/ExtractionManager.cs", "string filePath = Path.Combine(output
                 fileEntry.FileName.Contains('\\\\') || fileEntry.FileName is "" or "." or "..")
                 throw new InvalidDataException("Expected a single filename.");
             string filePath = Path.Combine(outputDir, fileEntry.FileName);""")
+
+# DRED runs without a Windows console. Ask each host to drain and save
+# through its normal lifetime callbacks, without opening another listener.
+import os
+if os.name == "nt":
+    for project, entry in (
+        ("WorldServer", "WorldServer"), ("AuthServer", "AuthServer"), ("StsServer", "StsServer"),
+        ("Server.Character", "CharacterServer"), ("Server.Friendship", "FriendshipServer"),
+        ("Server.GroupServer", "GroupServer"), ("Server.ChatServer", "ChatServer"),
+        ("API.Account", "AccountAPI"), ("API.Character", "CharacterAPI"),
+    ):
+        file = f"{project}/{entry}.cs"
+        obj = "app" if project.startswith("API.") else "host"
+        marker = f"{obj} = builder.Build();"
+        edit(file, marker, marker + f"""
+            var dredLifetime = (Microsoft.Extensions.Hosting.IHostApplicationLifetime)
+                {obj}.Services.GetService(typeof(Microsoft.Extensions.Hosting.IHostApplicationLifetime))!;
+            _ = System.Threading.Tasks.Task.Run(async () =>
+            {{
+                var stopFile = System.IO.Path.Combine(System.AppContext.BaseDirectory, "dred.stop");
+                while (!System.IO.File.Exists(stopFile))
+                    await System.Threading.Tasks.Task.Delay(200);
+                dredLifetime.StopApplication();
+            }});""")
+        if obj == "host":
+            edit(file, "Console.Title = Title;", "if (!Console.IsOutputRedirected) Console.Title = Title;")

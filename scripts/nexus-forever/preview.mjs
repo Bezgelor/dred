@@ -27,7 +27,7 @@ const helper = fs.readFileSync(runtime);
 const target = "linux-x86_64";
 const digest = crypto.createHash("sha256").update(helper).digest("hex");
 const manifest = Buffer.from(JSON.stringify({
-  target, protocol: 1, version: "0.1.0", min_dred: "0.2.2", client_build: 16042,
+  target, protocol: 1, version: "0.1.0", min_dred: "0.2.3", client_build: 16042,
   helper_sha256: digest, helper_size: helper.length,
 }));
 const { privateKey, publicKey } = crypto.generateKeyPairSync("ed25519");

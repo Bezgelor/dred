@@ -1,11 +1,8 @@
-"""NexusForever Linux preview. Only DRED owns the command pipe."""
+"""NexusForever local server. Only DRED owns the command pipe."""
 import concurrent.futures
-import fcntl
 import json
 import os
 from pathlib import Path
-import pwd
-import resource
 import secrets
 import shutil
 import signal
@@ -17,6 +14,14 @@ import tempfile
 import threading
 import time
 import zipfile
+
+if os.name == "nt":
+    import msvcrt
+    import windows_support
+else:
+    import fcntl
+    import pwd
+    import resource
 
 import backups
 from world_config import HOST, Problem, check_import, configure, provision
@@ -57,7 +62,7 @@ def check_client(folder):
 def check_ports():
     for port in PORTS:
         with socket.socket() as sock:
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE if os.name == "nt" else socket.SO_REUSEADDR, 1)
             try:
                 sock.bind((HOST, port))
             except OSError:
@@ -102,14 +107,21 @@ class Supervisor:
                         RABBITMQ_LOG_BASE=str(self.log), RABBITMQ_PID_FILE=str(work / "rabbit.pid"),
                         RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS="+S 2:2")
 
+        if os.name == "nt":
+            self.env.update(windows_support.environment(work, self.log))
+
     def set(self, stage, message):
         self.state = (stage, message)
 
     def spawn(self, name, args, cwd=None, data=None):
         with (self.log / name).open("wb") as log:
-            p = subprocess.Popen(args, cwd=cwd or self.work, env=self.env, start_new_session=True,
+            options = (dict(creationflags=subprocess.CREATE_NO_WINDOW) if os.name == "nt"
+                       else dict(start_new_session=True, pass_fds=(self.lock,)))
+            p = subprocess.Popen(args, cwd=cwd or self.work, env=self.env,
                                  stdin=subprocess.PIPE if data else subprocess.DEVNULL,
-                                 stdout=log, stderr=subprocess.STDOUT, pass_fds=(self.lock,))
+                                 stdout=log, stderr=subprocess.STDOUT, **options)
+        if os.name == "nt" and name in SERVICES:
+            p.stop_file = cwd / "dred.stop"
         if data:
             try:
                 p.stdin.write(data.encode())
@@ -136,6 +148,8 @@ class Supervisor:
     def terminate(p):
         if p.poll() is not None:
             return p.returncode
+        if os.name == "nt":
+            return windows_support.terminate(p)
         os.killpg(p.pid, signal.SIGTERM)
         try:
             return p.wait(timeout=30)
@@ -153,6 +167,10 @@ class Supervisor:
             self.terminate(p)
 
     def extract(self):
+        if os.name == "nt":
+            windows_support.extract(os.environ["DRED_NEXUS_EXE"], self.work)
+            self.dotnet = self.work / "sdk/dotnet.exe"
+            return
         with zipfile.ZipFile(sys.argv[0]) as package:
             package.extractall(self.work)
         self.dotnet = self.work / "sdk/dotnet"
@@ -173,7 +191,11 @@ class Supervisor:
             if not (world / "map" / (name + ".nfmap")).is_file():
                 raise Problem("A required WildStar map could not be generated.")
 
+    listening = staticmethod(listening)
+
     def database(self, world, fresh):
+        if os.name == "nt":
+            return windows_support.database(self, world, fresh)
         db = world / "db"
         user = pwd.getpwuid(os.getuid()).pw_name
         sock = str(self.work / "db.sock")
@@ -200,6 +222,8 @@ class Supervisor:
         self.set("busy", "Creating the private database and importing the world.")
         auth = dict(database=secrets.token_hex(24), broker=secrets.token_hex(24),
                     account=dict(Username="local@example.test", Password=secrets.token_hex(8)))
+        if os.name == "nt":
+            auth["admin"] = secrets.token_hex(24)
         (world / "login.json").write_text(json.dumps(auth))
         (world / "Account.txt").write_text("Local NexusForever login\nlocal@example.test\n" + auth["account"]["Password"] + "\n")
         configure(self.work, world)
@@ -213,10 +237,17 @@ class Supervisor:
     def start(self):
         configure(self.work, self.home)
         self.database(self.home, False)
-        for name, args, port in [("Directory", ["epmd", "-port", "14369", "-address", HOST], 14369),
-                                 ("Broker", [BROKER], 15673)]:
+        self.start_broker()
+        self.start_services()
+
+    def start_broker(self):
+        commands = windows_support.broker(self.work) if os.name == "nt" else [("Directory", ["epmd", "-port", "14369", "-address", HOST], 14369),
+                                 ("Broker", [BROKER], 15673)]
+        for name, args, port in commands:
             self.children.append((name, self.spawn(name, args)))
             self.wait(lambda: listening(port), 60, name)
+
+    def start_services(self):
         for name in SERVICES:
             self.children.append((name, self.spawn(name, [self.dotnet, f"NexusForever.{name}.dll"],
                                                    self.work / "run" / name)))
@@ -280,11 +311,12 @@ class Supervisor:
                 self.set("busy", "Checking the backup and saving your current world before restoring.")
                 self.store.restore(selected)
             return
-        if not Path(BROKER).is_file() or not Path("/usr/sbin/mariadbd").is_file():
+        if os.name != "nt" and (not Path(BROKER).is_file() or not Path("/usr/sbin/mariadbd").is_file()):
             raise Problem("This preview requires Debian 13 with MariaDB and RabbitMQ installed.")
-        self.extract()
         if op == "setup":
             patch = check_client(selected)
+        self.extract()
+        if op == "setup":
             stage = Path(tempfile.mkdtemp(dir=self.root, prefix="setup-"))
             try:
                 self.setup(stage, patch)
@@ -296,7 +328,11 @@ class Supervisor:
 
 def serve(root):
     with (root / "personal.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if os.name == "nt":
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         server = Supervisor(root, lock.fileno())
         worker = None
         saving = False
@@ -346,8 +382,14 @@ def serve(root):
 
 
 if __name__ == "__main__":
-    if os.geteuid() == 0 or sys.argv[1:] != ["--control-stdio"]:
+    if sys.argv[1:] != ["--control-stdio"]:
         sys.exit(1)
-    os.umask(0o077)
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    serve(Path(sys.argv[0]).resolve().parent.parent)
+    if os.name == "nt":
+        sys.stdin.reconfigure(encoding="utf-8")
+        serve(Path(os.environ["DRED_NEXUS_EXE"]).resolve().parent.parent)
+    else:
+        if os.geteuid() == 0:
+            sys.exit(1)
+        os.umask(0o077)
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+        serve(Path(sys.argv[0]).resolve().parent.parent)

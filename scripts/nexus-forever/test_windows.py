@@ -1,105 +1,120 @@
-"""Exercise the native Windows import and offline recovery on a disposable runner."""
+"""Test the actual Windows package on a disposable host without any game files."""
 from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
 import secrets
-import socket
 import subprocess
 import sys
 import tempfile
 import time
 
-import backups
-from world_config import HOST, check_import, configure, provision
+from server import Supervisor, check_ports, listening
+from world_config import configure
 
 
 @contextmanager
-def database(bin_dir, world, password, fresh=False):
-    """Use a private server process, never a machine-wide Windows service."""
-    data = world / "db"
-    with socket.socket() as sock:
-        sock.bind((HOST, 13306))
-    if fresh:
-        result = subprocess.run([bin_dir / "mariadb-install-db.exe", f"--datadir={data}",
-                                 f"--password={password}", "--port=13306"],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, timeout=60)
-        if result.returncode:
-            raise RuntimeError("Database initialization failed")
-    client = ["--no-defaults", "--protocol=tcp", "--host=" + HOST, "--port=13306", "--user=root"]
-    env = dict(os.environ, MYSQL_PWD=password)
-
-    def sql(statement):
-        return subprocess.check_output([bin_dir / "mariadb.exe", *client, "-BN"],
-                                       input=statement, text=True, env=env, timeout=30).strip()
-
-    proc = subprocess.Popen([bin_dir / "mariadbd.exe", "--no-defaults", "--console",
-                             f"--datadir={data}", "--bind-address=" + HOST, "--port=13306",
-                             "--innodb-buffer-pool-size=128M", "--max-connections=240"])
-    try:
-        for _ in range(120):
-            if proc.poll() is not None:
-                raise RuntimeError("Private MariaDB exited during startup")
-            try:
-                with socket.create_connection((HOST, 13306), timeout=0.3):
-                    break
-            except OSError:
-                time.sleep(0.25)
-        else:
-            raise RuntimeError("Private MariaDB did not start")
-        if Path(sql("SELECT @@datadir")) != data:
-            raise RuntimeError("Unexpected database directory")
-        if fresh:
-            sql(provision(world))
-        yield sql
-        subprocess.run([bin_dir / "mariadb-admin.exe", *client, "shutdown"], check=True, env=env, timeout=60)
-        if proc.wait(timeout=30):
-            raise RuntimeError("Unclean shutdown")
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait()
+def control(exe):
+    with subprocess.Popen([exe, "--control-stdio"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          text=True, creationflags=subprocess.CREATE_NO_WINDOW) as p:
+        def request(op="status", **args):
+            req = dict(protocol=1, world="personal", request=1, action=dict(op=op, **args))
+            p.stdin.write(json.dumps(req) + "\n")
+            p.stdin.flush()
+            reply = json.loads(p.stdout.readline())
+            assert reply["request"] == 1 and reply["protocol"] == 1
+            return reply
+        try:
+            yield request
+        finally:
+            p.stdin.close()
+            assert p.wait(timeout=45) == 0
 
 
-def exercise(root, work, bin_dir):
-    store = backups.Store(root)
-    home = store.home
+def finish(request, op, **args):
+    result = request(op, **args)
+    for _ in range(450):
+        if result["stage"] != "busy":
+            assert result["stage"] == "stopped", result["message"]
+            return result
+        time.sleep(0.2)
+        result = request()
+    raise TimeoutError(op)
+
+
+def exercise(root, exe):
+    os.environ["DRED_NEXUS_EXE"] = str(exe)
+    check_ports()
+    with control(exe) as request:
+        assert request()["stage"] == "missing"
+        other = subprocess.run([exe, "--control-stdio"], input="", text=True, capture_output=True, timeout=20)
+        assert other.returncode != 0
+    print("PASS Windows bootstrap, control pipe, exclusive lock and EOF", flush=True)
+    service = Supervisor(root, -1)
+    home = service.home
     for name in ("tbl", "map"):
         (home / name).mkdir(parents=True)
     account = dict(Username="local@example.test", Password=secrets.token_hex(8))
-    auth = dict(database=secrets.token_hex(24), broker=secrets.token_hex(24), account=account)
+    auth = dict(database=secrets.token_hex(24), broker=secrets.token_hex(24),
+                admin=secrets.token_hex(24), account=account)
     (home / "login.json").write_text(json.dumps(auth))
     (home / "Account.txt").write_text(account["Username"])
+    work = root / "test services"
+    work.mkdir()
+    service.environment(work)
+    service.extract()
     configure(work, home)
-    password = secrets.token_hex(24)
-    migrations = work / "run/Aspire.Database.Migrations"
     count = "SELECT COUNT(*) FROM nfworld.entity WHERE world=426"
-    with database(bin_dir, home, password, fresh=True) as sql:
-        result = subprocess.run([migrations / "NexusForever.Aspire.Database.Migrations.exe"],
-                                cwd=migrations, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                timeout=600, check=True)
-        check_import(result.stdout.decode(errors="replace"))
+    try:
+        sql = service.database(home, True)
+        service.migrate()
         assert sql("SELECT COUNT(*) FROM nfworld.version") == "71"
         assert sql("SELECT COUNT(*) FROM nfauth.account WHERE email='local@example.test'") == "1"
         original = int(sql(count))
         assert original > 1
         print("PASS Windows imported 71 migrations, local account and Northern Wilds", flush=True)
-
-    store.save()
-    with database(bin_dir, home, password) as sql:
-        sql("DELETE FROM nfworld.entity WHERE world=426 LIMIT 1")
-        assert int(sql(count)) == original - 1
-    store.restore(1)
-    with database(bin_dir, home, password) as sql:
-        assert int(sql(count)) == original
-    store.restore(2)
-    with database(bin_dir, home, password) as sql:
-        assert int(sql(count)) == original - 1
-    print("PASS Windows reopened original world and automatic safety copy")
+        service.start_broker()
+        print("PASS Windows packaged broker", flush=True)
+        for name in ("API.Account", "API.Character"):
+            proc = service.spawn(name, [service.dotnet, f"NexusForever.{name}.dll"], work / "run" / name)
+            service.children.append((name, proc))
+        service.wait(lambda: listening(4000) and listening(4001), 60, "API")
+        service.stop()
+        assert proc.returncode == 0
+        print("PASS Windows services started and stopped", flush=True)
+        with control(exe) as request:
+            assert finish(request, "backup")["points"]
+            sql = service.database(home, False)
+            sql("DELETE FROM nfworld.entity WHERE world=426 LIMIT 1")
+            assert int(sql(count)) == original - 1
+            service.stop()
+            assert len(finish(request, "restore", id=1)["points"]) == 2
+            sql = service.database(home, False)
+            assert int(sql(count)) == original
+            service.stop()
+            finish(request, "restore", id=2)
+            sql = service.database(home, False)
+            assert int(sql(count)) == original - 1
+            service.stop()
+        print("PASS Windows reopened original world and automatic safety copy")
+    except Exception:
+        # No raw logs, paths or connection strings in CI.
+        for name, proc in service.children:
+            print(name, "exit", proc.poll())
+        for path in service.log.iterdir():
+            if path.is_file():
+                data = path.read_bytes().lower()
+                print(path.name, len(data), [word for word in (
+                    "error", "exception", "invalid", "failed", "denied", "undef", "enoent",
+                    "not found", "no such file", "refused", "application started") if word.encode() in data])
+        raise
+    finally:
+        service.stop()
 
 
 if __name__ == "__main__":
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.name != "nt" or not __debug__:
         raise SystemExit("Use a disposable Windows runner with assertions enabled")
-    with tempfile.TemporaryDirectory() as temp:
-        exercise(Path(temp), Path(sys.argv[1]), Path(sys.argv[2]))
+    exe = Path(sys.argv[1]).resolve()
+    assert exe.parent.name == "runtime"
+    exercise(exe.parent.parent, exe)

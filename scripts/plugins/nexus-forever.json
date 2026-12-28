@@ -4,8 +4,8 @@
   "project": "nexus-forever",
   "version": "0.1.0",
   "hostApi": 2,
-  "minDred": "0.2.2",
-  "targets": ["linux-x86_64"],
+  "minDred": "0.2.3",
+  "targets": ["linux-x86_64", "windows-x86_64"],
   "name": "NexusForever Server",
   "icon": "",
   "service": "com.nexusforever.local",
@@ -17,14 +17,14 @@
   "source": "https://github.com/NexusForever/NexusForever/tree/a5befcbc474887e510721c5a7ca878f13e877925",
   "license": "AGPL-3.0-only",
   "removal": "Removing the plugin leaves your world, backups and local account on this computer.",
-  "overview": "Developer preview for single-user Debian 13 (x86-64). Requires Python 3, MariaDB, RabbitMQ and your own copy of WildStar 16042 with English game files. Use a disposable world for testing. The server is built from NexusForever and NexusForever.WorldDatabase by their respective contributors.",
+  "overview": "Private preview for Windows and Debian 13 (x86-64). Bring your own WildStar 16042 client with English game files. On Debian install Python 3, MariaDB and RabbitMQ first. Use a disposable world for testing. The server is built from NexusForever and NexusForever.WorldDatabase by their respective contributors.",
   "changelog": "Back up stopped worlds and restore earlier saves with a safety copy.",
   "views": [
     {
       "id": "overview", "label": "Overview", "scope": "personal",
       "body": [
         {"type":"panel","label":"Prepare NexusForever","when":"missing","children":[
-          {"type":"text","label":"Linux preview for Debian 13 with Python 3, MariaDB and RabbitMQ installed. Use a single-user test machine with at least 8 GB RAM."},
+          {"type":"text","label":"Windows includes the required services. On Debian 13 install Python 3, MariaDB and RabbitMQ first. Use a single-user test machine with at least 8 GB RAM."},
           {"type":"button","label":"Get NexusForever","op":"install_runtime","when":"offered","primary":true},
           {"type":"text","label":"This preview requires the signed NexusForever test feed.","when":"unavailable"}
         ]},

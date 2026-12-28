@@ -255,7 +255,7 @@ impl Manifest {
         }
         match self.service.as_str() {
             NEXUS
-                if cfg!(all(target_os = "linux", target_arch = "x86_64"))
+                if cfg!(all(any(target_os = "linux", windows), target_arch = "x86_64"))
                     && self.protocol == 1
                     && self.views.iter().all(|v| v.scope == "personal")
                     && self.permissions == ["client.readSelected", "runtime.manage", "world.backup"]
@@ -572,7 +572,7 @@ mod tests {
         assert!(parse_manifest(br#"{"hostApi":2,"views":["overview"]}"#).is_err());
     }
     #[test]
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
     fn nexus_is_a_separate_service_with_only_personal_world_actions() {
         let (_, p) = package("nexus-forever", "plugin.json", "0.1.0");
         let mut m: Manifest =
