@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"dred/internal/catalog"
 	"dred/internal/config"
 )
 
@@ -39,5 +40,62 @@ func TestRecoverDrafts(t *testing.T) {
 	}
 	if _, body := author.get("/p/missing-one"); !strings.Contains(body, "Your drafts") {
 		t.Error("draft missing return instructions")
+	}
+}
+
+func TestOwnerCanListApprovedDraft(t *testing.T) {
+	a := newApp(t, func(c *config.Config) { c.OpenUploads = true })
+	author, other, anon := a.browser(), a.browser(), a.browser()
+	author.signIn("stub", a.stub, "player-7")
+	author.enrol("player-7")
+	other.signIn("other", a.other, "o-2")
+	other.enrol("o-2")
+	createFieldKit(t, author, "draft")
+	const id = "bezgelor-field-kit"
+	const path = "/p/" + id
+	if _, body := author.get(path + "/edit"); !strings.Contains(body, `src="/static/project-images.js`) || !strings.Contains(body, "Save project details") || !strings.Contains(body, `href="#picture"`) {
+		t.Error("missing image editor guidance")
+	}
+	if _, body := author.get(path); strings.Contains(body, "Make public") || !strings.Contains(body, "first release") {
+		t.Error("missing first-release guidance or premature Make public button")
+	}
+	if resp, _ := author.upload(id, fieldKitZip(t, "1.3.0", "release"), map[string]string{"terms": "on"}); resp.StatusCode != 303 {
+		t.Fatal(resp.StatusCode)
+	}
+	if resp, _ := author.post(path+"/list", url.Values{}); resp.StatusCode != 409 {
+		t.Errorf("held release: %d", resp.StatusCode)
+	}
+	v, _ := catalog.ParseVersion("1.3.0")
+	rel, err := a.store.Release(t.Context(), id, v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.store.ApproveRelease(t.Context(), rel.ID, a.now(), "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, body := author.get(path); !strings.Contains(body, "Make public") || !strings.Contains(body, `action="`+path+`/list"`) {
+		t.Error("approved draft has no listing action")
+	}
+	for _, tc := range []struct {
+		b    *browser
+		vals url.Values
+		want int
+	}{
+		{other, url.Values{}, 404}, {author, url.Values{"csrf": {"bad"}}, 403}, {author, url.Values{"name": {"Changed"}, "state": {"hidden"}}, 303}, {author, url.Values{}, 409},
+	} {
+		if r, _ := tc.b.post(path+"/list", tc.vals); r.StatusCode != tc.want {
+			t.Errorf("list: got %d want %d", r.StatusCode, tc.want)
+		}
+	}
+	for _, u := range []string{path, "/projects?q=Field", "/api/v1/projects/" + id} {
+		if resp, body := anon.get(u); resp.StatusCode != 200 || !strings.Contains(body, "Bezgelor Field Kit") {
+			t.Errorf("after listing %s: %d or missing name", u, resp.StatusCode)
+		}
+	}
+	if err := a.store.SetProjectState(t.Context(), id, catalog.StateHidden); err != nil {
+		t.Fatal(err)
+	}
+	if resp, _ := author.post(path+"/list", url.Values{}); resp.StatusCode != 409 {
+		t.Errorf("hidden release: %d", resp.StatusCode)
 	}
 }
