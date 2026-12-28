@@ -567,6 +567,26 @@ async function plugins() {
     await until("only Bezgelor remains", () => rail() && !document.querySelector("[data-plugin=nexus-forever]"));
     document.querySelector("[data-rail=settings]").click();
   }
+  button("#plugin-options","Browse DRED Plugins").click();
+  const demo = await until("third server listed", () => browsed("Demo Server"));
+  within(demo, "Install beta").click();
+  (await until("demo consent", () => button("dialog","Install and enable"))).click();
+  (await until("demo feed", () => view("Get Demo"))).click();
+  (await until("demo helper", () => button("dialog","Install helper"))).click();
+  (await until("demo installed", () => view("Check status"))).click();
+  (await until("demo ready", () => view("Start server"))).click();
+  await until("demo running", () => view("Stop server"));
+  await launch();
+  const action = (project,op) => call("local_action",{project,action:{op}});
+  check((await action("demo-world","status")).status.version === "1.2.9","wrong demo runtime");
+  check((await action("bezgelor-server","status")).status.version === "1.2.10","wrong original runtime");
+  check(await action("demo-world","create_test").then(() => false, () => true),"undeclared developer action");
+  await action("demo-world","stop");
+  view("Settings").click();
+  view("Remove").click();
+  (await until("remove demo", () => button("dialog","Remove"))).click();
+  await until("demo removed", () => rail() && !document.querySelector("[data-plugin=demo-world]"));
+  document.querySelector("[data-rail=settings]").click();
   check(!document.querySelector("#plugin-options .toggle"), "unexpected global developer switch");
   button("#plugin-options","Disable").click();
   await until("rail removed", () => !rail());

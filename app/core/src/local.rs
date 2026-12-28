@@ -22,71 +22,96 @@ fn denied(s: &str) -> Error {
     Error::Refused(s.into())
 }
 
-/// Native service binding. The signed UI cannot supply a path, key or URL.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum Server {
-    #[default]
-    Bezgelor,
-    Nexus,
+mod legacy;
+
+/// Part of plugin.json, authenticated by the catalogue signature. The host
+/// owns the install path, command line, wire format and permitted origin.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RuntimeSpec {
+    feed: String,
+    public_key: String,
+    executable: String,
+    client_on_play: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Server {
+    project: Option<String>,
+    directory: PathBuf,
+    executable: String,
+    key: Option<[u8; 32]>,
+    feed: Option<String>,
+    pub client_on_play: bool,
+}
+
+fn slug(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
 impl Server {
-    pub fn root(self) -> PathBuf {
-        crate::state::data_dir().join(match self {
-            Self::Bezgelor => "local-server",
-            Self::Nexus => "nexus-forever",
+    pub(crate) fn resolve(project: &str, id: &str, service: &str, spec: Option<&RuntimeSpec>) -> Option<Self> {
+        let Some(spec) = spec else { return legacy::resolve(project, id, service) };
+        let exe = &spec.executable;
+        if legacy::reserved(project, service)
+            || !slug(project)
+            || !slug(exe)
+            || matches!(exe.as_str(), "con" | "aux" | "prn" | "nul")
+            || (exe.len() == 4
+                && (exe.starts_with("com") || exe.starts_with("lpt"))
+                && exe.as_bytes()[3].is_ascii_digit())
+            || service.len() > 128
+            || !service.split('.').all(slug)
+            || spec.feed != format!("https://dred.bezgelor.com/runtimes/{project}")
+        {
+            return None;
+        }
+        let key: [u8; 32] = B64.decode(&spec.public_key).ok()?.try_into().ok()?;
+        if VerifyingKey::from_bytes(&key).ok()?.is_weak() {
+            return None;
+        }
+        let feed = spec.feed.clone();
+        #[cfg(debug_assertions)]
+        let feed = match std::env::var("DRED_DEV_RUNTIME_BASE") {
+            Ok(base) if base.starts_with("http://127.0.0.1:") => format!("{base}/{project}"),
+            _ => feed,
+        };
+        Some(Self {
+            project: Some(project.into()),
+            directory: PathBuf::from("plugin-worlds").join(format!("project-{project}")),
+            executable: exe.clone(),
+            key: Some(key),
+            feed: Some(feed),
+            client_on_play: spec.client_on_play,
         })
     }
-
-    fn public_key(self) -> Option<[u8; 32]> {
-        #[cfg(debug_assertions)]
-        if let Ok(key) = std::env::var(match self {
-            Self::Bezgelor => "DRED_DEV_RUNTIME_PUBLIC_KEY",
-            Self::Nexus => "DRED_DEV_NEXUS_PUBLIC_KEY",
-        }) {
-            return B64.decode(key).ok()?.try_into().ok();
-        }
-        let key = match self {
-            Self::Bezgelor => option_env!("DRED_RUNTIME_PUBLIC_KEY"),
-            Self::Nexus => option_env!("DRED_NEXUS_PUBLIC_KEY"),
-        }?;
-        B64.decode(key).ok()?.try_into().ok()
+    pub fn root(&self) -> PathBuf {
+        crate::state::data_dir().join(&self.directory)
     }
-
-    fn feed(self) -> Option<String> {
-        #[cfg(debug_assertions)]
-        if let Ok(url) = std::env::var(match self {
-            Self::Bezgelor => "DRED_DEV_RUNTIME_FEED",
-            Self::Nexus => "DRED_DEV_NEXUS_FEED",
-        }) {
-            if url.starts_with("http://127.0.0.1:") {
-                return Some(url);
-            }
-        }
-        match self {
-            Self::Bezgelor => option_env!("DRED_RUNTIME_FEED"),
-            Self::Nexus => option_env!("DRED_NEXUS_FEED"),
-        }
-        .filter(|s| s.starts_with("https://"))
-        .map(str::to_owned)
+    pub fn offered(&self) -> bool {
+        self.key.is_some() && self.feed.is_some()
     }
-
-    pub fn offered(self) -> bool {
-        self.public_key().is_some() && self.feed().is_some()
+    fn helper_name(&self) -> String {
+        format!("{}{}", self.executable, std::env::consts::EXE_SUFFIX)
     }
-
-    fn helper_name(self) -> String {
-        let name = match self {
-            Self::Bezgelor => "bezgelor-local",
-            Self::Nexus => "nexus-local",
-        };
-        format!("{name}{}", std::env::consts::EXE_SUFFIX)
+    pub fn account_file(&self) -> Result<PathBuf> {
+        let home = active(&self.root())?.join("personal");
+        let path = home.join("Account.txt");
+        if !home.symlink_metadata().is_ok_and(|m| m.is_dir()) || !path.symlink_metadata().is_ok_and(|m| m.is_file()) {
+            return Err(denied("Set up your local world first."));
+        }
+        Ok(path)
     }
 }
 
 #[derive(Deserialize, Serialize, PartialEq, Eq, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Distribution {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    project: Option<String>,
     protocol: u8,
     version: String,
     target: String,
@@ -101,42 +126,43 @@ fn target() -> String {
 fn bad() -> Error {
     denied("Cannot verify the server runtime. Reinstall its signed package.")
 }
-fn authenticate(bytes: &[u8], sig: &[u8], key: Option<[u8; 32]>) -> Result<Distribution> {
-    let key = key.ok_or_else(|| denied(UNAVAILABLE))?;
-    VerifyingKey::from_bytes(&key)
-        .map_err(|_| bad())?
-        .verify_strict(bytes, &Signature::from_slice(sig).map_err(|_| bad())?)
-        .map_err(|_| bad())?;
-    let m: Distribution = serde_json::from_slice(bytes)?;
-    check_version(env!("CARGO_PKG_VERSION"), &m.min_dred)?;
-    if m.protocol != 1
-        || m.client_build != 16042
-        || Version::parse(&m.version).is_none()
-        || m.target != target()
-        || !(1..=crate::api::MAX_DOWNLOAD).contains(&m.helper_size)
-        || m.helper_sha256.len() != 64
-        || !m.helper_sha256.bytes().all(|b| b.is_ascii_hexdigit())
-    {
-        return Err(bad());
-    }
-    Ok(m)
-}
-fn metadata(path: &Path, key: Option<[u8; 32]>) -> Result<Distribution> {
-    let mut bytes = Vec::new();
-    fs::File::open(path.join("manifest.json"))
-        .map_err(|_| denied(UNAVAILABLE))?
-        .take(LIMIT + 1)
-        .read_to_end(&mut bytes)?;
-    let mut sig = Vec::new();
-    fs::File::open(path.join("manifest.sig"))?.take(65).read_to_end(&mut sig)?;
-    if bytes.len() as u64 > LIMIT {
-        return Err(bad());
-    }
-    authenticate(&bytes, &sig, key)
-}
 impl Server {
-    fn verified(self, path: &Path, key: Option<[u8; 32]>) -> Result<PathBuf> {
-        let m = metadata(path, key)?;
+    fn authenticate(&self, bytes: &[u8], sig: &[u8], key: Option<[u8; 32]>) -> Result<Distribution> {
+        let key = key.ok_or_else(|| denied(UNAVAILABLE))?;
+        VerifyingKey::from_bytes(&key)
+            .map_err(|_| bad())?
+            .verify_strict(bytes, &Signature::from_slice(sig).map_err(|_| bad())?)
+            .map_err(|_| bad())?;
+        let m: Distribution = serde_json::from_slice(bytes)?;
+        check_version(env!("CARGO_PKG_VERSION"), &m.min_dred)?;
+        if m.project != self.project
+            || m.protocol != 1
+            || m.client_build != 16042
+            || Version::parse(&m.version).is_none()
+            || m.target != target()
+            || !(1..=crate::api::MAX_DOWNLOAD).contains(&m.helper_size)
+            || m.helper_sha256.len() != 64
+            || !m.helper_sha256.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(bad());
+        }
+        Ok(m)
+    }
+    fn metadata(&self, path: &Path, key: Option<[u8; 32]>) -> Result<Distribution> {
+        let mut bytes = Vec::new();
+        fs::File::open(path.join("manifest.json"))
+            .map_err(|_| denied(UNAVAILABLE))?
+            .take(LIMIT + 1)
+            .read_to_end(&mut bytes)?;
+        let mut sig = Vec::new();
+        fs::File::open(path.join("manifest.sig"))?.take(65).read_to_end(&mut sig)?;
+        if bytes.len() as u64 > LIMIT {
+            return Err(bad());
+        }
+        self.authenticate(&bytes, &sig, key)
+    }
+    fn verified(&self, path: &Path, key: Option<[u8; 32]>) -> Result<PathBuf> {
+        let m = self.metadata(path, key)?;
         let helper = path.join(self.helper_name());
         if !helper.is_absolute() || !helper.symlink_metadata()?.is_file() {
             return Err(bad());
@@ -149,14 +175,14 @@ impl Server {
         Ok(helper)
     }
 
-    // Fetch a signed bootstrap helper, never an URL or command supplied by a plugin.
+    // The verified descriptor selects a feed under the fixed catalogue origin.
     // The helper owns the much larger server installation, migrations and recovery.
-    fn address(self, part: &str) -> Result<String> {
-        let base = self.feed().ok_or_else(|| denied(UNAVAILABLE))?;
+    fn address(&self, part: &str) -> Result<String> {
+        let base = self.feed.as_ref().ok_or_else(|| denied(UNAVAILABLE))?;
         Ok(format!("{}/{}/{}", base.trim_end_matches('/'), target(), part))
     }
 
-    async fn fetch(self, part: &str, limit: u64) -> Result<Vec<u8>> {
+    async fn fetch(&self, part: &str, limit: u64) -> Result<Vec<u8>> {
         let url = self.address(part)?;
         let mut response = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
@@ -177,17 +203,13 @@ impl Server {
         }
         Ok(data)
     }
-    pub async fn offer(self) -> Result<Distribution> {
-        authenticate(
-            &self.fetch("manifest.json", LIMIT).await?,
-            &self.fetch("manifest.sig", 64).await?,
-            self.public_key(),
-        )
+    pub async fn offer(&self) -> Result<Distribution> {
+        self.authenticate(&self.fetch("manifest.json", LIMIT).await?, &self.fetch("manifest.sig", 64).await?, self.key)
     }
-    pub async fn install(self, root: &Path, reviewed: Distribution) -> Result<()> {
+    pub async fn install(&self, root: &Path, reviewed: Distribution) -> Result<()> {
         let bytes = self.fetch("manifest.json", LIMIT).await?;
         let sig = self.fetch("manifest.sig", 64).await?;
-        let m = authenticate(&bytes, &sig, self.public_key())?;
+        let m = self.authenticate(&bytes, &sig, self.key)?;
         if reviewed != m {
             return Err(denied("The runtime changed. Review its new version first."));
         }
@@ -209,7 +231,7 @@ impl Server {
                 file.write_all(&contents)?;
                 file.sync_all()?;
             }
-            let _helper = self.verified(&stage, self.public_key())?;
+            let _helper = self.verified(&stage, self.key)?;
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
@@ -252,14 +274,14 @@ fn newer(current: &str, offered: &str) -> Result<bool> {
 }
 
 impl Server {
-    pub async fn check_upgrade(self, root: &Path) -> Result<Option<Upgrade>> {
-        let current = metadata(&active(root)?.join("runtime"), self.public_key())?.version;
+    pub async fn check_upgrade(&self, root: &Path) -> Result<Option<Upgrade>> {
+        let current = self.metadata(&active(root)?.join("runtime"), self.key)?.version;
         let package = self.offer().await?;
         Ok(newer(&current, &package.version)?.then_some(Upgrade { current, package }))
     }
 
-    fn prepare(self, old: &Path, new: &Path) -> Result<()> {
-        let exe = self.verified(&new.join("runtime"), self.public_key())?;
+    fn prepare(&self, old: &Path, new: &Path) -> Result<()> {
+        let exe = self.verified(&new.join("runtime"), self.key)?;
         let mut cmd = Command::new(exe);
         #[cfg(windows)]
         {
@@ -285,9 +307,9 @@ impl Server {
         Ok(())
     }
 
-    pub async fn upgrade(self, root: &Path, reviewed: Upgrade) -> Result<()> {
+    pub async fn upgrade(&self, root: &Path, reviewed: Upgrade) -> Result<()> {
         let old = active(root)?;
-        let m = metadata(&old.join("runtime"), self.public_key())?;
+        let m = self.metadata(&old.join("runtime"), self.key)?;
         if reviewed.current != m.version || !newer(&m.version, &reviewed.package.version)? {
             return Err(denied("Check for server updates again."));
         }
@@ -478,7 +500,7 @@ impl Status {
         let run = self.run.ok_or_else(|| denied("No test run selected."))?;
         let version = Version::parse(&self.version).ok_or_else(|| denied("Unknown runtime version."))?;
         let mut out = format!(
-            "# Bezgelor test run {run}\n\nDRED {} · {}-{} · Bezgelor {version} · client 16042\n",
+            "# Server test run {run}\n\nDRED {} · {}-{} · Server {version} · client 16042\n",
             env!("CARGO_PKG_VERSION"),
             std::env::consts::OS,
             std::env::consts::ARCH
@@ -594,7 +616,6 @@ impl Session {
     }
 }
 
-#[derive(Default)]
 pub struct Runtime {
     server: Server,
     pipe: Option<Pipe>,
@@ -615,7 +636,7 @@ fn wait_stopped(mut status: Status, mut refresh: impl FnMut() -> Result<Status>)
 
 impl Runtime {
     pub fn new(server: Server) -> Self {
-        Self { server, ..Self::default() }
+        Self { server, pipe: None, worlds: Default::default(), report: None }
     }
     pub fn report(&self) -> Result<&str> {
         self.report.as_deref().ok_or_else(|| denied("Preview the report first."))
@@ -639,7 +660,7 @@ impl Runtime {
         if self.worlds.iter().any(|s| s.busy) {
             return Err(denied("Stop the server and any test run first."));
         }
-        *self = Self::new(self.server);
+        *self = Self::new(self.server.clone());
         Ok(())
     }
     pub fn request(&mut self, root: &Path, action: Action, folder: Option<&Path>) -> Result<Status> {
@@ -652,7 +673,7 @@ impl Runtime {
             return Err(denied("This action is unavailable. Check the world’s status first."));
         }
         if self.pipe.is_none() {
-            let exe = self.server.verified(&active(root)?.join("runtime"), self.server.public_key())?;
+            let exe = self.server.verified(&active(root)?.join("runtime"), self.server.key)?;
             self.pipe = Some(Pipe::start(&exe)?);
         }
         let result = self.pipe.as_mut().unwrap().send(&action, folder);
@@ -669,7 +690,7 @@ impl Runtime {
                 Ok(status)
             }
             Err(e) => {
-                *self = Self::new(self.server);
+                *self = Self::new(self.server.clone());
                 Err(e)
             }
         }
@@ -681,14 +702,23 @@ mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
 
+    fn legacy(project: &str) -> Server {
+        let json = match project {
+            "bezgelor-server" => include_str!("../../../scripts/plugins/bezgelor-server.json"),
+            _ => include_str!("../../../scripts/plugins/nexus-forever.json"),
+        };
+        serde_json::from_str::<crate::plugins::Manifest>(json).unwrap().server().unwrap()
+    }
+
     #[test]
     fn a_valid_signature_cannot_cover_another_platform_or_helper() {
         let dir = tempfile::tempdir().unwrap();
         let key = SigningKey::from_bytes(&[31; 32]);
         let pin = Some(key.verifying_key().to_bytes());
-        let helper = dir.path().join(Server::Bezgelor.helper_name());
+        let helper = dir.path().join(legacy("bezgelor-server").helper_name());
         fs::write(&helper, b"test").unwrap();
         let mut m = Distribution {
+            project: None,
             version: "1.2.9".into(),
             target: target(),
             protocol: 1,
@@ -703,27 +733,27 @@ mod tests {
             fs::write(dir.path().join("manifest.json"), body).unwrap();
         };
         sign(&m);
-        assert_eq!(Server::Bezgelor.verified(dir.path(), pin).unwrap(), helper);
-        assert!(Server::Nexus.verified(dir.path(), pin).is_err());
-        let mut nf = Runtime::new(Server::Nexus);
+        assert_eq!(legacy("bezgelor-server").verified(dir.path(), pin).unwrap(), helper);
+        assert!(legacy("nexus-forever").verified(dir.path(), pin).is_err());
+        let mut nf = Runtime::new(legacy("nexus-forever"));
         nf.disconnect().unwrap();
-        assert_eq!(nf.server, Server::Nexus);
-        assert!(Server::Bezgelor.verified(dir.path(), None).is_err());
-        assert!(Server::Bezgelor.verified(dir.path(), Some([31; 32])).is_err());
+        assert_eq!(nf.server, legacy("nexus-forever"));
+        assert!(legacy("bezgelor-server").verified(dir.path(), None).is_err());
+        assert!(legacy("bezgelor-server").verified(dir.path(), Some([31; 32])).is_err());
         fs::write(&helper, b"edit").unwrap();
-        assert!(Server::Bezgelor.verified(dir.path(), pin).is_err());
+        assert!(legacy("bezgelor-server").verified(dir.path(), pin).is_err());
         fs::write(&helper, b"test").unwrap();
         m.target = "not-this-host".into();
         sign(&m);
-        assert!(Server::Bezgelor.verified(dir.path(), pin).is_err());
+        assert!(legacy("bezgelor-server").verified(dir.path(), pin).is_err());
         m.target = target();
         m.protocol = 2;
         sign(&m);
-        assert!(Server::Bezgelor.verified(dir.path(), pin).is_err());
+        assert!(legacy("bezgelor-server").verified(dir.path(), pin).is_err());
         m.protocol = 1;
         m.min_dred = "9.0.0".into();
         sign(&m);
-        assert!(Server::Bezgelor.verified(dir.path(), pin).is_err());
+        assert!(legacy("bezgelor-server").verified(dir.path(), pin).is_err());
     }
     #[test]
     fn update_selection_uses_numeric_versions_and_confines_paths() {
@@ -758,7 +788,7 @@ mod tests {
     }
     #[test]
     fn world_grants_and_previews_are_scoped() {
-        let mut rt = Runtime::default();
+        let mut rt = Runtime::new(legacy("bezgelor-server"));
         let s = &mut rt.worlds[1];
         let status:Status=serde_json::from_str(r#"{"protocol":1,"request":1,"stage":"running","version":"1.2.9","message":"private","run":13,"preview":2,"capabilities":["run_build","apply"],"events":["private"],"results":[{"step":"gameplay","outcome":"blocked","ms":12}]}"#).unwrap();
         assert!(!s.permits(&Action::Smoke));

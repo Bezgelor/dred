@@ -98,11 +98,21 @@ export async function serve(told) {
   const nexus = JSON.parse(fs.readFileSync(new URL("../../scripts/plugins/nexus-forever.json", import.meta.url)));
   add(nexus.project, nexus.version, "beta", "2026-12-26T10:00:00Z", zip("plugin.json", JSON.stringify(nexus)), "nexus.zip", {min_dred:nexus.minDred});
 
+  const demoKeys = crypto.generateKeyPairSync("ed25519");
+  const demo = {...JSON.parse(JSON.stringify(nexus).replaceAll("NexusForever", "Demo")),
+    project:"demo-world", name:"Demo Server", id:"org.example.demo", service:"org.example.local", minDred:"0.2.4",
+    permissions:[...nexus.permissions, "account.reveal"],
+    runtime:{feed:"https://dred.bezgelor.com/runtimes/demo-world", executable:"demo-local", clientOnPlay:true,
+      publicKey:demoKeys.publicKey.export({type:"spki",format:"der"}).subarray(-32).toString("base64")}};
+  demo.views[0].body.push({type:"button",label:"Check updates",op:"check_updates"});
+  add(demo.project, demo.version, "beta", "2026-12-26T10:00:00Z", zip("plugin.json", JSON.stringify(demo)), "demo.zip", {min_dred:demo.minDred});
+
   const picture = png(640, 360, (x, y) => [224 - y / 2, 118 - y / 5, 44, 255]);
   const red = png(64, 64, (x, y) => [180 - y * 2, 40, 40, 255]);
   const ring = png(64, 64, (x, y) => [102, 204, 255, Math.abs(Math.hypot(x - 32, y - 32) - 22) < 4 ? 255 : 0]);
   const projects = [
     { id: "bezgelor-server", name: "Bezgelor Server", kind: "plugin", summary: "A private world.", downloads: 3, latest: { beta: panel.version } },
+    {id:demo.project, name:demo.name, kind:"plugin", summary:demo.description, downloads:1, latest:{beta:demo.version}},
     {id:nexus.project, name:nexus.name, kind:"plugin", summary:nexus.description, downloads:1, latest:{beta:nexus.version}},
     { id: "field-kit", name: "Field Kit", icon: ring, summary: "Report bugs and check the server's status from inside the game.", downloads: 4200, latest: { release: "1.1.0" } },
     {
@@ -152,7 +162,7 @@ export async function serve(told) {
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${server.address().port}`;
   return {
-    base, key,
+    base, key, demoKey:demoKeys.privateKey,
     runtime: (target, parts, feed = "runtime") => {
       for (const [name, data] of Object.entries(parts)) files["/" + feed + "/" + target + "/" + name] = data;
     },

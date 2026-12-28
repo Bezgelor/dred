@@ -89,7 +89,7 @@ export function pluginView(m: Manifest, view: View, render: () => void): HTMLEle
       case "show_account": await call("show_account", {project}); return;
       case "settings": show("settings"); return;
       case "install_runtime": return installHelper(project);
-      case "check_updates": await checkServer(true); await refreshApp(); return;
+      case "check_updates": await checkServer(m,true); await refreshApp(); return;
       case "export_report": await call("export_report", {project}); return;
     }
     const detail = op === "apply" ? status?.message : op === "run_build" ? status?.digest : "";
@@ -179,41 +179,54 @@ async function installHelper(project: string): Promise<void> {
 }
 
 interface Upgrade { current: string; package: { version: string; helper_size: number } }
-export let serverUpdate: Upgrade | null = null;
+const updates = new Map<string, Upgrade>();
+export const forgetUpdate = (project: string) => updates.delete(project);
+export const hasUpdate = (m: Manifest) => updates.has(m.project);
+export function canUpdate(m: Manifest): boolean {
+  const r = state.runtimes[m.project];
+  const offers = (c: Control): boolean => c.op === "check_updates" || c.children.some(offers);
+  return !!r?.ready && r.offered && m.views.some(v => v.body.some(offers));
+}
 
-export const localPlugin = () => state.plugins.find(p => p.enabled && p.manifest.service === "com.bezgelor.local");
-export async function checkServer(manual = false): Promise<void> {
-  const project = localPlugin()?.manifest.project;
-  if (!project) return;
+export async function checkServer(m: Manifest, manual = false): Promise<void> {
+  const project = m.project;
   try {
-    serverUpdate = await call<Upgrade | null>("check_server_update", {project});
-    if (manual && !serverUpdate) log("Your local server is up to date.", "ok");
+    const offer = await call<Upgrade | null>("check_server_update", {project});
+    if (!state.plugins.some(p => p.enabled && p.manifest.project === project && p.manifest.version === m.version)) return;
+    if (offer) updates.set(project, offer);
+    else {
+      forgetUpdate(project);
+      if (manual) log(m.name + " is up to date.", "ok");
+    }
   } catch (e) {
     if (manual) throw e;
-    log("Could not check for server updates. " + String(e), "err");
+    log("Could not check " + m.name + " for updates. " + String(e), "err");
   }
 }
 
-export function serverNotice(): HTMLElement | null {
-  if (!serverUpdate) return null;
-  const {current, package: next} = serverUpdate;
+export function serverNotice(m: Manifest): HTMLElement | null {
+  const offer = updates.get(m.project);
+  if (!offer) return null;
+  const {current, package: next} = offer;
   return el("div", "line", chip("Server update", "t-ok"),
-    el("span", "", `Server ${current} → ${next.version}`), el("span", "grow"),
-    button("Update server", "btn", updateServer));
+    el("span", "", `${m.name} ${current} → ${next.version}`), el("span", "grow"),
+    button("Update server", "btn", () => updateServer(m)));
 }
 
-export async function updateServer(): Promise<void> {
-  const reviewed = serverUpdate;
+export async function updateServer(m: Manifest): Promise<void> {
+  const project = m.project;
+  const reviewed = updates.get(project);
   if (!reviewed) return;
   const next = reviewed.package;
-  if (!await consent("Update server to " + next.version + "?", "Back up and update",
+  if (!await consent("Update " + m.name + " to " + next.version + "?", "Back up and update",
     note(`Installed ${reviewed.current} · Signed download · ${size(next.helper_size)}`),
     "Stop your server and any test world first. DRED will update a copy of your world and keep the previous server and saves. Make sure you have room for both copies.",
     "If preparation fails, the current version stays selected.")) return;
+  if (updates.get(project) !== reviewed) return;
   log("Preparing a copy of your local world for version " + next.version + "…");
-  await call("update_server", {project:localPlugin()?.manifest.project,reviewed});
-  serverUpdate = null;
-  resetLocal();
-  log("Updated server to " + next.version + ". The previous world is saved.", "ok");
+  await call("update_server", {project,reviewed});
+  forgetUpdate(project);
+  if (active === project) resetLocal();
+  log("Updated " + m.name + " to " + next.version + ". The previous world is saved.", "ok");
   await refreshApp();
 }

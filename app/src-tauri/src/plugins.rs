@@ -2,7 +2,7 @@
 use crate::{text, Answer, App};
 use dred_core::local::{Action, Runtime, Server, Status};
 use dred_core::plugins::{Change, Host, Manifest};
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 use tauri::async_runtime::Mutex;
 use tauri::{State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
@@ -11,25 +11,32 @@ use tauri_plugin_opener::OpenerExt;
 type Handle = Arc<std::sync::Mutex<Runtime>>;
 pub struct Plugins {
     pub host: Mutex<Host>,
-    bezgelor: Handle,
-    nexus: Handle,
+    running: std::sync::Mutex<HashMap<String, (Server, Handle)>>,
 }
 impl Plugins {
     pub fn new(host: Host) -> Self {
-        Self {
-            host: Mutex::new(host),
-            bezgelor: Default::default(),
-            nexus: Arc::new(std::sync::Mutex::new(Runtime::new(Server::Nexus))),
-        }
+        Self { host: Mutex::new(host), running: Default::default() }
     }
-    fn handle(&self, server: Server) -> Handle {
-        match server {
-            Server::Bezgelor => self.bezgelor.clone(),
-            Server::Nexus => self.nexus.clone(),
+    fn handle(&self, id: &str, server: &Server) -> Answer<Handle> {
+        let mut running = self.running.lock().map_err(text)?;
+        let (current, handle) = running
+            .entry(id.to_owned())
+            .or_insert_with(|| (server.clone(), Arc::new(std::sync::Mutex::new(Runtime::new(server.clone())))));
+        if current != server {
+            return Err("Server configuration changed. Restart DRED.".into());
         }
+        Ok(handle.clone())
     }
-    fn disconnect(&self, server: Server) -> Answer<()> {
-        self.handle(server).try_lock().map_err(|_| "Wait for the server to finish.")?.disconnect().map_err(text)
+    fn disconnect(&self, id: &str) -> Answer<()> {
+        let mut running = self.running.lock().map_err(text)?;
+        if let Some((_, handle)) = running.get(id) {
+            handle.try_lock().map_err(|_| "Wait for the server to finish.")?.disconnect().map_err(text)?;
+            running.remove(id);
+        }
+        Ok(())
+    }
+    fn snapshot(&self) -> Answer<Vec<(Server, Handle)>> {
+        Ok(self.running.lock().map_err(text)?.values().cloned().collect())
     }
     pub async fn withdraw(&self, id: &str, version: &str) -> Answer<()> {
         let mut host = self.host.lock().await;
@@ -38,7 +45,7 @@ impl Plugins {
         }
         host.withdraw(id, version).map_err(text)?;
         if let Some(server) = host.server(id) {
-            let runtime = self.handle(server);
+            let runtime = self.handle(id, &server)?;
             tauri::async_runtime::spawn_blocking(move || {
                 let mut service = runtime.lock().map_err(|_| "Could not stop Local Server.".to_string())?;
                 let result = service.shutdown(&server.root()).map_err(text);
@@ -51,8 +58,10 @@ impl Plugins {
         Ok(())
     }
     pub fn idle(&self) -> Answer<()> {
-        self.disconnect(Server::Bezgelor)?;
-        self.disconnect(Server::Nexus)
+        for (_, handle) in self.snapshot()? {
+            handle.try_lock().map_err(|_| "Wait for the server to finish.")?.disconnect().map_err(text)?;
+        }
+        Ok(())
     }
 }
 
@@ -63,17 +72,13 @@ pub async fn review_plugin(app: State<'_, App>, id: String, version: String) -> 
 #[tauri::command]
 pub async fn activate_plugin(app: State<'_, App>, manifest: Manifest) -> Answer<()> {
     let mut host = app.plugins.host.lock().await;
-    if let Some(server) = host.server(&manifest.project).or_else(|| manifest.server()) {
-        app.plugins.disconnect(server)?
-    }
+    app.plugins.disconnect(&manifest.project)?;
     host.activate(manifest).map_err(text)
 }
 #[tauri::command]
 pub async fn change_plugin(app: State<'_, App>, id: String, action: Change) -> Answer<()> {
     let mut host = app.plugins.host.lock().await;
-    if let Some(server) = host.server(&id) {
-        app.plugins.disconnect(server)?
-    }
+    app.plugins.disconnect(&id)?;
     host.change(&id, action).map_err(text)
 }
 
@@ -95,21 +100,20 @@ pub async fn local_action(
         .local(&project, serde_json::to_value(&action).map_err(text)?["op"].as_str().unwrap_or_default())
         .map_err(text)?;
     let selected = match action {
-        // Bezgelor remembers the client at setup and requires null for Play.
-        Action::Play if server == Server::Nexus => Some(app.manager.lock().await.client().map_err(text)?),
+        Action::Play if server.client_on_play => Some(app.manager.lock().await.client().map_err(text)?),
         Action::Setup | Action::CreateTest => Some(app.manager.lock().await.client().map_err(text)?),
         Action::InspectBuild => {
             let selected = window
                 .dialog()
                 .file()
                 .set_parent(&window)
-                .set_title("Select a local Bezgelor build")
+                .set_title("Select a local server build")
                 .blocking_pick_file();
             Some(selected.ok_or("No build selected.")?.into_path().map_err(text)?.canonicalize().map_err(text)?)
         }
         _ => None,
     };
-    let runtime = app.plugins.handle(server);
+    let runtime = app.plugins.handle(&project, &server)?;
     tauri::async_runtime::spawn_blocking(move || {
         let mut service = runtime.try_lock().map_err(|_| "Wait for the current operation.")?;
         let export = matches!(action, Action::Report);
@@ -123,21 +127,23 @@ pub async fn local_action(
 
 #[tauri::command]
 pub async fn export_report(window: WebviewWindow, project: String, app: State<'_, App>) -> Answer<()> {
-    app.plugins.host.lock().await.local(&project, "export_report").map_err(text)?;
+    let host = app.plugins.host.lock().await;
+    let server = host.local(&project, "export_report").map_err(text)?;
     let contents = app
         .plugins
-        .bezgelor
+        .handle(&project, &server)?
         .try_lock()
         .map_err(|_| "Wait for the current operation.")?
         .report()
         .map_err(text)?
         .to_owned();
+    drop(host);
     let file = window
         .dialog()
         .file()
         .set_parent(&window)
         .set_title("Save test report")
-        .set_file_name("Bezgelor-test.md")
+        .set_file_name(format!("{project}-test.md"))
         .add_filter("Markdown", &["md"])
         .blocking_save_file();
     if let Some(file) = file {
@@ -153,10 +159,7 @@ pub async fn export_report(window: WebviewWindow, project: String, app: State<'_
 #[tauri::command]
 pub async fn show_account(handle: tauri::AppHandle, project: String, app: State<'_, App>) -> Answer<()> {
     let server = app.plugins.host.lock().await.local(&project, "show_account").map_err(text)?;
-    let path = server.root().join("personal/Account.txt");
-    if server != Server::Nexus || !path.symlink_metadata().is_ok_and(|m| m.is_file()) {
-        return Err("Set up your local world first.".into());
-    }
+    let path = server.account_file().map_err(text)?;
     handle.opener().reveal_item_in_dir(path).map_err(text)
 }
 
@@ -173,7 +176,7 @@ pub async fn install_runtime(
 ) -> Answer<()> {
     let host = app.plugins.host.lock().await;
     let server = host.local(&project, "install_runtime").map_err(text)?;
-    app.plugins.disconnect(server)?;
+    app.plugins.disconnect(&project)?;
     server.install(&server.root(), reviewed).await.map_err(text)
 }
 
@@ -187,15 +190,14 @@ pub async fn check_server_update(project: String, app: State<'_, App>) -> Answer
 pub async fn update_server(project: String, app: State<'_, App>, reviewed: dred_core::local::Upgrade) -> Answer<()> {
     let host = app.plugins.host.lock().await;
     let server = host.local(&project, "check_updates").map_err(text)?;
-    app.plugins.disconnect(server)?;
+    app.plugins.disconnect(&project)?;
     server.upgrade(&server.root(), reviewed).await.map_err(text)
 }
 
 #[tauri::command]
 pub async fn stop_and_quit(handle: tauri::AppHandle, app: State<'_, App>) -> Answer<()> {
     let _host = app.plugins.host.lock().await;
-    for server in [Server::Bezgelor, Server::Nexus] {
-        let runtime = app.plugins.handle(server);
+    for (server, runtime) in app.plugins.snapshot()? {
         tauri::async_runtime::spawn_blocking(move || {
             runtime
                 .try_lock()

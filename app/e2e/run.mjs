@@ -241,6 +241,14 @@ async function walk() {
     server.runtime(target, { "manifest.json":manifest, "manifest.sig":crypto.sign(null,manifest,privateKey), [sum]:helper });
   };
   publishServer("1.2.9");
+  env.DRED_DEV_RUNTIME_BASE = server.base;
+  {
+    const helper = helpers.get("1.2.9");
+    const sum = crypto.createHash("sha256").update(helper).digest("hex");
+    const manifest = Buffer.from(JSON.stringify({project:"demo-world", target, protocol:1, version:"1.2.9", min_dred:"0.2.4",
+      client_build:16042, helper_sha256:sum, helper_size:helper.length}));
+    server.runtime(target, {"manifest.json":manifest, "manifest.sig":crypto.sign(null,manifest,server.demoKey), [sum]:helper}, "demo-world");
+  }
   {
     const nexus = crypto.generateKeyPairSync("ed25519");
     env.DRED_DEV_NEXUS_PUBLIC_KEY = nexus.publicKey.export({type:"spki",format:"der"}).subarray(-32).toString("base64");

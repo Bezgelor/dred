@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+
+	"dred/internal/catalog"
 )
 
 var runtimeDigest = regexp.MustCompile("^[0-9a-f]{64}$")
@@ -13,7 +15,7 @@ var runtimeDigest = regexp.MustCompile("^[0-9a-f]{64}$")
 // package files are public, never arbitrary files from a staging directory.
 func (s *Server) runtimeFile(w http.ResponseWriter, r *http.Request) {
 	service := r.PathValue("service")
-	if service != "bezgelor" && service != "nexus-forever" {
+	if !catalog.ValidProjectID(service) {
 		s.notFound(w, r)
 		return
 	}
@@ -22,7 +24,20 @@ func (s *Server) runtimeFile(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	root, err := os.OpenRoot(filepath.Join(s.cfg.DataDir, "runtimes", service, target))
+	// Earlier signed plugins use the two original feed locations. All new
+	// feeds must be explicitly promoted under published, away from staging.
+	base := filepath.Join(s.cfg.DataDir, "runtimes")
+	if service != "bezgelor" && service != "nexus-forever" {
+		base = filepath.Join(base, "published")
+	}
+	dir := filepath.Join(base, service)
+	for _, path := range []string{dir, filepath.Join(dir, target)} {
+		if info, err := os.Lstat(path); err != nil || !info.IsDir() {
+			s.notFound(w, r)
+			return
+		}
+	}
+	root, err := os.OpenRoot(filepath.Join(dir, target))
 	if err != nil {
 		s.notFound(w, r)
 		return

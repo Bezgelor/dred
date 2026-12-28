@@ -2,7 +2,7 @@
 #![cfg(all(debug_assertions, target_arch = "x86_64", any(windows, target_os = "linux")))]
 
 use base64::{engine::general_purpose::STANDARD, Engine};
-use dred_core::{fingerprint::sha256_hex, local};
+use dred_core::fingerprint::sha256_hex;
 use ed25519_dalek::{Signer, SigningKey};
 use std::{
     io::{BufRead, BufReader, Write},
@@ -65,9 +65,15 @@ async fn slow_runtime() {
         }
     });
     let dir = tempfile::tempdir().unwrap();
-    let offer = local::Server::Bezgelor.offer().await.unwrap();
+    let server = serde_json::from_str::<dred_core::plugins::Manifest>(include_str!(
+        "../../../scripts/plugins/bezgelor-server.json"
+    ))
+    .unwrap()
+    .server()
+    .unwrap();
+    let offer = server.offer().await.unwrap();
     let begin = Instant::now();
-    let result = local::Server::Bezgelor.install(dir.path(), offer).await;
+    let result = server.install(dir.path(), offer).await;
     println!("{target} {size} bytes at {rate} Mbps in {:?}: {result:?}", begin.elapsed());
     if result.is_err() {
         assert!(!dir.path().join("runtime").exists());

@@ -1,7 +1,7 @@
 //! Data-only plugins. The game installers never see these archives. Keep the
 //! original signed bytes to recheck grants even on an offline startup.
 use crate::api::{Client, Release};
-use crate::local::Server;
+use crate::local::{RuntimeSpec, Server};
 use crate::record::Keys;
 use crate::version::Version;
 use crate::{Error, Result};
@@ -15,9 +15,6 @@ use std::{
 };
 
 const MAX: u64 = 64 * 1024;
-pub const LOCAL: &str = "com.bezgelor.local";
-pub const NEXUS: &str = "com.nexusforever.local";
-
 fn refuse(reason: &str) -> Error {
     Error::Refused(reason.into())
 }
@@ -43,6 +40,8 @@ pub struct Manifest {
     icon: String,
     pub service: String,
     protocol: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    runtime: Option<RuntimeSpec>,
     views: Vec<View>,
     author: String,
     source: String,
@@ -89,35 +88,17 @@ impl Control {
     fn contains(&self, op: &str) -> bool {
         self.op == op || self.children.iter().any(|c| c.contains(op))
     }
-    fn valid(&self, service: &str, scope: &str, depth: usize) -> bool {
+    fn valid(&self, manifest: &Manifest, scope: &str, depth: usize) -> bool {
         if depth > 6
             || (!self.children.is_empty() && !matches!(self.kind.as_str(), "panel" | "row" | "fields" | "points"))
-            || !self.children.iter().all(|c| c.valid(service, scope, depth + 1))
+            || !self.children.iter().all(|c| c.valid(manifest, scope, depth + 1))
         {
             return false;
         }
         if matches!(self.kind.as_str(), "panel" | "row" | "text") {
             return self.op.is_empty();
         }
-        if service == NEXUS
-            && (scope != "personal"
-                || !matches!(
-                    self.op.as_str(),
-                    "" | "status"
-                        | "settings"
-                        | "show_account"
-                        | "play"
-                        | "install_runtime"
-                        | "setup"
-                        | "start"
-                        | "stop"
-                        | "backup"
-                        | "restore"
-                ))
-        {
-            return false;
-        }
-        if !matches!(service, LOCAL | NEXUS) {
+        if manifest.service.is_empty() || !manifest.permits(&self.op) {
             return false;
         }
         let test = scope == "test";
@@ -167,7 +148,7 @@ impl Control {
                             | "uninstall"
                     )
                 };
-                (known || (service == NEXUS && op == "show_account"))
+                (known || (!test && op == "show_account"))
                     && (!matches!(
                         op,
                         "setup"
@@ -217,10 +198,21 @@ fn valid_icon(icon: &str) -> bool {
 
 impl Manifest {
     pub fn server(&self) -> Option<Server> {
-        match self.service.as_str() {
-            LOCAL => Some(Server::Bezgelor),
-            NEXUS => Some(Server::Nexus),
-            _ => None,
+        Server::resolve(&self.project, &self.id, &self.service, self.runtime.as_ref())
+    }
+    fn permits(&self, op: &str) -> bool {
+        let has = |key: &str| self.permissions.iter().chain(&self.optional_permissions).any(|s| s == key);
+        match op {
+            "setup" | "create_test" => has("client.readSelected"),
+            "play" | "play_test" => {
+                has("launcher.local")
+                    && (op != "play" || !self.server().is_some_and(|s| s.client_on_play) || has("client.readSelected"))
+            }
+            "show_account" => has("account.reveal") || self.server().is_some_and(|server| server.legacy_account()),
+            "restore" | "backup" | "check_updates" => has("world.backup"),
+            "inspect_build" | "run_build" => has("build.runSelected"),
+            "report" | "export_report" => has("report.export"),
+            _ => true,
         }
     }
     fn declares(&self, op: &str) -> bool {
@@ -249,36 +241,48 @@ impl Manifest {
                     && ids.insert(&v.id)
                     && matches!(v.scope.as_str(), "personal" | "test")
                     && !v.body.is_empty()
-                    && v.body.iter().all(|c| c.valid(&self.service, &v.scope, 0))
+                    && v.body.iter().all(|c| c.valid(self, &v.scope, 0))
             })
         {
             return Err(refuse("This plugin has an invalid identity, screen, action, host API or platform."));
         }
-        match self.service.as_str() {
-            NEXUS
-                if cfg!(all(any(target_os = "linux", windows), target_arch = "x86_64"))
-                    && self.protocol == 1
-                    && self.views.iter().all(|v| v.scope == "personal")
-                    && (if self.declares("play") {
-                        self.permissions == ["client.readSelected", "runtime.manage", "world.backup", "launcher.local"]
-                    } else {
-                        self.permissions == ["client.readSelected", "runtime.manage", "world.backup"]
-                    })
-                    && self.optional_permissions.is_empty() =>
+        let bad_access = || refuse("Unknown service, protocol or access requested.");
+        if self.service.is_empty() {
+            return if self.protocol == 0
+                && self.runtime.is_none()
+                && self.permissions.is_empty()
+                && self.optional_permissions.is_empty()
+                && self.views.iter().all(|v| v.scope == "personal")
             {
                 Ok(())
-            }
-            LOCAL
-                if self.protocol == 1
-                    && self.permissions
-                        == ["client.readSelected", "runtime.manage", "world.backup", "launcher.local"]
-                    && self.optional_permissions == ["testWorld.manage", "build.runSelected", "report.export"] =>
-            {
-                Ok(())
-            }
-            "" if self.protocol == 0 && self.permissions.is_empty() && self.optional_permissions.is_empty() => Ok(()),
-            _ => Err(refuse("Unknown service, protocol or access requested.")),
+            } else {
+                Err(bad_access())
+            };
         }
+        let server = self.server().ok_or_else(bad_access)?;
+        let mut seen = std::collections::HashSet::new();
+        if self.protocol != 1
+            || !cfg!(all(any(target_os = "linux", windows), target_arch = "x86_64"))
+            || !self.permissions.iter().all(|p| {
+                seen.insert(p.as_str())
+                    && matches!(
+                        p.as_str(),
+                        "runtime.manage" | "launcher.local" | "world.backup" | "client.readSelected" | "account.reveal"
+                    )
+            })
+            || !seen.contains("runtime.manage")
+            || !self.optional_permissions.iter().all(|p| {
+                seen.insert(p.as_str())
+                    && matches!(p.as_str(), "testWorld.manage" | "build.runSelected" | "report.export")
+            })
+            || ((!self.optional_permissions.is_empty() || self.views.iter().any(|v| v.scope == "test"))
+                && !seen.contains("testWorld.manage"))
+            || (server.legacy_account() && !self.optional_permissions.is_empty())
+            || (self.runtime.is_some() && Version::parse(&self.min_dred) < Some(Version(0, 2, 4)))
+        {
+            return Err(bad_access());
+        }
+        Ok(())
     }
 }
 
@@ -466,7 +470,7 @@ impl Host {
         let mut saved = Saved { withdrawn: false, package, enabled: true, compact: false, previous: None };
         if self.path(id)?.try_exists()? {
             let (old, m) = self.read(id)?;
-            if m.service != reviewed.service || m.id != reviewed.id {
+            if m.service != reviewed.service || m.id != reviewed.id || m.server() != reviewed.server() {
                 return Err(refuse("Plugin identity or service changed. Remove the previous installation first."));
             }
             saved.previous = Some(m.version);
@@ -593,7 +597,7 @@ mod tests {
         m.permissions.pop();
         assert!(m.validate(&r).is_err());
         m.permissions.push("launcher.local".into());
-        m.service = LOCAL.into();
+        m.service = "com.bezgelor.local".into();
         assert!(m.validate(&r).is_err());
         m.service = "com.nexusforever.local".into();
         m.views[0].body.push(Control {
@@ -614,6 +618,7 @@ mod tests {
         value["project"] = "third-world".into();
         value["name"] = "Third World".into();
         value["service"] = "org.example.third.local".into();
+        value["permissions"].as_array_mut().unwrap().push("account.reveal".into());
         value["minDred"] = "0.2.4".into();
         value["runtime"] = serde_json::json!({
             "feed":"https://dred.bezgelor.com/runtimes/third-world",
@@ -651,12 +656,47 @@ mod tests {
     }
 
     #[test]
+    fn reject_invalid_runtime_grants() {
+        for (field, value) in [
+            ("publicKey", "bad"),
+            ("publicKey", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+            ("feed", "https://dred.bezgelor.com/runtimes/different"),
+            ("feed", "http://localhost/third-world"),
+            ("executable", "../other"),
+            ("executable", "lpt1"),
+            ("executable", "helper.exe"),
+            ("executable", "com1"),
+            ("executable", "con"),
+        ] {
+            let mut v = third_server();
+            v["runtime"][field] = value.into();
+            let (k, p) = signed(serde_json::from_value(v).unwrap(), "plugin.json");
+            assert!(p.verify(&k).is_err(), "{field} {value}");
+        }
+        let mut v = third_server();
+        v["runtime"]["command"] = "another".into();
+        assert!(serde_json::from_value::<Manifest>(v).is_err());
+        for grant in ["launcher.local", "account.reveal", "runtime.manage", "client.readSelected", "world.backup"] {
+            let mut m: Manifest = serde_json::from_value(third_server()).unwrap();
+            m.permissions.retain(|s| s != grant);
+            let (k, p) = signed(m, "plugin.json");
+            assert!(p.verify(&k).is_err(), "{grant}");
+        }
+    }
+
+    #[test]
     fn changing_a_panel_and_identity_needs_no_host_release() {
         let (keys, p) = package("bezgelor-server", "plugin.json", "1.0.0");
         let mut m = p.verify(&keys).unwrap();
         let mut r = p.release;
         m.id = "org.example.world".into();
         m.project = "other-world".into();
+        m.service = "org.example.world.local".into();
+        m.min_dred = "0.2.4".into();
+        r.min_dred = m.min_dred.clone();
+        let mut spec = third_server()["runtime"].clone();
+        spec["feed"] = "https://dred.bezgelor.com/runtimes/other-world".into();
+        m.runtime = Some(serde_json::from_value(spec).unwrap());
         m.name = "My world".into();
         assert!(valid_icon(&m.icon));
         assert!(!valid_icon("https://example.com/icon.png"));

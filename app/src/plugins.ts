@@ -1,11 +1,12 @@
 // Only the host supplies controls. A signed manifest contributes data, never HTML or code.
 import { $, el, button, chip, call, busy, log, show, openPage, refresh, checkApp, state, pickCategory, type Project, type Child } from "./main.js";
-import { pluginView, type View, localPlugin, resetLocal, checkServer, serverUpdate, updateServer, serverNotice } from "./local.js";
+import { pluginView, type View, canUpdate, resetLocal, checkServer, hasUpdate, forgetUpdate, updateServer, serverNotice } from "./local.js";
 
 export interface Manifest {
   author:string; source:string; removal:string;
   id: string; project: string; name: string; version: string; minDred: string;
   description: string; icon: string; views: View[]; service: string;
+  runtime?: {feed: string; publicKey: string; executable: string; clientOnPlay: boolean};
   permissions: string[]; optionalPermissions: string[];
 }
 export interface Installed {
@@ -16,6 +17,7 @@ const access: Record<string,string> = {
   "client.readSelected": "Read the game files you select to prepare server data.",
   "runtime.manage": "Install and run a verified server helper with your account’s rights.",
   "world.backup": "Create backups and restore your local world.",
+  "account.reveal": "Show your local account file in its folder.",
   "launcher.local": "Launch WildStar on this computer to play on your local server.",
   "testWorld.manage": "Create and reset a separate test world.",
   "build.runSelected": "Inspect a build you choose. Running it requires another confirmation.",
@@ -65,6 +67,8 @@ export async function install(id: string, version: string): Promise<void> {
   if (!await consent(`${m.name} ${version}`, label,
     el("p", "by", `${m.author} · DRED ${m.minDred}+ · Signed plugin`), el("p", "", m.description),
     el("div", "card", ...m.permissions.map(key => el("p", "", access[key]))),
+    m.runtime && el("div", "note", el("p", "", "Server downloads · " + m.runtime.feed),
+      el("p", "", "Verification key · " + m.runtime.publicKey)),
     el("p", "note", "Source · " + m.source),
     !!m.optionalPermissions.length && el("div", "note",
       "Developer tools run only when you use them. Installing this plugin starts no server.",
@@ -72,21 +76,18 @@ export async function install(id: string, version: string): Promise<void> {
   await call("activate_plugin", { manifest: m });
   log(`Installed ${m.name} ${version}.`, "ok");
   available.delete(id);
+  forgetUpdate(id);
   if (id === current) { tab = ""; resetLocal(); }
   await refresh();
   if (!previous) open(id);
 }
 
-const localEnabled = () => {
-  const p = localPlugin();
-  const r = p && state.runtimes[p.manifest.project];
-  return !!r?.ready && r.offered;
-};
-export const updateCount = () => available.size + Number(localEnabled() && !!serverUpdate);
+const servers = () => state.plugins.filter(p => p.enabled && canUpdate(p.manifest)).map(p => p.manifest);
+export const updateCount = () => available.size + servers().filter(hasUpdate).length;
 
 export async function checkUpdates(): Promise<void> {
   available.clear();
-  if (localEnabled()) await checkServer();
+  for (const m of servers()) await checkServer(m);
   for (const {manifest: m, channel} of state.plugins) {
     try {
       const {project, releases} = await call<{project:Project; releases: {version:string; state:string}[]}>("details", { id:m.project });
@@ -107,9 +108,9 @@ export async function updateAll(failed: string[]): Promise<void> {
     try { await install(id, version); }
     catch (e) { failed.push(`${id} · ${String(e)}`); }
   }
-  if (localEnabled() && serverUpdate) {
-    try { await updateServer(); }
-    catch (e) { failed.push("Server update · " + String(e)); }
+  for (const m of servers().filter(hasUpdate)) {
+    try { await updateServer(m); }
+    catch (e) { failed.push(m.name + " · " + String(e)); }
   }
 }
 
@@ -137,6 +138,7 @@ async function change(p: Installed, action: string): Promise<void> {
   if (action === "remove" && !await consent(`Remove ${m.name}?`, "Remove", m.removal)) return;
   await call("change_plugin", {id: m.project, action});
   if (action === "remove") available.delete(m.project);
+  if (action === "remove" || action === "disable") forgetUpdate(m.project);
   if (m.project === current) {
     if (action === "remove" || action === "disable") {
       if (!$("view-plugin").hidden) show("installed");
@@ -173,7 +175,7 @@ function row(p: Installed, settings: boolean): HTMLElement {
       !p.withdrawn && button(p.enabled ? "Disable" : "Enable", "btn ghost", () => change(p, p.enabled ? "disable" : "enable")),
       p.previous && button(`Roll back to ${p.previous}`, "btn ghost", () => install(id, p.previous!)),
       button("Remove", "btn ghost", () => change(p, "remove"))),
-    m.service === "com.bezgelor.local" && localEnabled() && serverNotice(),
+    p.enabled && canUpdate(m) && serverNotice(m),
     settings && !m.service && options(p));
 }
 
@@ -215,6 +217,6 @@ export function render(): void {
   const tabs = el("nav", "tabs", ...m.views.map(v => button(v.label, v.id === tab ? "on" : "", async () => { tab = v.id; render(); })));
   box.replaceChildren(el("div", "bar plugin-heading", el("h1", "", m.name), chip("DRED Plugin"), p.channel === "beta" && chip("Beta", "t-warn"), el("small", "dim", "v" + m.version)), tabs);
   if (tab === "settings") box.append(row(p, true));
-  else if (m.service === "com.bezgelor.local" && localEnabled() && serverUpdate) box.append(serverNotice()!);
+  else if (p.enabled && canUpdate(m) && hasUpdate(m)) box.append(serverNotice(m)!);
   box.append(pluginView(m, view, render));
 }
