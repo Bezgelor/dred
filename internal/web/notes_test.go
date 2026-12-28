@@ -115,6 +115,21 @@ func TestReleaseNotes(t *testing.T) {
 	if _, body = b.get("/release-notes"); !strings.Contains(body, "Desktop 0.2.3") || !strings.Contains(body, "NexusForever") {
 		t.Error("missing NexusForever notes")
 	}
+	if !strings.Contains(body, `id="website-0.2.9"`) || !strings.Contains(body, "dred-tbl") {
+		t.Error("missing Client Data submission notes")
+	}
+	if strings.Contains(body, `id="desktop-0.2.4"`) {
+		t.Error("Client Data desktop notes appeared before the update")
+	}
+	put("DRED_0.2.4_windows_x64-setup.exe", "windows")
+	put("DRED_0.2.4_linux_amd64.AppImage", "linux")
+	put("downloads.json", `{"version":"0.2.4","platforms":{"windows-x86_64":{"url":"/app/DRED_0.2.4_windows_x64-setup.exe"},"linux-x86_64":{"url":"/app/DRED_0.2.4_linux_amd64.AppImage"}}}`)
+	_, body = b.get("/release-notes?product=desktop")
+	for _, want := range []string{`id="desktop-0.2.4"`, "Client Data", "My Addons", "server plugins"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("desktop 0.2.4 notes missing %q", want)
+		}
+	}
 }
 
 func TestReleaseHistory(t *testing.T) {

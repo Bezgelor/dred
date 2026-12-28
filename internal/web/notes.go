@@ -16,6 +16,10 @@ type releaseNote struct {
 // Keep each list newest first. The website ships with the server. Desktop
 // releases appear only once the corresponding downloads are available.
 var websiteNotes = []releaseNote{
+	{"Website", "0.2.9", "2026-12-28", "Client Data in the catalogue", []string{
+		"Choose Client Data in Browse to find mods that change WildStar game tables. Each listing shows the required game build and DRED version.",
+		"Authors can use dred-tbl to compare an original table with an edited copy. Choose New Project → Client Data and upload the JSON patch. Keep the game files on your computer. Staff review each release before publication.",
+	}},
 	{"Website", "0.2.8", "2026-12-27", "NexusForever Server", []string{
 		"DRED now serves signed NexusForever Server packages for Windows and Linux. Each server project has its own download and signing key.",
 	}},
@@ -54,6 +58,11 @@ var websiteNotes = []releaseNote{
 }
 
 var desktopNotes = []releaseNote{
+	{"Desktop", "0.2.4", "2026-12-28", "Client Data and server plugins", []string{
+		"Open Browse and set Show to Client Data to find mods for WildStar build 16042. Close WildStar and its launcher before installing. Changes affect every launch from that game folder.",
+		"DRED backs up the original data and checks for conflicts. Use My Addons → Client Data to update, disable or remove a mod. You can restore the original files offline.",
+		"New server plugins that use the existing controls can now ship without a DRED update. Your existing server installations and worlds stay in place.",
+	}},
 	{"Desktop", "0.2.3", "2026-12-27", "NexusForever Server and sidebar tabs", []string{
 		"Install the optional NexusForever Server beta from Browse. Start a private world, launch WildStar and back up or restore your characters. Your Bezgelor world stays separate.",
 		"The selected sidebar tab now joins the panel it opens.",
