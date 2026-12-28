@@ -182,7 +182,7 @@ async function walk() {
   const manual = path.join(client, "version.dll");
   let modified;
   let tell;
-  let publishServer;
+  let publishServer, publishDemo;
   const server = await serve((m) => tell(m));
   const start = async (t) => void (tell = t);
   const on = async (m, exe) => {
@@ -211,6 +211,7 @@ async function walk() {
     if (m === "mod adopted") return assert.equal(fs.statSync(manual).mtimeMs, modified, "adoption replaced the DLL");
     if (m === "mod on") return assert.equal(fs.statSync(path.join(client, "version.dll")).size, 420000);
     if (m === "mod off") return assert(!has(client, "version.dll"), "a mod that is off is still in place");
+    if (m === "new demo") return publishDemo("1.2.10");
     if (m === "new server") return publishServer("1.2.10");
     if (m === "withdraw") return server.withdraw();
     if (m === "break files" || m === "mend files") return server.breakFiles(m === "break files");
@@ -242,13 +243,14 @@ async function walk() {
   };
   publishServer("1.2.9");
   env.DRED_DEV_RUNTIME_BASE = server.base;
-  {
-    const helper = helpers.get("1.2.9");
+  publishDemo = version => {
+    const helper = helpers.get(version);
     const sum = crypto.createHash("sha256").update(helper).digest("hex");
-    const manifest = Buffer.from(JSON.stringify({project:"demo-world", target, protocol:1, version:"1.2.9", min_dred:"0.2.4",
+    const manifest = Buffer.from(JSON.stringify({project:"demo-world", target, protocol:1, version, min_dred:"0.2.4",
       client_build:16042, helper_sha256:sum, helper_size:helper.length}));
     server.runtime(target, {"manifest.json":manifest, "manifest.sig":crypto.sign(null,manifest,server.demoKey), [sum]:helper}, "demo-world");
-  }
+  };
+  publishDemo("1.2.9");
   {
     const nexus = crypto.generateKeyPairSync("ed25519");
     env.DRED_DEV_NEXUS_PUBLIC_KEY = nexus.publicKey.export({type:"spki",format:"der"}).subarray(-32).toString("base64");

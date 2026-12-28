@@ -13,7 +13,8 @@ class WindowsPackageTests(unittest.TestCase):
         spec = json.loads(Path(__file__).parent.parent.joinpath("plugins/nexus-forever.json").read_text())
         self.assertIn("windows-x86_64", spec["targets"])
         self.assertIn("linux-x86_64", spec["targets"])
-        self.assertEqual("0.2.3", spec["minDred"])
+        self.assertEqual("0.2.4", spec["minDred"])
+        self.assertEqual("nexus-local", spec["runtime"]["executable"])
 
     def test_pack_once_and_extract_independent_files(self):
         with tempfile.TemporaryDirectory() as temp:

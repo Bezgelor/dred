@@ -93,7 +93,7 @@ export async function serve(told) {
   // Exercise a package-only UI change, without recompiling the host.
   const panel = JSON.parse(manifest);
   panel.views.push({id:"guide",label:"Handbook",scope:"personal",body:[{type:"text",label:"A page supplied by the package."}]});
-  add("bezgelor-server", panel.version, "beta", "2026-12-24T10:00:00Z", zip("plugin.json", JSON.stringify(panel)), "bezgelor-server.zip", {min_dred: "0.2.1"});
+  add("bezgelor-server", panel.version, "beta", "2026-12-24T10:00:00Z", zip("plugin.json", JSON.stringify(panel)), "bezgelor-server.zip", {min_dred: panel.minDred});
 
   const nexus = JSON.parse(fs.readFileSync(new URL("../../scripts/plugins/nexus-forever.json", import.meta.url)));
   add(nexus.project, nexus.version, "beta", "2026-12-26T10:00:00Z", zip("plugin.json", JSON.stringify(nexus)), "nexus.zip", {min_dred:nexus.minDred});
@@ -101,7 +101,7 @@ export async function serve(told) {
   const demoKeys = crypto.generateKeyPairSync("ed25519");
   const demo = {...JSON.parse(JSON.stringify(nexus).replaceAll("NexusForever", "Demo")),
     project:"demo-world", name:"Demo Server", id:"org.example.demo", service:"org.example.local", minDred:"0.2.4",
-    permissions:[...nexus.permissions, "account.reveal"],
+    permissions:nexus.permissions,
     runtime:{feed:"https://dred.bezgelor.com/runtimes/demo-world", executable:"demo-local", clientOnPlay:true,
       publicKey:demoKeys.publicKey.export({type:"spki",format:"der"}).subarray(-32).toString("base64")}};
   demo.views[0].body.push({type:"button",label:"Check updates",op:"check_updates"});

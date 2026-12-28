@@ -15,7 +15,7 @@ import (
 )
 
 func TestPluginRelease(t *testing.T) {
-	manifest, err := os.ReadFile("../../scripts/plugins/bezgelor-server.json")
+	manifest, err := os.ReadFile("../../scripts/plugins/legacy/bezgelor-server.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestPluginRelease(t *testing.T) {
 		}
 	}
 
-	nexus, err := os.ReadFile("../../scripts/plugins/nexus-forever.json")
+	nexus, err := os.ReadFile("../../scripts/plugins/legacy/nexus-forever.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,5 +136,44 @@ func TestPluginRelease(t *testing.T) {
 	project, err := a.store.Project(context.Background(), "bezgelor-server")
 	if err != nil || project.Name != "Private Worlds" || len(project.Owners) != 1 || project.Owners[0].ID != owner.ID {
 		t.Fatal("package rename did not preserve ownership and update the listing", err)
+	}
+}
+
+func TestDeclaredPluginRuntime(t *testing.T) {
+	a := newApp(t, nil)
+	owner := addLocal(t, a, "Kaihanga", "a-test-password")
+	_, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sg, err := signing.NewService(key, t.TempDir()+"/sign.log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sg.Close()
+	publish := func(m string) (bool, error) {
+		return plugins.Publish(context.Background(), a.store, a.blobs, a.now(), sg, owner, []byte(m))
+	}
+	for _, name := range []string{"nexus-forever", "bezgelor-server"} {
+		raw, err := os.ReadFile("../../scripts/plugins/" + name + ".json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := string(raw)
+		for before, after := range map[string]string{
+			"https://dred.bezgelor.com/runtimes/": "https://example.org/",
+			`"clientOnPlay":`:                     `"command":`,
+			`"publicKey": "`:                      `"publicKey": "bad`,
+			`"executable": "`:                     `"executable": "../`,
+			`"minDred": "0.2.4"`:                  `"minDred": "0.2.3"`,
+			"runtime.manage":                      "unknown",
+		} {
+			if _, err := publish(strings.Replace(m, before, after, 1)); err == nil {
+				t.Errorf("%s accepted %s", name, after)
+			}
+		}
+		if ok, err := publish(m); err != nil || !ok {
+			t.Fatalf("%s rejected: %v", name, err)
+		}
 	}
 }

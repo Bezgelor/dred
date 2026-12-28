@@ -88,8 +88,8 @@ export function pluginView(m: Manifest, view: View, render: () => void): HTMLEle
     switch (op) {
       case "show_account": await call("show_account", {project}); return;
       case "settings": show("settings"); return;
-      case "install_runtime": return installHelper(project);
-      case "check_updates": await checkServer(m,true); await refreshApp(); return;
+      case "install_runtime": return installHelper(m);
+      case "check_updates": await checkServer(m, true); await refreshApp(); return;
       case "export_report": await call("export_report", {project}); return;
     }
     const detail = op === "apply" ? status?.message : op === "run_build" ? status?.digest : "";
@@ -168,13 +168,13 @@ export function pluginView(m: Manifest, view: View, render: () => void): HTMLEle
   return box;
 }
 
-async function installHelper(project: string): Promise<void> {
+async function installHelper({project, name}: Manifest): Promise<void> {
   const reviewed = await call<{version:string; target:string; helper_size:number}>("runtime_offer", {project});
-  if (!await consent(`Server helper ${reviewed.version}`, "Install helper",
+  if (!await consent(`${name} helper ${reviewed.version}`, "Install helper",
       note(`${reviewed.target} · ${size(reviewed.helper_size)} · Signed server package`),
       "This program manages local worlds with your account’s rights. After installation, use Check status to prepare your world from the game files.")) return;
   await call("install_runtime", {project,reviewed});
-  log(`Installed the server helper ${reviewed.version}.`, "ok");
+  log(`Installed ${name} helper ${reviewed.version}.`, "ok");
   await refreshApp();
 }
 

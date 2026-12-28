@@ -1,50 +1,54 @@
-// Previously released, signed packages predate runtime declarations. Keep the
-// exact old identities, trust roots and world locations for offline installs.
-use super::Server;
-use base64::{engine::general_purpose::STANDARD as B64, Engine};
+// Frozen compatibility records for installed plugins and runtime signatures
+// issued before the project field existed. Never add new plugins to this file.
+use super::{Engine, RuntimeSpec, Server, B64};
+use serde::Deserialize;
+use std::{collections::HashMap, sync::LazyLock};
+
+#[derive(Deserialize)]
+struct Profile {
+    id: String,
+    service: String,
+    runtime: RuntimeSpec,
+    directory: String,
+    debug: String,
+}
+
+static PROFILES: LazyLock<HashMap<String, Profile>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("legacy.json")).expect("invalid bundled compatibility profiles")
+});
 
 impl Server {
     pub(crate) fn legacy_account(&self) -> bool {
         self.project.is_none() && self.client_on_play
     }
 }
-
 pub(super) fn reserved(project: &str, service: &str) -> bool {
-    matches!(project, "bezgelor-server" | "nexus-forever")
-        || matches!(service, "com.bezgelor.local" | "com.nexusforever.local")
+    PROFILES.contains_key(project)
+        || PROFILES.values().any(|p| p.service == service || p.runtime.feed.rsplit('/').next() == Some(project))
 }
 
-pub(super) fn resolve(project: &str, id: &str, service: &str) -> Option<Server> {
-    let (dir, executable, client_on_play, key, feed) = match (project, id, service) {
-        ("bezgelor-server", "com.bezgelor.bezgelor-server", "com.bezgelor.local") => (
-            "local-server",
-            "bezgelor-local",
-            false,
-            option_env!("DRED_RUNTIME_PUBLIC_KEY"),
-            option_env!("DRED_RUNTIME_FEED"),
-        ),
-        ("nexus-forever", "com.bezgelor.nexus-forever", "com.nexusforever.local") => {
-            ("nexus-forever", "nexus-local", true, option_env!("DRED_NEXUS_PUBLIC_KEY"), option_env!("DRED_NEXUS_FEED"))
-        }
-        _ => return None,
-    };
-    #[cfg(debug_assertions)]
-    let (key, feed) = {
-        let prefix = if client_on_play { "DRED_DEV_NEXUS" } else { "DRED_DEV_RUNTIME" };
-        (
-            std::env::var(format!("{prefix}_PUBLIC_KEY")).ok().or_else(|| key.map(String::from)),
-            std::env::var(format!("{prefix}_FEED")).ok().or_else(|| feed.map(String::from)),
-        )
-    };
-    #[cfg(not(debug_assertions))]
-    let feed = feed.map(String::from);
-    Some(Server {
+pub(super) fn resolve(project: &str, id: &str, service: &str, spec: Option<&RuntimeSpec>) -> Option<Server> {
+    let old = PROFILES.get(project)?;
+    if id != old.id || service != old.service || spec.is_some_and(|s| s != &old.runtime) {
+        return None;
+    }
+    let spec = spec.unwrap_or(&old.runtime);
+    let mut server = Server {
         project: None,
-        directory: dir.into(),
-        executable: executable.into(),
-        client_on_play,
-        key: key.and_then(|s| B64.decode(s).ok()?.try_into().ok()),
-        feed: feed
-            .filter(|s| s.starts_with("https://") || cfg!(debug_assertions) && s.starts_with("http://127.0.0.1:")),
-    })
+        directory: old.directory.clone().into(),
+        executable: spec.executable.clone(),
+        client_on_play: spec.client_on_play,
+        key: Some(B64.decode(&spec.public_key).ok()?.try_into().ok()?),
+        feed: Some(spec.feed.clone()),
+    };
+    if cfg!(debug_assertions) {
+        let prefix = format!("DRED_DEV_{}", old.debug);
+        if let Ok(key) = std::env::var(format!("{prefix}_PUBLIC_KEY")) {
+            server.key = B64.decode(key).ok().and_then(|k| k.try_into().ok());
+        }
+        if let Ok(feed) = std::env::var(format!("{prefix}_FEED")) {
+            server.feed = feed.starts_with("http://127.0.0.1:").then_some(feed);
+        }
+    }
+    Some(server)
 }

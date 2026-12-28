@@ -208,7 +208,10 @@ impl Manifest {
                 has("launcher.local")
                     && (op != "play" || !self.server().is_some_and(|s| s.client_on_play) || has("client.readSelected"))
             }
-            "show_account" => has("account.reveal") || self.server().is_some_and(|server| server.legacy_account()),
+            "show_account" => {
+                has("account.reveal")
+                    || self.runtime.is_none() && self.server().is_some_and(|server| server.legacy_account())
+            }
             "restore" | "backup" | "check_updates" => has("world.backup"),
             "inspect_build" | "run_build" => has("build.runSelected"),
             "report" | "export_report" => has("report.export"),
@@ -531,7 +534,7 @@ mod tests {
 
     fn package(id: &str, name: &str, version: &str) -> (Keys, Package) {
         let mut m: Manifest =
-            serde_json::from_str(include_str!("../../../scripts/plugins/bezgelor-server.json")).unwrap();
+            serde_json::from_str(include_str!("../../../scripts/plugins/legacy/bezgelor-server.json")).unwrap();
         m.version = version.into();
         if id != "bezgelor-server" {
             m.project = id.into();
@@ -590,7 +593,7 @@ mod tests {
     fn nexus_is_a_separate_service_with_only_personal_world_actions() {
         let (_, p) = package("nexus-forever", "plugin.json", "0.1.1");
         let mut m: Manifest =
-            serde_json::from_str(include_str!("../../../scripts/plugins/nexus-forever.json")).unwrap();
+            serde_json::from_str(include_str!("../../../scripts/plugins/legacy/nexus-forever.json")).unwrap();
         let mut r = p.release;
         r.min_dred = m.min_dred.clone();
         m.validate(&r).unwrap();
@@ -613,7 +616,7 @@ mod tests {
     }
     fn third_server() -> serde_json::Value {
         let mut value: serde_json::Value =
-            serde_json::from_str(include_str!("../../../scripts/plugins/nexus-forever.json")).unwrap();
+            serde_json::from_str(include_str!("../../../scripts/plugins/legacy/nexus-forever.json")).unwrap();
         value["id"] = "org.example.third".into();
         value["project"] = "third-world".into();
         value["name"] = "Third World".into();
@@ -638,7 +641,7 @@ mod tests {
         install(
             &mut host,
             signed(
-                serde_json::from_str(include_str!("../../../scripts/plugins/nexus-forever.json")).unwrap(),
+                serde_json::from_str(include_str!("../../../scripts/plugins/legacy/nexus-forever.json")).unwrap(),
                 "plugin.json",
             )
             .1,
@@ -653,6 +656,37 @@ mod tests {
         host.change("third-world", Change::Remove).unwrap();
         assert!(host.local("bezgelor-server", "start").unwrap().root().ends_with("local-server"));
         assert!(host.local("nexus-forever", "start").unwrap().root().ends_with("nexus-forever"));
+    }
+
+    #[test]
+    fn upgrade_and_rollback_keep_world_and_signing_identity() {
+        for (old, new) in [
+            (
+                include_str!("../../../scripts/plugins/legacy/bezgelor-server.json"),
+                include_str!("../../../scripts/plugins/bezgelor-server.json"),
+            ),
+            (
+                include_str!("../../../scripts/plugins/legacy/nexus-forever.json"),
+                include_str!("../../../scripts/plugins/nexus-forever.json"),
+            ),
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            let m: Manifest = serde_json::from_str(old).unwrap();
+            let project = m.project.clone();
+            let (keys, p) = signed(m, "plugin.json");
+            let mut host = Host::new(tmp.path(), keys, false);
+            install(&mut host, p);
+            let original = host.local(&project, "start").unwrap();
+            assert!(original.offered());
+            for raw in [new, old] {
+                install(&mut host, signed(serde_json::from_str(raw).unwrap(), "plugin.json").1);
+                assert_eq!(host.local(&project, "start").unwrap(), original);
+            }
+            let mut bad: serde_json::Value = serde_json::from_str(new).unwrap();
+            bad["runtime"]["publicKey"] = third_server()["runtime"]["publicKey"].clone();
+            let (k, p) = signed(serde_json::from_value(bad).unwrap(), "plugin.json");
+            assert!(p.verify(&k).is_err());
+        }
     }
 
     #[test]

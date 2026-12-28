@@ -22,8 +22,13 @@ fn main() {
             "stop" => running = false,
             "play" => {
                 assert!(running);
-                let nexus = std::env::current_dir().unwrap().components().any(|c| c.as_os_str() == "nexus-forever");
-                if nexus {
+                // The two fixture manifests with clientOnPlay must both receive
+                // the selected directory. The other helper remembers it at setup.
+                let receives_client = std::env::current_dir()
+                    .unwrap()
+                    .components()
+                    .any(|c| c.as_os_str() == "nexus-forever" || c.as_os_str() == "project-demo-world");
+                if receives_client {
                     let dir = std::path::Path::new(req["selected"].as_str().unwrap());
                     assert!(dir.join("WildStar64.exe").is_file());
                 } else {

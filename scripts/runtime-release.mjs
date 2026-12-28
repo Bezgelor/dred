@@ -8,7 +8,7 @@ function check(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-function manifest(target, version, bytes, service) {
+function manifest(target, version, bytes, service, plugin) {
   check(["linux-x86_64", "windows-x86_64"].includes(target), "Unknown runtime target");
   const number = "(0|[1-9][0-9]{0,8})";
   check(
@@ -16,9 +16,9 @@ function manifest(target, version, bytes, service) {
     "Expected major.minor.patch",
   );
   check(bytes.length > 0 && bytes.length <= 256 * 1024 ** 2, "Bad package size");
-  if (target === "linux-x86_64" && service === "nexus-forever") {
+  if (target === "linux-x86_64" && (service === "nexus-forever" || (plugin && bytes[0] === 35))) {
     const header = Buffer.from("#!/usr/bin/python3 -I\nPK\x03\x04");
-    check(bytes.subarray(0, header.length).equals(header), "Expected Linux NexusForever Python zipapp");
+    check(bytes.subarray(0, header.length).equals(header), "Expected Linux Python zipapp");
   } else if (target === "linux-x86_64") {
     check(
       bytes.length >= 20 &&
@@ -40,18 +40,31 @@ function manifest(target, version, bytes, service) {
     );
   }
   return {
+    ...(plugin && !["bezgelor-server","nexus-forever"].includes(service) ? {project:service} : {}),
     protocol: 1,
     target,
     version,
-    min_dred: service === "nexus-forever" ? "0.2.3" : "0.2.0",
+    min_dred: plugin?.minDred ?? (service === "nexus-forever" ? "0.2.3" : "0.2.0"),
     client_build: 16042,
     helper_sha256: createHash("sha256").update(bytes).digest("hex"),
     helper_size: bytes.length,
   };
 }
 
-export function stage(key, pin, version, linux, windows, out, service = "bezgelor") {
-  check(["bezgelor", "nexus-forever"].includes(service), "Unknown service");
+export function stage(key, pin, version, linux, windows, out, service = "bezgelor", plugin) {
+  if (plugin) {
+    const slug = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
+    const feed = service === "bezgelor-server" ? "bezgelor" : service;
+    const spec = plugin.runtime;
+    check(service === plugin.project && service !== "bezgelor" && slug.test(service) &&
+      plugin.kind === "plugin" && plugin.hostApi === 2 && plugin.protocol === 1 &&
+      spec?.feed === "https://dred.bezgelor.com/runtimes/" + feed && spec.publicKey === pin &&
+      plugin.permissions?.includes("runtime.manage") && typeof spec.clientOnPlay === "boolean" &&
+      typeof spec.executable === "string" && slug.test(spec.executable) &&
+      !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(spec.executable), "Invalid runtime declaration");
+    const match = /^(0|[1-9][0-9]{0,8})[.](0|[1-9][0-9]{0,8})[.](0|[1-9][0-9]{0,8})$/.exec(plugin.minDred);
+    check(match && (+match[1] > 0 || +match[2] > 2 || (+match[2] === 2 && +match[3] >= 4)), "Invalid minimum DRED version");
+  } else check(["bezgelor", "nexus-forever"].includes(service), "Unknown service");
   check(key.asymmetricKeyType === "ed25519", "Expected an Ed25519 key");
   const pub = createPublicKey(key);
   check(
@@ -66,7 +79,7 @@ export function stage(key, pin, version, linux, windows, out, service = "bezgelo
     const info = lstatSync(file);
     check(info.isFile() && info.size <= 256 * 1024 ** 2, "Expected a regular package up to 256 MiB");
     const bytes = readFileSync(file);
-    const offer = manifest(target, version, bytes, service);
+    const offer = manifest(target, version, bytes, service, plugin);
     const json = Buffer.from(JSON.stringify(offer));
     const signature = sign(null, json, key);
     check(verify(null, json, pub, signature), "Runtime signature did not verify");
@@ -86,7 +99,10 @@ export function stage(key, pin, version, linux, windows, out, service = "bezgelo
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [keyPath, version, linux, windows, out] = process.argv.slice(2);
-  const service = process.env.DRED_RUNTIME_SERVICE ?? "bezgelor";
+  const path = process.env.DRED_RUNTIME_PLUGIN;
+  const plugin = path ? JSON.parse(readFileSync(path, "utf8")) : undefined;
+  if (path) check(plugin?.runtime && plugin.project && !process.env.DRED_RUNTIME_SERVICE, "Choose one plugin manifest");
+  const service = plugin?.project ?? process.env.DRED_RUNTIME_SERVICE ?? "bezgelor";
   const pin = service === "nexus-forever" ? process.env.DRED_NEXUS_PUBLIC_KEY : process.env.DRED_RUNTIME_PUBLIC_KEY;
   if (service === "nexus-forever") {
     check(pin && pin !== process.env.DRED_RUNTIME_PUBLIC_KEY, "Set a dedicated DRED_NEXUS_PUBLIC_KEY");
@@ -99,5 +115,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   check(pem.toString().startsWith("-----BEGIN ENCRYPTED PRIVATE KEY-----"), "Use an encrypted PKCS#8 key");
   check(!process.stdin.isTTY, "Pipe the passphrase from a secret manager");
   const passphrase = readFileSync(0, "utf8").replace(/\r?\n$/, "");
-  stage(createPrivateKey({ key: pem, passphrase }), pin, version, linux, windows, out, service);
+  stage(createPrivateKey({ key: pem, passphrase }), pin, version, linux, windows, out, service, plugin);
 }

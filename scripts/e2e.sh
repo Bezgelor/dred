@@ -395,8 +395,8 @@ NEXT=$(( $(date +%s) + 30 ))
 ok "2-step: a second sign-in waits for the code, then is in"
 
 # A desktop plugin shares project discovery, but an old app must not fetch its zip.
-"$BIN/dred" publish-plugin -owner stub:1001 -config "$WORK/dred.json" "$(dirname "$0")/plugins/bezgelor-server.json" | grep -q 'Plugin published' || fail "plugin publish"
-"$BIN/dred" publish-plugin -owner stub:1001 -config "$WORK/dred.json" "$(dirname "$0")/plugins/bezgelor-server.json" | grep -q 'already listed' || fail "plugin duplicate"
+"$BIN/dred" publish-plugin -owner stub:1001 -config "$WORK/dred.json" "$(dirname "$0")/plugins/legacy/bezgelor-server.json" | grep -q 'Plugin published' || fail "plugin publish"
+"$BIN/dred" publish-plugin -owner stub:1001 -config "$WORK/dred.json" "$(dirname "$0")/plugins/legacy/bezgelor-server.json" | grep -q 'already listed' || fail "plugin duplicate"
 c "$DRED/api/v1/projects?kind=plugin&api=16" | grep -q '"id": "bezgelor-server"' || fail "plugin discovery"
 PLUGIN="$DRED/p/bezgelor-server/v/1.0.1/download"
 [ "$(code -A dred-app/0.1.2 "$PLUGIN")" = 426 ] || fail "old app downloaded a plugin"

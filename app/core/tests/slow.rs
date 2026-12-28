@@ -66,7 +66,7 @@ async fn slow_runtime() {
     });
     let dir = tempfile::tempdir().unwrap();
     let server = serde_json::from_str::<dred_core::plugins::Manifest>(include_str!(
-        "../../../scripts/plugins/bezgelor-server.json"
+        "../../../scripts/plugins/legacy/bezgelor-server.json"
     ))
     .unwrap()
     .server()

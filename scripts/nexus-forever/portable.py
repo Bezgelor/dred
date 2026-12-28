@@ -9,7 +9,7 @@ import sys
 from zipfile import ZipFile, ZIP_DEFLATED
 
 def package(launcher, kit, dest):
-    project = json.loads(Path(__file__).parents[1].joinpath('plugins/nexus-forever.json').read_bytes())
+    project = json.loads(Path(__file__).parents[1].joinpath('plugins/legacy/nexus-forever.json').read_bytes())
     saved = json.loads((kit/'profile/plugins/plugin-nexus-forever.json').read_bytes())['package']
     release = saved['release']
     plugin = base64.b64decode(saved['bytes'], validate=True)

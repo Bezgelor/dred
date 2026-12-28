@@ -582,6 +582,14 @@ async function plugins() {
   check((await action("bezgelor-server","status")).status.version === "1.2.10","wrong original runtime");
   check(await action("demo-world","create_test").then(() => false, () => true),"undeclared developer action");
   await action("demo-world","stop");
+  await tell("new demo");
+  byId("check").click();
+  (await until("demo update discovered", () => view("Update server"))).click();
+  const approveDemo = await until("review demo update", () => button("dialog","Back up and update"));
+  check(approveDemo.closest("dialog").textContent.includes("Demo Server"),"wrong server named in review");
+  approveDemo.click();
+  await until("demo update applied", () => !view("Update server") && view("Check status"));
+  check((await action("demo-world","status")).status.version === "1.2.10","demo update failed");
   view("Settings").click();
   view("Remove").click();
   (await until("remove demo", () => button("dialog","Remove"))).click();

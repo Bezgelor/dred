@@ -30,7 +30,7 @@ pids+=("$!")
 for _ in {1..100}; do [[ -S "$work/signer.sock" ]] && break; sleep 0.1; done
 "${site[@]}" migrate -config "$work/site.json"
 openssl rand -hex 24 | "${site[@]}" user add-local -config "$work/site.json" kaihanga
-"${site[@]}" publish-plugin -owner local:kaihanga -config "$work/site.json" "$(dirname "$0")/plugins/bezgelor-server.json"
+"${site[@]}" publish-plugin -owner local:kaihanga -config "$work/site.json" "$(dirname "$0")/plugins/legacy/bezgelor-server.json"
 "${site[@]}" serve -config "$work/site.json" > "$work/site.log" 2>&1 &
 pids+=("$!")
 for _ in {1..100}; do

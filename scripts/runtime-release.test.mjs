@@ -29,6 +29,21 @@ test("both runtime offers pin their exact platform, version, bytes and signer", 
   assert.throws(() => stage(privateKey, "wrong", "1.2.3", linux, windows, out), /Wrong runtime key/);
   assert.throws(() => stage(privateKey, pin, "1.2.3", windows, linux, out), /Linux/);
   assert.throws(() => stage(privateKey, pin, "1.2.03", linux, windows, out), /major/);
+  const plugin = {project:"demo",kind:"plugin",hostApi:2,protocol:1,minDred:"0.2.4",permissions:["runtime.manage"],
+    runtime:{publicKey:pin,feed:"https://dred.bezgelor.com/runtimes/demo",executable:"demo-local",clientOnPlay:false}};
+  const generic = join(dir,"demo");
+  const prepare = m => stage(privateKey,pin,"2.0.0",linux,windows,generic,"demo",m);
+  assert.throws(() => prepare({...plugin,project:"other"}), /runtime declaration/);
+  assert.throws(() => prepare({...plugin,minDred:"0.2.3"}), /minimum/);
+  assert.throws(() => prepare({...plugin,runtime:{...plugin.runtime,publicKey:"wrong"}}), /runtime declaration/);
+  prepare(plugin);
+  for (const os of ["windows","linux"]) {
+    const active = join(generic, os + "-x86_64", "active");
+    const bytes = readFileSync(join(active,"manifest.json"));
+    assert.equal(JSON.parse(bytes).project, "demo");
+    assert.equal(JSON.parse(bytes).min_dred, "0.2.4");
+    assert.ok(verify(null,bytes,publicKey,readFileSync(join(active,"manifest.sig"))));
+  }
   const keyPath = join(dir, "test.pem");
   const passphrase = "temporary test key";
   writeFileSync(

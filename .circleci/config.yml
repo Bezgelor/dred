@@ -66,13 +66,6 @@ jobs:
       image: windows-server-2022-gui:2026.10.2
       shell: powershell.exe -ExecutionPolicy Bypass
     resource_class: windows.medium
-    # Both desktop jobs use the same origin. Downloads stay disabled
-    # until a matching public verification key is pinned at build time.
-    environment:
-      DRED_RUNTIME_PUBLIC_KEY: &runtime_public_key "j736aTSl0W3OZe77hyADEv6OeqpwesUYtNctLLlu6yY="
-      DRED_NEXUS_PUBLIC_KEY: &nexus_public_key "7bYy6mj77J7pFnCq8lob3WafQptOFykoybJh0AxYQFU="
-      DRED_NEXUS_FEED: &nexus_feed "https://dred.bezgelor.com/runtimes/nexus-forever"
-      DRED_RUNTIME_FEED: &runtime_feed "https://dred.bezgelor.com/runtimes/bezgelor"
     working_directory: ~/dred
     steps:
       - checkout
@@ -166,10 +159,6 @@ jobs:
     environment:
       DEBIAN_FRONTEND: noninteractive
       APPIMAGE_EXTRACT_AND_RUN: "1"
-      DRED_RUNTIME_PUBLIC_KEY: *runtime_public_key
-      DRED_NEXUS_PUBLIC_KEY: *nexus_public_key
-      DRED_NEXUS_FEED: *nexus_feed
-      DRED_RUNTIME_FEED: *runtime_feed
     steps:
       - run:
           name: System packages

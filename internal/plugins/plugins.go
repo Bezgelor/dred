@@ -26,6 +26,10 @@ func Publish(ctx context.Context, st catalog.Store, blobs *blob.Store, now time.
 		return false, errors.New("plugin manifest too large")
 	}
 	var m struct {
+		Service                                                                                              string
+		Protocol                                                                                             int
+		Runtime                                                                                              json.RawMessage
+		Permissions                                                                                          []string
 		Project, Name, Author, Description, Overview, Version, MinDred, License, Source, Changelog, Kind, ID string
 		HostAPI                                                                                              int
 		Views                                                                                                []json.RawMessage
@@ -41,7 +45,11 @@ func Publish(ctx context.Context, st catalog.Store, blobs *blob.Store, now time.
 	if err != nil {
 		return false, err
 	}
-	if _, err = catalog.ParseVersion(m.MinDred); err != nil {
+	minVersion, err := catalog.ParseVersion(m.MinDred)
+	if err != nil {
+		return false, err
+	}
+	if err := checkRuntime(m.Runtime, m.Project, m.Service, m.Protocol, minVersion, m.Permissions); err != nil {
 		return false, err
 	}
 	var buf bytes.Buffer

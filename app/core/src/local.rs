@@ -54,10 +54,12 @@ fn slug(name: &str) -> bool {
 }
 impl Server {
     pub(crate) fn resolve(project: &str, id: &str, service: &str, spec: Option<&RuntimeSpec>) -> Option<Self> {
-        let Some(spec) = spec else { return legacy::resolve(project, id, service) };
+        if legacy::reserved(project, service) {
+            return legacy::resolve(project, id, service, spec);
+        }
+        let spec = spec?;
         let exe = &spec.executable;
-        if legacy::reserved(project, service)
-            || !slug(project)
+        if !slug(project)
             || !slug(exe)
             || matches!(exe.as_str(), "con" | "aux" | "prn" | "nul")
             || (exe.len() == 4
@@ -704,10 +706,37 @@ mod tests {
 
     fn legacy(project: &str) -> Server {
         let json = match project {
-            "bezgelor-server" => include_str!("../../../scripts/plugins/bezgelor-server.json"),
-            _ => include_str!("../../../scripts/plugins/nexus-forever.json"),
+            "bezgelor-server" => include_str!("../../../scripts/plugins/legacy/bezgelor-server.json"),
+            _ => include_str!("../../../scripts/plugins/legacy/nexus-forever.json"),
         };
         serde_json::from_str::<crate::plugins::Manifest>(json).unwrap().server().unwrap()
+    }
+
+    #[test]
+    fn signed_packages_require_the_correct_project_even_if_the_key_matches() {
+        let key = SigningKey::from_bytes(&[44; 32]);
+        let spec = RuntimeSpec {
+            feed: "https://dred.bezgelor.com/runtimes/third-world".into(),
+            executable: "third-local".into(),
+            public_key: B64.encode(key.verifying_key().to_bytes()),
+            client_on_play: false,
+        };
+        let server = Server::resolve("third-world", "org.example.third", "org.example.local", Some(&spec)).unwrap();
+        for project in [None, Some("wrong"), Some("third-world")] {
+            let data = serde_json::to_vec(&Distribution {
+                project: project.map(String::from),
+                protocol: 1,
+                version: "1.0.0".into(),
+                target: target(),
+                min_dred: "0.2.4".into(),
+                client_build: 16042,
+                helper_sha256: "a".repeat(64),
+                helper_size: 4,
+            })
+            .unwrap();
+            let sig = key.sign(&data).to_bytes();
+            assert_eq!(server.authenticate(&data, &sig, server.key).is_ok(), project == Some("third-world"));
+        }
     }
 
     #[test]

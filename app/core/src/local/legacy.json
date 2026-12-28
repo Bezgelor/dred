@@ -1,0 +1,26 @@
+{
+  "bezgelor-server": {
+    "id": "com.bezgelor.bezgelor-server",
+    "service": "com.bezgelor.local",
+    "runtime": {
+      "feed": "https://dred.bezgelor.com/runtimes/bezgelor",
+      "publicKey": "j736aTSl0W3OZe77hyADEv6OeqpwesUYtNctLLlu6yY=",
+      "executable": "bezgelor-local",
+      "clientOnPlay": false
+    },
+    "directory": "local-server",
+    "debug": "RUNTIME"
+  },
+  "nexus-forever": {
+    "id": "com.bezgelor.nexus-forever",
+    "service": "com.nexusforever.local",
+    "runtime": {
+      "feed": "https://dred.bezgelor.com/runtimes/nexus-forever",
+      "publicKey": "7bYy6mj77J7pFnCq8lob3WafQptOFykoybJh0AxYQFU=",
+      "executable": "nexus-local",
+      "clientOnPlay": true
+    },
+    "directory": "nexus-forever",
+    "debug": "NEXUS"
+  }
+}

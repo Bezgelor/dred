@@ -2,8 +2,8 @@
 //! only passes the UI's requests in and the results out.
 //!
 //! Its rules (spec 6.3): it writes only inside the addons folder it was given and
-//! its own data folder, never runs anything it downloads, and checks the signed
-//! release record and the file hash before it extracts anything.
+//! its own data folder, and checks signed records and file hashes. Native
+//! services run only through the separate verified plugin runtime path.
 
 pub mod api;
 pub mod archive;
