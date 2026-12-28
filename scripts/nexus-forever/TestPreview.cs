@@ -14,7 +14,10 @@ static class TestPreview {
         using (var c = new WebClient { Proxy=null }) {
             string path = host + "/api/v1/projects";
             if (!c.DownloadString(path+"?kind=plugin").Contains("NexusForever Server")) return 4;
-            dynamic release=json.DeserializeObject(c.DownloadString(path+"/nexus-forever/releases/0.1.1"));
+            dynamic project=json.DeserializeObject(c.DownloadString(path+"/nexus-forever"));
+            string beta=project["latest"]["beta"];
+            dynamic release=json.DeserializeObject(c.DownloadString(path+"/nexus-forever/releases/"+beta));
+            if ((string)release["version"] != beta) return 9;
             if (c.DownloadData((string)release["file"]["url"]).Length!=(int)release["file"]["size"]) return 5;
             dynamic manifest=json.DeserializeObject(c.DownloadString(feed+"manifest.json"));
             if (c.DownloadData(feed+"manifest.sig").Length!=64) return 6;

@@ -14,6 +14,24 @@ jobs:
       - run: node --test scripts/runtime-release.test.mjs
       - run: go test ./internal/plugins ./internal/web
       - run: python3 -m unittest discover -s scripts/nexus-forever -p test_package.py
+  portable:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Try the one-file launcher with a disposable catalogue
+        working-directory: scripts/nexus-forever
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $csc = "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+          & $csc /nologo /platform:x64 /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PrivatePreview.cs
+          & $csc /nologo /platform:x64 /r:System.Web.Extensions.dll /r:Microsoft.CSharp.dll TestPreview.cs
+          node private-kit.mjs TestPreview.exe PrivatePreview.exe kit
+          python portable.py PrivatePreview.exe kit Check.exe
+          ./Check.exe
+          Get-FileHash PrivatePreview.exe | Format-List
   desktop:
     strategy:
       fail-fast: false

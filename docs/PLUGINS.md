@@ -83,19 +83,20 @@ The test branch uses these identities for DRED-maintained integrations.
 | Service ID | `com.bezgelor.local` | `com.nexusforever.local` |
 | Runtime feed path | `/runtimes/bezgelor/` | `/runtimes/nexus-forever/` |
 
-The [NexusForever manifest](../scripts/plugins/nexus-forever.json) targets
-Windows and Linux x86-64 and requires the DRED 0.2.3 test build. The
-private preview has a dedicated runtime verification key. Its listing and
-runtime feed are still unpublished.
+The [NexusForever manifest](../scripts/plugins/nexus-forever.json) on this
+branch targets Windows and Linux x86-64 and requires DRED 0.2.4. The
+original plugin works on 0.2.3. Both versions use the same runtime
+verification key and world directory.
 See the [build and test guide](../scripts/nexus-forever/README.md).
 
 ### Shared controls and separate data
 
 Both plugins use the signed catalogue, permission prompts, version checks,
 installation, updates, removal, tab renderer and supervised control pipe.
-The service determines the runtime key, feed, executable and data root.
+The [signed runtime declaration](PLUGIN-HOST.md#adding-another-server)
+supplies the key, feed and executable basename. DRED assigns the data root.
 The signed view can request actions from its service. It cannot provide
-a shell command, direct a request to another service or pick an executable.
+a shell command, redirect an operation to another service or select a local program.
 The desktop walkthrough exercises both plugins on Linux and Windows.
 
 NexusForever exposes setup, start, status, local login, stop, backup and restore. Its

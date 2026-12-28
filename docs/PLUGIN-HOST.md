@@ -1,8 +1,8 @@
 # Testing the DRED plugin host
 
-DRED 0.2.1 implements version 2 of the [plugin design](PLUGINS.md). [Bezgelor Server](LOCAL-SERVER.md) is the first catalogue entry. The desktop extension and the native Bezgelor server have separate installation steps. A clean DRED profile has neither.
+The 0.2.4 test branch adds runtime declarations to host API 2. A new server that uses the existing controls and protocol can ship as a reviewed plugin and signed runtime. A new host capability still needs a desktop change.
 
-For the separate NexusForever Server Windows and Linux preview on the 0.2.3 test branch, see the [private build and test guide](../scripts/nexus-forever/README.md).
+A clean profile starts with no server installed. See the [Bezgelor guide](LOCAL-SERVER.md) and the [NexusForever build and test guide](../scripts/nexus-forever/README.md).
 
 ## Try the catalogue
 
@@ -59,6 +59,35 @@ The host renders plain text and controls. It checks service, protocol, operation
 
 DRED stores the original signed package and settings under its per-user plugins directory. Offline loading rechecks the signature and package. An update or rollback goes through review again. Rollback needs the previous version to remain published. A known withdrawal disables the installed copy across restarts. Manual **Update all** asks before each plugin. Background checks leave plugin updates for the player to review.
 
+## Adding another server
+
+Start with the [NexusForever manifest](../scripts/plugins/nexus-forever.json). Choose a unique project, plugin ID and service. Declare `hostApi` 2, `protocol` 1, `minDred` 0.2.4 or later, and only the targets you tested. For example, a project named `demo-world` would include these fields.
+
+```json
+{
+  "service": "org.example.world",
+  "runtime": {
+    "feed": "https://dred.bezgelor.com/runtimes/demo-world",
+    "publicKey": "<base64 of the 32-byte Ed25519 public key>",
+    "executable": "demo-local",
+    "clientOnPlay": true
+  }
+}
+```
+
+- Use the exact project ID for the final feed segment. Put public files in `<data_dir>/runtimes/published/<project>/<target>/`. Keep private staging directories outside `published`. A project never selects a local path or an arbitrary download origin.
+- Use lowercase ASCII letters, digits and interior hyphens for the executable basename. DRED adds the Windows extension and supplies the arguments. The per-user storage path is `plugin-worlds/project-<project>`. Removing the plugin leaves this directory in place.
+- Set `clientOnPlay` when the helper needs the selected client directory on Play. Request `runtime.manage`, plus `client.readSelected` for setup or passing the client directory, `launcher.local` for play, `world.backup` for backup, restore or runtime upgrades, and `account.reveal` for showing the account file. Declare only the operations the helper supports. In particular, add `check_updates` only after testing the helper's stopped-world migration and recovery path.
+- Use the test scope and `testWorld.manage` for developer tools. Selected builds require `build.runSelected` and report access requires `report.export`. The host checks the signed controls and permissions on every request. The native helper runs with the player's operating system rights. Review its source and packages accordingly.
+- Sign the plugin through the existing administrator publication command. Independently confirm the runtime key with the maintainer. For new projects set `DRED_RUNTIME_PLUGIN` to the reviewed JSON path and `DRED_RUNTIME_PUBLIC_KEY` to the confirmed pin before running the staging command below. Leave `DRED_RUNTIME_SERVICE` unset. The signer includes the project ID in each runtime offer. The app verifies this ID even when two offers use the same key.
+- Test with throwaway keys on an isolated profile. A debug app can use `DRED_DEV_RUNTIME_BASE=http://127.0.0.1:PORT` to serve new projects under `/<project>/<target>/`. The desktop walkthrough exercises this against a third plugin. Check activation, launch, update, refusal of undeclared actions and removal before promotion.
+
+Keep the service, key, executable, feed and launch policy stable across plugin updates. The host rejects a change to the binding. Key rotation requires a separate migration plan for already installed worlds.
+
+### Compatibility with existing worlds
+
+[Compatibility profiles](../app/core/src/local/legacy.json) preserve the two original identities, directories, signing pins and feed paths. These packages predate the project field in signed offers. The existing feeds remain in `runtimes/bezgelor` and `runtimes/nexus-forever`. Their [earlier plugin releases](../scripts/plugins/legacy/) remain useful as offline upgrade and rollback fixtures. New projects need no profile entry.
+
 ## Native service handoff
 
 The [Bezgelor package](https://github.com/Bezgelor/bezgelor/issues/3561)
@@ -75,15 +104,11 @@ a game protocol test can establish that a character can log in. The
 simulated helper in the desktop walk additionally offers scenario, build
 comparison and character actions that the native package does not implement.
 
-A distribution build can pin `DRED_RUNTIME_FEED` (HTTPS base URL) and `DRED_RUNTIME_PUBLIC_KEY` (base64 Ed25519 public key) **at compile time**. Without a pin and a feed DRED offers no download. No plugin can supply either value. Debug builds can use `DRED_DEV_RUNTIME_FEED` on HTTP loopback and `DRED_DEV_RUNTIME_PUBLIC_KEY` at runtime.
-
-The NexusForever service uses `DRED_NEXUS_FEED` and `DRED_NEXUS_PUBLIC_KEY`.
-Debug builds can use `DRED_DEV_NEXUS_FEED` and `DRED_DEV_NEXUS_PUBLIC_KEY`.
-Each verifier uses only its own key.
+Debug previews for the two original feeds can override the key and HTTP loopback address with `DRED_DEV_RUNTIME_PUBLIC_KEY` and `DRED_DEV_RUNTIME_FEED` for Bezgelor, or `DRED_DEV_NEXUS_PUBLIC_KEY` and `DRED_DEV_NEXUS_FEED` for NexusForever.
 
 For each target, serve three objects below the feed root and target directory, for example `linux-x86_64/`.
 
-- `manifest.json` contains protocol 1, version, target, min_dred, client_build 16042, helper_size and helper_sha256. See [Distribution](../app/core/src/local.rs).
+- `manifest.json` contains project (new feeds), protocol 1, version, target, min_dred, client_build 16042, helper_size and helper_sha256. See [Distribution](../app/core/src/local.rs).
 - `manifest.sig` is a raw 64-byte Ed25519 signature over the exact JSON bytes.
 - The hex digest names the helper executable. DRED verifies it in staging before activation and again before execution. In the Windows and Linux proofs, the executable includes the server payload. Its digest covers both the supervisor and the archive.
 
@@ -105,20 +130,20 @@ when provisioning a new feed.
    release signer sign the exact manifest bytes with a dedicated runtime key.
    Keep the private key separate from the download host, developer builds,
    catalogue keys and Praeco. The desktop trusts one key per native service.
-   A replacement key requires a desktop update. Provide a tested recovery
+   Keep the public pin stable. Provide a tested recovery
    procedure before enabling public distribution.
 3. Stage the digest-named package first. Publish the manifest and signature
    together under the target directory. Serve directly over HTTPS without
    redirects. Cache immutable packages by digest and revalidate the manifest
    and signature. Keep the previous package available during upgrades.
-4. Build the desktop release with the public key and feed URL above. Exercise
+4. Install the reviewed plugin on a compatible desktop build. Exercise
    install, launch, shutdown, update and a failed update in a disposable
    profile on each target. Verify that a bad signature or hash leaves the
    current world usable. Only then promote the tested files to the stable feed.
 
 ### NexusForever Windows staging
 
-Use the NexusForever public pin from the desktop configuration and its
+Use the NexusForever public pin from the reviewed plugin and its
 matching encrypted key. The Windows preview uses version 0.1.1 and requires
 DRED 0.2.3. After approval, stage the Windows executable on the signing
 machine with the passphrase supplied through standard input.
@@ -184,15 +209,9 @@ identify test fixtures or verify the compiled-in version. Only use
 reviewed builds of the corresponding server version with no fixture code.
 Test with `node --test scripts/runtime-release.test.mjs`.
 
-The Windows and Linux desktop jobs share
-`DRED_RUNTIME_FEED=https://dred.bezgelor.com/runtimes/bezgelor` in
-[the build configuration](../.circleci/config.yml). The URL alone does
-not enable downloads. Before building a release, pin the same reviewed
-`DRED_RUNTIME_PUBLIC_KEY` in both desktop jobs. Manual builds need both
-variables set before starting Cargo.
 Compare the public pin against the saved offline copy. The release host
-needs only the signed manifests, signatures and packages. Changing the pin
-requires another desktop build. The Praeco updater has its own key.
+needs only the signed manifests, signatures and packages. The Praeco
+updater has its own key.
 
 Before the first release, restore the encrypted backup in a private temporary
 directory. Sign a fresh random challenge with the restored key and verify
@@ -221,4 +240,4 @@ version and a compatible migration.
 
 ## Checks
 
-Run the Go lint, test, build and end-to-end targets. In `app/`, run `npm ci`, `npm run build`, `cargo test --locked --workspace`, then `node e2e/run.mjs` on an isolated test machine. The Linux desktop walk serves a throwaway signed helper on loopback and exercises the control pipe. Its test responses demonstrate the UI and protocol only. Real gameplay, native packaging and recovery still require the [per-target release checks](LOCAL-SERVER.md#release-checklist-for-every-target).
+Run the Go lint, test, build and end-to-end targets. In `app/`, run `npm ci`, `npm run build`, `cargo test --locked --workspace`, then `node e2e/run.mjs` on an isolated test machine. The Windows and Linux desktop walks serve throwaway signed helpers on loopback and exercises the control pipe. Its test responses demonstrate the UI and protocol only. Real gameplay, native packaging and recovery still require the [per-target release checks](LOCAL-SERVER.md#release-checklist-for-every-target).
