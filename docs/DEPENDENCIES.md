@@ -2,12 +2,13 @@
 
 DRED keeps to the Go standard library and as few well-known libraries as possible. Anything beyond a SQLite driver,
 an OIDC/JWT library and a migration tool needs Kaihanga's approval first. The PostgreSQL driver was approved on
-2026-12-17.
+2026-12-17. Kaihanga approved Goldmark on 2026-12-27.
 
 ## Direct
 
 | Module | Version | Why | Instead of |
 |---|---|---|---|
+| `github.com/yuin/goldmark` | v1.8.8 | Renders Markdown in project overviews. Raw HTML stays disabled, images show only their captions and links use HTTP or HTTPS. | A custom Markdown parser |
 | `modernc.org/sqlite` | v1.60.1 | The SQLite driver (`database/sql`), the default database. Pure Go, so the binary builds with `CGO_ENABLED=0` and cross-compiles. | `mattn/go-sqlite3`, which needs cgo and a C compiler |
 | `github.com/jackc/pgx/v5` | v5.10.0 | The PostgreSQL driver, through its `database/sql` adapter (`pgx/v5/stdlib`). Pure Go. Used when `postgres` is configured. | `lib/pq`, which is in maintenance mode and points users to pgx |
 | `github.com/go-jose/go-jose/v4` | v4.1.4 | Checks OIDC ID tokens: JWS signature verification (RS256), JWKS parsing, standard claim checks. Also signs tokens in the test stub provider. | Hand-written JWT checks, which are easy to get subtly wrong |
@@ -33,9 +34,6 @@ These come with `modernc.org/sqlite`: `modernc.org/libc`, `modernc.org/mathutil`
 
 ## Not added yet: decisions for later phases
 
-* **Markdown with sanitising** (spec 3.2, project descriptions): would need a renderer and an HTML sanitiser (for
-  example `yuin/goldmark` and `microcosm-cc/bluemonday`). Phase 1a shows descriptions as escaped plain text with
-  paragraphs. Needs approval.
 * **WebP re-encoding of screenshots** (spec 3.2): decided 2026-12-17 to re-encode to PNG or JPEG with the
   standard library instead, so no dependency is needed.
 
@@ -56,5 +54,8 @@ system copy of `icacls.exe` for that separate, optional permission change.
 The Rust app pins [Praeco](https://github.com/jrimmer/praeco) to a commit with Windows NSIS
 support. It checks GitHub releases, verifies publisher signatures and handles replacement of the
 installer or AppImage. The default signed feature also verifies Packslip bundles when present.
+DRED uses Praeco's verification and install APIs around the same `reqwest` download as the
+catalogue and server packages. Tokio's timer, already used by `reqwest`, paces retries without
+blocking the UI. No additional runtime is started.
 `tauri-plugin-updater` stays a test dependency to exercise the upgrade from 0.1.0.
 The tests use `sha2` for checksums and `blake2` to build minisign fixtures.

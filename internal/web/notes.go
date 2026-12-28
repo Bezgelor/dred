@@ -16,6 +16,20 @@ type releaseNote struct {
 // Keep each list newest first. The website ships with the server. Desktop
 // releases appear only once the corresponding downloads are available.
 var websiteNotes = []releaseNote{
+	{"Website", "0.2.7", "2026-12-27", "Project images and visibility", []string{
+		"Choose a project picture or screenshot to preview and save it immediately. The editor shows the result and keeps your unsaved project details.",
+		"Owners can make an approved addon public directly from its draft page.",
+	}},
+	{"Website", "0.2.6", "2026-12-27", "Review queue", []string{"Fixed an error that sent Approve and Reject to the wrong address. Reload the queue to retry any reviews that are still waiting."}},
+	{"Website", "0.2.5", "2026-12-27", "Publishing and project overviews", []string{
+		"Upload a zip with an alpha or beta suffix in toc.xml and confirm the detected channel before publishing.",
+		"Project overviews now display Markdown headings, lists, emphasis and web links.",
+		"Moderators can review several releases at once and see the result beside each one.",
+		"Saving a draft form opened before approval keeps the newly approved project listed.",
+	}},
+	{"Website", "0.2.4", "2026-12-27", "Share a release", []string{"Use the link icon beside a version to share a project release or an entry in the DRED release notes."}},
+	{"Website", "0.2.3", "2026-12-27", "Find your drafts", []string{"Resume a draft from Account or New project. If you enter the name or ID of your own draft, you’ll get a link back to it."}},
+	{"Website", "0.2.2", "2026-12-27", "Setting up two-step verification", []string{"The setup page explains where to enter your key in an authenticator app and why DRED asks for a separate code after single sign-on."}},
 	{"Website", "0.2.1", "2026-12-26", "Plugin listings", []string{"Plugin authors can supply screens with each reviewed release. Listings now include the project owner, source and licence."}},
 	{"Website", "0.2.0", "2026-12-26", "DRED Plugins in Browse", []string{
 		"Find optional plugins alongside addons and native client mods. Each plugin lists the DRED version it needs.",
@@ -37,6 +51,10 @@ var websiteNotes = []releaseNote{
 }
 
 var desktopNotes = []releaseNote{
+	{"Desktop", "0.2.2", "2026-12-27", "Downloads on slow connections", []string{
+		"Large downloads keep going on slow connections. If the connection drops, DRED retries automatically and resumes where the server allows it.",
+		"If retries fail, DRED shows how far the download got and points you to Activity → Export log.",
+	}},
 	{"Desktop", "0.2.1", "2026-12-26", "Screens that update with your plugins", []string{"Plugins can now bring their own tabs, controls and help text. DRED checks the requested permissions before enabling them.", "Update DRED before installing the Bezgelor Server beta. Search for Bezgelor Server in Browse and choose Install beta."}},
 	{"Desktop", "0.2.0", "2026-12-26", "DRED Plugins and the Bezgelor Server beta", []string{
 		"Find DRED Plugins in Browse. Review permissions before installing. Disable or remove a plugin from Settings.",

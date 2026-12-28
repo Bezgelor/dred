@@ -132,6 +132,7 @@ func (s *Server) parseTemplates() error {
 	funcs := template.FuncMap{
 		"date":           func(t time.Time) string { return t.UTC().Format("2006-01-02") },
 		"datetime":       func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") },
+		"overview":       overview,
 		"assets":         assetsVersion,
 		"websiteVersion": func() string { return websiteNotes[0].Version },
 		"bytes":          humanBytes,
@@ -221,6 +222,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /projects/check", s.publisher(s.checkProject))
 	mux.HandleFunc("GET /p/{id}/edit", s.publisher(s.editForm))
 	mux.HandleFunc("POST /p/{id}/edit", s.publisher(s.editSave))
+	mux.HandleFunc("POST /p/{id}/list", s.publisher(s.listDraft))
 	mux.HandleFunc("POST /p/{id}/screenshots", s.publisher(s.addScreenshot))
 	mux.HandleFunc("POST /p/{id}/picture", s.publisher(s.saveIcon))
 	mux.HandleFunc("POST /p/{id}/picture/delete", s.publisher(s.deleteIcon))
@@ -565,8 +567,7 @@ func humanCount(n int64) string {
 	return strconv.FormatInt(n, 10)
 }
 
-// paragraphs splits plain text on blank lines. Descriptions are shown as
-// escaped text in phase 1a; Markdown needs a renderer and a sanitiser.
+// paragraphs splits plain text on blank lines.
 func paragraphs(s string) []string {
 	var out []string
 	for _, p := range strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n\n") {

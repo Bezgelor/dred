@@ -24,6 +24,12 @@ func TestReleaseNotes(t *testing.T) {
 			t.Errorf("%s lacks the website version or release notes link", path)
 		}
 	}
+	for _, path := range []string{"/release-notes", "/release-notes?product=website"} {
+		_, body := b.get(path)
+		if !strings.Contains(body, `data-copy-link="/release-notes#website-0.2.4"`) || !strings.Contains(body, `src="/static/copy-link.js`) || strings.Count(body, "data-copy-link=") != strings.Count(body, `<article id="`) {
+			t.Errorf("missing release links on %s", path)
+		}
+	}
 	dir := filepath.Join(data, "app")
 	if err := os.MkdirAll(dir, 0750); err != nil {
 		t.Fatal(err)
@@ -52,7 +58,6 @@ func TestReleaseNotes(t *testing.T) {
 		"/release-notes": {
 			"Website 0.2.0", "DRED Plugins in Browse", "Website 0.1.2", "Custom sounds for addons", "Website 0.1.1", "Archive an addon", "Website 0.1.0",
 			"Desktop 0.1.2", "Desktop 0.1.1", "Desktop 0.1.0", `href="/get"`, `id="website-0.1.0"`, `id="desktop-0.1.2"`,
-			`Desktop 0.1.2</a><time datetime="2026-12-26">2026-12-26</time>`,
 		},
 		"/get": {"DRED_0.1.2_linux_amd64.AppImage", "DRED_0.1.2_windows_x64-setup.exe", `href="/release-notes#desktop-0.1.2"`, "0.1.1"},
 	} {
@@ -62,6 +67,14 @@ func TestReleaseNotes(t *testing.T) {
 				t.Errorf("%s missing %q", path, want)
 			}
 		}
+	}
+
+	_, desktop := b.get("/release-notes?product=desktop")
+	_, after, found := strings.Cut(desktop, `<article id="desktop-0.1.2">`)
+	entry, _, closed := strings.Cut(after, "</article>")
+	if !found || !closed || !strings.Contains(entry, `<time datetime="2026-12-26">2026-12-26</time>`) ||
+		!strings.Contains(entry, `data-copy-link="/release-notes#desktop-0.1.2"`) {
+		t.Error("desktop 0.1.2 needs its original date and direct link on filtered pages")
 	}
 
 	for _, tc := range []struct{ filter, want, absent string }{
@@ -80,6 +93,18 @@ func TestReleaseNotes(t *testing.T) {
 	put("downloads.json", `{"version":"0.2.0","platforms":{"linux-x86_64":{"url":"/app/DRED_0.2.0_linux_amd64.AppImage"}}}`)
 	if _, body := b.get("/release-notes"); !strings.Contains(body, "Desktop 0.2.0") || !strings.Contains(body, "Open Developer") {
 		t.Error("missing Local Server notes")
+	}
+	put("DRED_0.2.2_windows_x64-setup.exe", "windows")
+	put("DRED_0.2.2_linux_amd64.AppImage", "linux")
+	if _, body := b.get("/release-notes"); strings.Contains(body, "Desktop 0.2.2") {
+		t.Error("staged files exposed the new notes before the offer changed")
+	}
+	put("downloads.json", `{"version":"0.2.2","platforms":{"windows-x86_64":{"url":"/app/DRED_0.2.2_windows_x64-setup.exe"},"linux-x86_64":{"url":"/app/DRED_0.2.2_linux_amd64.AppImage"}}}`)
+	_, body = b.get("/release-notes?product=desktop")
+	for _, want := range []string{`id="desktop-0.2.2"`, "Desktop 0.2.2", "resumes", "Export log", "Desktop 0.2.1"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("published desktop notes missing %q", want)
+		}
 	}
 }
 

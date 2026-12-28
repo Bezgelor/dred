@@ -151,12 +151,16 @@ impl Server {
 
     // Fetch a signed bootstrap helper, never an URL or command supplied by a plugin.
     // The helper owns the much larger server installation, migrations and recovery.
-    async fn fetch(self, part: &str, limit: u64) -> Result<Vec<u8>> {
+    fn address(self, part: &str) -> Result<String> {
         let base = self.feed().ok_or_else(|| denied(UNAVAILABLE))?;
-        let url = format!("{}/{}/{}", base.trim_end_matches('/'), target(), part);
+        Ok(format!("{}/{}/{}", base.trim_end_matches('/'), target(), part))
+    }
+
+    async fn fetch(self, part: &str, limit: u64) -> Result<Vec<u8>> {
+        let url = self.address(part)?;
         let mut response = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(120))
+            .timeout(Duration::from_secs(30))
             .build()?
             .get(url)
             .send()
@@ -191,17 +195,20 @@ impl Server {
         if dest.try_exists()? {
             return Err(denied("Local Server is already installed."));
         }
-        let data = self.fetch(&m.helper_sha256, m.helper_size).await?;
-        if hex::encode(Sha256::digest(&data)) != m.helper_sha256 {
-            return Err(bad());
-        }
+        let http = crate::download::client().redirect(reqwest::redirect::Policy::none()).build()?;
+        let data =
+            crate::download::fetch(&http, &self.address(&m.helper_sha256)?, m.helper_size, &m.helper_sha256).await?;
         fs::create_dir_all(root)?;
         let stage = root.join(format!("stage-{}-{}", std::process::id(), crate::state::now()));
         fs::create_dir(&stage)?;
         let result = (|| {
-            fs::write(stage.join("manifest.json"), bytes)?;
-            fs::write(stage.join("manifest.sig"), sig)?;
-            fs::write(stage.join(self.helper_name()), data)?;
+            for (name, contents) in
+                [("manifest.json", bytes), ("manifest.sig", sig), (self.helper_name().as_str(), data)]
+            {
+                let mut file = fs::File::create_new(stage.join(name))?;
+                file.write_all(&contents)?;
+                file.sync_all()?;
+            }
             let _helper = self.verified(&stage, self.public_key())?;
             #[cfg(unix)]
             {

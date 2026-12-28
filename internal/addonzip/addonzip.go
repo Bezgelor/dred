@@ -48,6 +48,7 @@ type Manifest struct {
 	Folder      string   // the main addon folder, which names the version
 	Folders     []string // every addon folder, sorted
 	Version     catalog.Version
+	Prerelease  catalog.Channel // suffix in toc.xml, only accepted for confirmed web uploads
 	APIVersions []int
 	Author      string
 	Description string
@@ -109,6 +110,32 @@ func safeName(name string) bool {
 
 // Inspect reads and checks an addon zip held in memory.
 func Inspect(data []byte) (Manifest, error) {
+	return inspect(data, false)
+}
+
+// InspectUpload also recognises a channel suffix. Only the web form can
+// confirm it. Automated publishes still require a numeric toc.xml version.
+func InspectUpload(data []byte) (Manifest, error) {
+	return inspect(data, true)
+}
+
+func splitVersion(raw string) (string, catalog.Channel) {
+	if i := strings.IndexAny(raw, "_-"); i >= 0 {
+		c := catalog.Channel(strings.ToLower(raw[i+1:]))
+		if c == catalog.ChannelBeta || c == catalog.ChannelAlpha {
+			return raw[:i], c
+		}
+	}
+	return raw, ""
+}
+
+// MatchesVersion accepts the numeric version or the matching suffix.
+func (m Manifest) MatchesVersion(raw string) bool {
+	v, c := splitVersion(raw)
+	return v == m.Version.String() && (c == "" || c == m.Prerelease)
+}
+
+func inspect(data []byte, allowSuffix bool) (Manifest, error) {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return Manifest{}, fmt.Errorf("not a zip file: %w", err)
@@ -181,14 +208,19 @@ func Inspect(data []byte) (Manifest, error) {
 		return Manifest{}, err
 	}
 	for i, a := range main.addons {
-		v, err := catalog.ParseVersion(a.Version)
+		number := a.Version
+		var channel catalog.Channel
+		if allowSuffix {
+			number, channel = splitVersion(number)
+		}
+		v, err := catalog.ParseVersion(number)
 		if err != nil {
 			return Manifest{}, fmt.Errorf("toc.xml: %w", err)
 		}
 		if i == 0 {
-			m.Version, m.Author, m.Description = v, a.Author, a.Description
-		} else if v != m.Version {
-			return Manifest{}, fmt.Errorf("toc.xml versions disagree: %s and %s", m.Version, v)
+			m.Version, m.Author, m.Description, m.Prerelease = v, a.Author, a.Description, channel
+		} else if v != m.Version || channel != m.Prerelease {
+			return Manifest{}, fmt.Errorf("toc.xml versions disagree: %s and %s", main.addons[0].Version, a.Version)
 		}
 	}
 	m.APIVersions = main.apis
@@ -221,7 +253,7 @@ func Inspect(data []byte) (Manifest, error) {
 		if err := json.Unmarshal(b, &d); err != nil {
 			return Manifest{}, fmt.Errorf("dred.json: %w", err)
 		}
-		if err := checkDred(&d, m.Version); err != nil {
+		if err := checkDred(&d, m); err != nil {
 			return Manifest{}, err
 		}
 		m.DRED = &d
@@ -300,12 +332,15 @@ func readToc(files map[string]*zip.File, folder string) (tocFile, error) {
 	return t, nil
 }
 
-func checkDred(d *DredJSON, v catalog.Version) error {
+func checkDred(d *DredJSON, m Manifest) error {
 	if !catalog.ValidProjectID(d.ID) {
 		return fmt.Errorf("dred.json id %q is not a valid project id", d.ID)
 	}
-	if d.Version != v.String() {
-		return fmt.Errorf("dred.json version %q does not match toc.xml Version %s", d.Version, v)
+	if !m.MatchesVersion(d.Version) {
+		return fmt.Errorf("dred.json version %q does not match toc.xml Version %s", d.Version, m.Version)
+	}
+	if m.Prerelease != "" && d.Channel != "" && m.Prerelease != d.Channel {
+		return fmt.Errorf("dred.json channel %q disagrees with the %s suffix in toc.xml", d.Channel, m.Prerelease)
 	}
 	if d.Channel != "" && !d.Channel.Valid() {
 		return fmt.Errorf("dred.json channel %q: want release, beta or alpha", d.Channel)

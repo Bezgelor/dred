@@ -1,7 +1,7 @@
 {{define "content"}}
 <h1>Review queue</h1>
 <p class="by"><a href="#reports">{{.D.NReport}} open report{{if ne .D.NReport 1}}s{{end}}</a> below the releases.</p>
-<p class="by" style="margin-top:4px">Releases held for a person to look at (every native release, a project's first release, a new author or upload address, or an unavailable scanner), oldest first. Open the file's page, then approve it or reject it with a reason the author sees. {{.D.Total}} waiting.</p>
+<p class="by" style="margin-top:4px">Releases held for a person to look at (every native release, a project's first release, a new author or upload address, or an unavailable scanner), oldest first. Open the file's page, then approve it or reject it with a reason the author sees. <span data-waiting>{{.D.Total}} waiting</span>.</p>
 {{with .D.Approved}}<p class="banner ok" style="margin-top:14px" id="approved"><a href="/p/{{.ProjectID}}/v/{{.Version}}">{{.ProjectID}} {{.Version}}</a> is approved and public.</p>{{end}}
 {{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
 {{range $it := .D.Items}}<div class="card" style="margin-top:14px" id="held-{{.R.ID}}">
@@ -30,5 +30,5 @@
     <input name="reason" maxlength="500" placeholder="What was decided" aria-label="Note" required>
     <button class="btn" type="submit">Close</button></form>
 </div>{{else}}<p class="empty">No open reports.</p>{{end}}
-<script src="/static/queue.js" defer></script>
+<script src="/static/queue.js?v=3" defer></script>
 {{end}}

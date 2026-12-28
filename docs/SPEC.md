@@ -127,9 +127,11 @@ of a tagged commit** (uploaded as a tarball, or fetched from a public repository
 a **compatibility job** for each release: build and test it against the current Bezgelor release, then show a badge
 (works with 1.3.x, fails, untested). That badge is the answer to AzerothCore's modules quietly rotting.
 
-Server modules are never downloaded by the app or run by DRED. Installing is `mix bezgelor.module.add
-dred:<id>@<version>`: fetch the source, check its hash against DRED, put it in `modules/`, add it to
-`config/modules.exs`; the owner reads, builds and deploys.
+Server modules are never downloaded by the desktop app or run by DRED. In a Bezgelor checkout,
+`mix bezgelor.module.add dred:<id>@<version>` fetches the tagged source, verifies its SHA-256 against DRED,
+installs it under `apps/bezgelor_mod_<id>` and registers it in `config/modules.exs`. The directory name
+matches the module's Mix app name so the registry can depend on it with `in_umbrella: true`. The server
+owner reviews the source, builds the server and deploys it.
 
 ### 1.3 Not in scope
 

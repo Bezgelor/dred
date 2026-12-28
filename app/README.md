@@ -77,6 +77,42 @@ Run `cargo test -p dred-app` with the GUI libraries installed for the updater te
 `e2e/upgrade.mjs` runs separately in disposable CircleCI jobs because it replaces installed files.
 See [Signing](../docs/SIGNING.md#the-apps-own-updates) for the release procedure.
 
+## Interrupted downloads
+
+Addons, native mods, plugins, server packages and DRED installers use the same transfer code.
+The connection has 15 seconds to open. Each successful read resets a 30-second timer.
+There are at most four attempts, including the first. A retry requests the missing suffix
+and checks its position and total length. A full response starts over. DRED keeps partial
+bytes in memory only during that operation. It checks the complete length and SHA-256
+before handing the file to the existing signature and installation checks.
+For a failed transfer, **Activity → Export log** saves the last 24 hours.
+
+Run these tests from `app/` on each x86-64 target. The slow runs serve test-signed files
+the size of the 1.2.11 packages over loopback. They use temporary directories and never
+start the downloaded helper. Set `$env:DRED_TEST_MBPS = "2"` or `"5"` in PowerShell.
+
+```sh
+cargo test --locked -p dred-core --test download -- --include-ignored
+DRED_TEST_MBPS=2 cargo test --locked -p dred-core --test slow -- --ignored --nocapture
+DRED_TEST_MBPS=5 cargo test --locked -p dred-core --test slow -- --ignored --nocapture
+```
+
+### First install on 0.2.1
+
+If **Get server** times out, a faster connection or a copy from another computer running
+the same OS and architecture works. Install the plugin normally on the destination.
+On the faster computer use **Get server** in a fresh profile, then quit DRED on both
+computers. Copy only the resulting `runtime` directory to the same location on the destination.
+
+* Windows uses `%APPDATA%\dred\local-server\runtime`.
+* Linux uses `${XDG_DATA_HOME:-$HOME/.local/share}/dred/local-server/runtime`. Preserve the
+  executable permission on `bezgelor-local`.
+
+The directory should contain just `manifest.json`, `manifest.sig` and `bezgelor-local`
+(`.exe` on Windows). Leave the rest of the profile behind. Use this only for a first
+install with no existing runtime or world. Restart DRED. It checks the signed manifest
+and the helper before launching. Use the normal upgrade flow for existing worlds.
+
 ## Trying the whole app
 
 `e2e/run.mjs` starts the real app on an empty player's computer, presses its buttons and checks the files it leaves.

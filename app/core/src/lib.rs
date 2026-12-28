@@ -7,6 +7,7 @@
 
 pub mod api;
 pub mod archive;
+mod download;
 pub mod error;
 pub mod fingerprint;
 pub mod folders;

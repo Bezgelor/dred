@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     fs,
-    io::{Cursor, Read, Write},
+    io::{Cursor, Read},
     path::{Path, PathBuf},
 };
 
@@ -399,11 +399,7 @@ impl Host {
         if bytes.len() > 512 * 1024 {
             return Err(refuse("Plugin metadata too large."));
         }
-        let mut f = fs::File::create(&tmp)?;
-        f.write_all(&bytes)?;
-        f.sync_all()?;
-        drop(f);
-        crate::state::rename(&tmp, &path)?;
+        crate::state::save_bytes(&path, &tmp, &bytes)?;
         Ok(())
     }
     pub fn list(&self) -> Vec<Installed> {

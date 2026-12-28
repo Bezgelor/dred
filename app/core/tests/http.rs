@@ -286,11 +286,12 @@ async fn adopt_install_update_and_refuse() {
     // A file that is not what was signed is refused, and nothing changes.
     let kept = mgr.state.get("kit").unwrap().backups.len();
     let kit3 = zip_of(&[("Kit/toc.xml", "kit 3")]);
-    let evil = zip_of(&[("Kit/toc.xml", "evil")]);
+    let mut evil = kit3.clone();
+    evil[0] ^= 1; // Same size, so only the whole-file hash catches the substitution here.
     d.release("kit", "1.2.0", &kit3, &evil, serde_json::json!([]));
     d.project("kit", "addon", &[("release", "1.2.0")]);
     let err = mgr.install("kit", "release").await.unwrap_err().to_string();
-    assert!(err.contains("larger") || err.contains("hash"), "{err}");
+    assert!(err.contains("hash"), "{err}");
     assert_eq!(read(&addons, "Kit/toc.xml"), "kit 2");
     assert_eq!(mgr.state.get("kit").unwrap().version, "1.1.0");
     assert_eq!(mgr.state.get("kit").unwrap().backups.len(), kept);

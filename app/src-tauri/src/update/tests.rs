@@ -1,4 +1,3 @@
-
 use super::*;
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
@@ -51,24 +50,46 @@ fn serve(version: &str, signature: &str, file: Vec<u8>) -> Source {
         .keys()
         .map(|n| {
             serde_json::json!({
-                "name":n, "browser_download_url":format!("{base}/{REPO}/releases/download/v{version}/{n}")
+                "name":n, "size":files[n].len(), "browser_download_url":format!("{base}/{REPO}/releases/download/v{version}/{n}")
             })
         })
         .collect::<Vec<_>>();
     let feed = serde_json::json!([{"tag_name":version,"assets":assets}]);
     std::thread::spawn(move || {
+        let mut cut = false;
         for c in l.incoming() {
             let mut c = c.unwrap();
             let mut first = String::new();
             let mut r = BufReader::new(c.try_clone().unwrap());
             r.read_line(&mut first).unwrap();
             let mut line = String::new();
+            let mut resume = false;
             while r.read_line(&mut line).unwrap() > 2 {
+                resume |= line.trim().eq_ignore_ascii_case("range: bytes=32-");
                 line.clear();
             }
             let path = first.split_whitespace().nth(1).unwrap();
             let body =
                 files.get(path.rsplit('/').next().unwrap()).cloned().unwrap_or_else(|| feed.to_string().into_bytes());
+            if path.ends_with(".AppImage") {
+                if !cut {
+                    cut = true;
+                    write!(c, "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n", body.len())
+                        .unwrap();
+                    c.write_all(&body[..32]).unwrap();
+                    continue;
+                }
+                assert!(resume);
+                let len = body.len();
+                write!(
+                    c,
+                    "HTTP/1.1 206 Partial Content\r\nConnection: close\r\nContent-Range: bytes 32-{}/{len}\r\nContent-Length: {}\r\n\r\n",
+                    len - 1,
+                    len - 32
+                ).unwrap();
+                c.write_all(&body[32..]).unwrap();
+                continue;
+            }
             write!(c, "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n", body.len()).unwrap();
             c.write_all(&body).unwrap();
         }
@@ -94,7 +115,7 @@ fn key(n: u8) -> SigningKey {
 }
 
 #[test]
-fn a_signed_newer_version_replaces_the_app() {
+fn a_signed_newer_version_resumes_and_replaces_the_app() {
     let new = program("new");
     let sig = sign(&key(1), &new, "timestamp:1\tfile:DRED.AppImage\tversion:1.1.0");
     let (done, file) = update(&key(1), serve("1.1.0", &sig, new.clone()));

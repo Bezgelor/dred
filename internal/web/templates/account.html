@@ -1,6 +1,7 @@
 {{define "content"}}<div class="narrow">
 <h1>{{.Viewer.User.DisplayName}}</h1>
 <p class="by">Account {{.Viewer.User.ID}} · <a href="/u/{{.Viewer.User.ID}}">public page</a></p>
+{{template "your-drafts" .D.Drafts}}
 <h2>Roles</h2>
 <div class="chips">{{range .Viewer.Roles}}<span class="chip t-acc">{{.}}</span>{{else}}<span>none</span>{{end}}</div>
 <h2>Signs in with</h2>

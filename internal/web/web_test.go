@@ -720,7 +720,7 @@ func TestSecurityHeaders(t *testing.T) {
 	}
 	b := a.browser()
 	b.signInStaff()
-	if _, body := b.get("/projects/new"); !strings.Contains(body, `<script src="/static/newproject.js" defer></script>`) || strings.Contains(body, "<script>") {
+	if _, body := b.get("/projects/new"); !strings.Contains(body, `<script src="/static/newproject.js?v=2" defer></script>`) || strings.Contains(body, "<script>") {
 		t.Errorf("new project page does not load its script, or has inline script")
 	}
 	if resp, body := b.get("/static/newproject.js"); resp.StatusCode != http.StatusOK || !strings.Contains(body, "/projects/check") {
@@ -734,10 +734,18 @@ type zipEntry struct{ name, body string }
 
 func addonZip(t *testing.T, entries ...zipEntry) []byte {
 	t.Helper()
+	return addonZipMethod(t, zip.Deflate, entries...)
+}
+
+func addonZipMethod(t *testing.T, method uint16, entries ...zipEntry) []byte {
+	t.Helper()
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	for _, e := range entries {
-		w, _ := zw.Create(e.name)
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: e.name, Method: method})
+		if err != nil {
+			t.Fatal(err)
+		}
 		w.Write([]byte(e.body))
 	}
 	zw.Close()
@@ -898,6 +906,15 @@ func TestUploadDownloadAndAPI(t *testing.T) {
 	}
 	if resp, _ := staff.upload("bezgelor-field-kit", fieldKitZip(t, "1.2.0", "beta"), nil); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("beta upload: %d", resp.StatusCode)
+	}
+	for _, path := range []string{"/p/bezgelor-field-kit", "/p/bezgelor-field-kit/v/1.1.14"} {
+		_, body := a.browser().get(path)
+		if !strings.Contains(body, `data-copy-link="/p/bezgelor-field-kit/v/1.1.14"`) || !strings.Contains(body, `src="/static/copy-link.js`) || strings.Contains(body, `data-copy-link="/p/bezgelor-field-kit/v/1.1.14/download"`) {
+			t.Errorf("missing version permalink on %s", path)
+		}
+		if path == "/p/bezgelor-field-kit" && !strings.Contains(body, `data-copy-link="/p/bezgelor-field-kit/v/1.2.0"`) {
+			t.Error("missing beta permalink")
+		}
 	}
 	sum := sha256.Sum256(data)
 	wantSum := hex.EncodeToString(sum[:])
@@ -1708,6 +1725,12 @@ func TestOpenUploadsAndQueue(t *testing.T) {
 	if resp, _ := player.get("/projects/new"); resp.StatusCode != http.StatusSeeOther || !strings.Contains(resp.Header.Get("Location"), "/account/2fa") {
 		t.Fatalf("new project without 2-step: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
+	if _, page := player.get("/account/2fa?need=1&return=%2Fprojects%2Fnew"); !strings.Contains(page, "your authenticator app") ||
+		!strings.Contains(page, "DRED desktop app") || !strings.Contains(page, "without spaces") ||
+		!strings.Contains(page, "single sign-on") || !strings.Contains(page, "upload a release") ||
+		strings.Contains(page, "Staff pages") || strings.Contains(page, "open it in the app") {
+		t.Fatal("publishing setup must distinguish the authenticator from the desktop app")
+	}
 	player.enrol("player-7")
 	if resp, _ := player.get("/projects/new"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("new project with 2-step: %d", resp.StatusCode)
@@ -2366,13 +2389,14 @@ func TestVirusScan(t *testing.T) {
 	ctx := context.Background()
 	a := newApp(t, func(c *config.Config) {
 		// A stand-in for clamscan: infected when standard input holds EVIL.
-		c.ScanCommand = []string{"sh", "-c", `if grep -q EVIL; then echo "stdin: Test.Signature FOUND"; exit 1; fi; exit 0`}
+		c.ScanCommand = []string{"sh", "-c", `if LC_ALL=C grep -aq EVIL; then echo "stdin: Test.Signature FOUND"; exit 1; fi; exit 0`}
 	})
 	staff := a.browser()
 	staff.signInStaff()
 	createFieldKit(t, staff, "listed")
 	zipWith := func(version, lua string) []byte {
-		return addonZip(t, zipEntry{"BezgelorFieldKit/toc.xml", `<Addon Name="BezgelorFieldKit" Version="` + version + `" APIVersion="16"/>`}, zipEntry{"BezgelorFieldKit/FieldKit.lua", lua})
+		// The mock scanner reads raw ZIP bytes. Deflate can hide the signature.
+		return addonZipMethod(t, zip.Store, zipEntry{"BezgelorFieldKit/toc.xml", `<Addon Name="BezgelorFieldKit" Version="` + version + `" APIVersion="16"/>`}, zipEntry{"BezgelorFieldKit/FieldKit.lua", lua})
 	}
 	rel := func(v string) catalog.Release {
 		ver, _ := catalog.ParseVersion(v)
@@ -2437,7 +2461,7 @@ func TestVirusScan(t *testing.T) {
 		t.Errorf("a release approved without a scan: %+v", r)
 	}
 	// A file the signatures learned about since the upload is caught on approval.
-	a.srvr.scanner = scan.New([]string{"sh", "-c", `if grep -q EVIL; then echo "stdin: Late.Signature FOUND"; exit 1; fi; exit 0`}, time.Second, 1)
+	a.srvr.scanner = scan.New([]string{"sh", "-c", `if LC_ALL=C grep -aq EVIL; then echo "stdin: Late.Signature FOUND"; exit 1; fi; exit 0`}, time.Second, 1)
 	sum, size, err := a.srvr.blobs.Put(strings.NewReader("EVIL late"), ".zip")
 	if err != nil {
 		t.Fatal(err)
@@ -3590,10 +3614,11 @@ func TestScreenshots(t *testing.T) {
 		caption string
 		want    int
 	}{
-		"not an image": {[]byte("GIF89a not really"), "", http.StatusUnprocessableEntity},
-		"huge":         {huge, "", http.StatusUnprocessableEntity},
-		"no file":      {nil, "", http.StatusUnprocessableEntity},
-		"long caption": {pngWithText(t, 4, 4, ""), strings.Repeat("c", 201), http.StatusUnprocessableEntity},
+		"not an image":  {[]byte("GIF89a not really"), "", http.StatusUnprocessableEntity},
+		"one byte over": {make([]byte, maxScreenshotBytes+1), "", http.StatusRequestEntityTooLarge},
+		"huge":          {huge, "", http.StatusUnprocessableEntity},
+		"no file":       {nil, "", http.StatusUnprocessableEntity},
+		"long caption":  {pngWithText(t, 4, 4, ""), strings.Repeat("c", 201), http.StatusUnprocessableEntity},
 	} {
 		if resp, body := add(staff, "shown", c.data, c.caption); resp.StatusCode != c.want {
 			t.Errorf("%s: %d\n%s", name, resp.StatusCode, body)

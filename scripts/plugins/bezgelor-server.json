@@ -653,7 +653,7 @@
     "report.export"
   ],
   "author": "Kaihanga",
-  "source": "https://github.com/jrimmer/bezgelor/tree/296ef18058b7366aad1fe06c9ea16936e7da2261",
+  "source": "https://github.com/Bezgelor/bezgelor/tree/296ef18058b7366aad1fe06c9ea16936e7da2261",
   "removal": "Your worlds and backups will stay on this computer.",
   "license": "AGPL-3.0-only",
   "overview": "Explore Nexus at your own pace or try an addon on a fresh character. Your server runs on this computer. Its accounts and characters are separate from the public Bezgelor server.\n\nGetting started\n\nIn DRED, choose your WildStar folder in Settings. Install the plugin, open Bezgelor Server in the sidebar and choose Get server helper. DRED downloads the matching server for you. Choose Check status, then Install local server to prepare your world from your game files. The first setup can take several minutes.\n\nCreate a local account, start the server and choose Play. Use Admin portal to manage your world. When you’re done, stop the server and use Backups to save a copy you can restore later.\n\nTesting changes\n\nOpen Developer to create a separate test world, save snapshots and check local services. Opening the tab starts nothing.\n\nYou’ll need 64-bit Windows or Linux and WildStar build 16042. The game files aren’t included. Bezgelor Server is beta software. Back up your world before updating.\n\nThe server is built from the work of the Bezgelor contributors under AGPL-3.0. The DRED controls are part of DRED under BSD-3-Clause.",

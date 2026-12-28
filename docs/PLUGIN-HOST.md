@@ -61,7 +61,7 @@ DRED stores the original signed package and settings under its per-user plugins 
 
 ## Native service handoff
 
-The [Bezgelor package](https://github.com/jrimmer/bezgelor/issues/3561)
+The [Bezgelor package](https://github.com/Bezgelor/bezgelor/issues/3561)
 runs the local database, server and launcher. Developer is present from
 installation. Check status reads the current state. Create test world needs
 confirmation and the selected client. It provisions an independent login
@@ -91,7 +91,7 @@ The built-in report preview uses typed run results, platform, versions, timings 
 
 The catalogue plugin and runtime have independent versions. Use the catalogue
 command above for the plugin. Use the following procedure for server releases
-once release signing and hosting are provisioned.
+when provisioning a new feed.
 
 1. Build clean packages for `windows-x86_64` and `linux-x86_64` from the reviewed
    source. Set `BEZGELOR_SERVER_VERSION` when compiling the supervisor. Use
@@ -111,6 +111,30 @@ once release signing and hosting are provisioned.
    install, launch, shutdown, update and a failed update in a disposable
    profile on each target. Verify that a bad signature or hash leaves the
    current world usable. Only then promote the tested files to the stable feed.
+
+### Checklist for each Bezgelor release
+
+- [ ] Merge the exact release tag into a fresh branch from the last tested
+  packaging commit. Record both SHAs. Set the supervisor version on Windows
+  and Linux, update the workflow branch and pin the previous feed digests.
+  Leave the catalogue plugin version alone for a server-only change.
+- [ ] Compare migrations, client extraction and bundled tables. Drop only
+  the staged worlds’ `data/.cache` before migration. Test the old files and
+  credentials survive. Plan re-extraction if the required client data changed.
+- [ ] Run the native builds and upgrade checks on GitHub. On each platform
+  exercise a fresh login, a stopped previous world with a character and
+  inventory, a failed update followed by login to the old world, then a
+  successful update. Check the migration, a changed list and world entry.
+  Record separately whether the graphical game was tested.
+- [ ] Verify both artifact digests, source SHA and package contents. Match the
+  executable hashes from the upgrade checks. Sign only those binaries using
+  the staging command below. Keep the previous signed offers and downloads.
+- [ ] Verify each new digest URL before switching both offers as described
+  below. From outside the host, fetch each manifest, signature and complete
+  package. Check the pinned signature, target, version, size and SHA-256.
+- [ ] On a failed check, switch both offers back and repeat external checks.
+  This stops further upgrades. Installed worlds need a forward fix or their
+  own pre-upgrade copy. Never start an old server against a migrated database.
 
 ### Staging an approved release
 

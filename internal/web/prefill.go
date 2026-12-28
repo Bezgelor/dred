@@ -53,8 +53,44 @@ func (s *Server) knownCategories(ctx context.Context) []catalog.CategoryCount {
 	return known
 }
 
+type draftLink struct {
+	ID, Name   string
+	ConnectGit bool
+}
+
+// Keep the owner's private list separate from public profiles and staff search.
+func (s *Server) ownedDrafts(r *http.Request) ([]draftLink, error) {
+	v := viewerFrom(r)
+	if v == nil || v.User.ID == 0 {
+		return nil, nil
+	}
+	q := catalog.SearchQuery{OwnerID: v.User.ID, IncludeHidden: true, Sort: catalog.SortName, Limit: 200}
+	var links []draftLink
+	for {
+		projects, total, err := s.store.SearchProjects(r.Context(), q)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range projects {
+			if p.State == catalog.StateDraft && ownsProject(p, v.User.ID) {
+				links = append(links, draftLink{p.ID, p.Name, v.Publisher && s.canConnectGit(v, p)})
+			}
+		}
+		q.Offset += len(projects)
+		if len(projects) == 0 || q.Offset >= total {
+			return links, nil
+		}
+	}
+}
+
 // renderNew shows the new-project form.
 func (s *Server) renderNew(w http.ResponseWriter, r *http.Request, status int, f projectForm) {
+	drafts, err := s.ownedDrafts(r)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	f.Drafts = drafts
 	f.Known = s.knownCategories(r.Context())
 	f.ConnectGit = s.gitSetupAvailable()
 	s.render(w, r, status, "project_new", "New project", f)
