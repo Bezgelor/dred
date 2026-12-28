@@ -141,26 +141,26 @@ kind in addon uploads. Server builds. Native client mods are not addon uploads; 
 #### Client Data projects on the test branch
 
 Authors choose **New Project → Client Data** and submit a version, channel and
-[JSON file](../app/e2e/fixtures/expanded-race-class-choices.json). The catalogue accepts one
-operation on WildStar build 16042. Each entry copies a character creation template from the
-player’s own installation and sets its race. The upload contains only IDs, up to 64 entries
-in 16 KiB. DRED rebuilds the package from the validated fields. Every release, including
-staff submissions, needs review and signing before publication.
+[structured JSON patch](CLIENT-DATA.md). The local `dred-tbl` tool compares two extracted
+build 16042 tables and verifies that the patch reproduces the edited rows. Format 2 names
+the table, row IDs and fields. It supports adding, cloning, editing and deleting rows.
+The catalogue checks the patch syntax and rebuilds the package. Staff review and signing
+apply to every release. Original game files stay local.
 
-Template IDs start at 700 in list order. Authors must list compatible servers in Overview.
-Check that the server recognises each ID with the same race, class, sex and start options.
-The client can show choices that the server will reject. DRED leaves the server alone.
-Updates must keep the existing entries in order and may append new ones.
+[Format 1 character creation recipes](../app/e2e/fixtures/expanded-race-class-choices.json)
+still assign IDs starting at 700 in list order. Updates preserve previous mappings.
+Authors must list compatible servers in Overview. The server must recognise the same
+template IDs, races, classes, sexes and start options. DRED leaves the server alone.
 
-In DRED 0.2.4 and later, choose **Browse → Client Data**. Close WildStar and the launcher
-before confirming an install or update. One project can manage the table per installation.
-DRED verifies the signed package and the original table, then backs up the affected data
-locally. The change applies to every launch from that folder.
+In DRED 0.2.4, choose **Browse → Client Data**. Close WildStar and the launcher before
+confirming a change. The desktop verifies signed releases and the local build, resolves
+the table and fields from the original installation, and refuses conflicting edits to the
+same row. The changes affect every launch from that folder.
 
-Under **My Addons → Client Data**, **Disable** restores the original files and keeps the local
-package for **Enable**. **Remove** also deletes the backup. After an interrupted operation,
-use **Restore original**. These controls work offline. Existing characters stay on their
-server and may still require the modified client.
+**My Addons → Client Data** lists each installed project and its table. **Disable** and
+**Remove** keep other enabled projects active. **Restore original** after an interrupted
+change restores stock files and disables all projects. These controls work offline.
+Existing characters stay on their server and may still require the modified client.
 
 ### 1.4 Native client mods (decision 9)
 

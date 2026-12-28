@@ -20,6 +20,8 @@ import (
 
 const sampleRecipe = `{"format":1,"build":16042,"changes":[{"template":480,"race":13}]}`
 
+const samplePatch = `{"format":2,"build":16042,"table":"Colors.tbl","changes":[{"operation":"clone","id":8,"source":2,"set":{"red":128}},{"operation":"update","id":4,"set":{"active":true}},{"operation":"delete","id":6}]}`
+
 func TestClientDataSubmission(t *testing.T) {
 	a := newApp(t, func(c *config.Config) { c.OpenUploads = true })
 	b, staff, anon := a.browser(), a.browser(), a.browser()
@@ -116,10 +118,28 @@ func TestClientDataSubmission(t *testing.T) {
 	if rel.State != catalog.ReleaseHeld {
 		t.Fatal("staff skipped review")
 	}
+
+	resp, _ = b.post("/projects", url.Values{"id": {"colors"}, "kind": {"client-data"}, "name": {"Colors"}, "license": {"MIT"}, "state": {"listed"}})
+	if resp.StatusCode != 303 {
+		t.Fatal(resp.StatusCode)
+	}
+	fields["version"] = "1.0.0"
+	if resp, body := b.upload("colors", []byte(samplePatch), fields); resp.StatusCode != 303 {
+		t.Fatalf("format 2 upload %d %s", resp.StatusCode, body)
+	}
+	v, _ = catalog.ParseVersion("1.0.0")
+	rel, err = a.store.Release(context.Background(), "colors", v)
+	if err != nil || rel.State != catalog.ReleaseHeld || !strings.Contains(rel.HoldReason, "Colors.tbl") || !strings.Contains(rel.HoldReason, "red") {
+		t.Fatalf("missing review details: %+v %v", rel, err)
+	}
+	if code := approve(); code != 303 {
+		t.Fatal(code)
+	}
+	verifyAPIRelease(t, a, "colors", "1.0.0")
 }
 
 func TestTablePatch(t *testing.T) {
-	const input = `{"format":2,"build":16042,"table":"Colors.tbl","changes":[{"operation":"clone","id":8,"source":2,"set":{"red":128}},{"operation":"update","id":4,"set":{"active":true}},{"operation":"delete","id":6}]}`
+	const input = samplePatch
 	for _, tc := range []struct {
 		from, to string
 		valid    bool
@@ -129,6 +149,11 @@ func TestTablePatch(t *testing.T) {
 		{"Colors.tbl", "Colors.lua", false},
 		{"clone", "write", false},
 		{"128", "[128]", false},
+		{"128", "null", false},
+		{`"format":2`, `"format":2,"sha256":"123"`, false},
+		{`"id":4,`, "", false},
+		{`"id":4`, `"id":2000000`, false},
+		{`"id":4`, `"id":0`, true},
 		{"red", "ID", false},
 		{`"id":4`, `"id":8`, false},
 		{`"source":2`, `"offset":20`, false},

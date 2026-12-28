@@ -294,7 +294,7 @@ fn change_with(
     let matches = |p: &Package| (p.release.project.as_str(), p.release.version.as_str()) == expected;
     let mut bundle = current.unwrap_or_default();
     let old = if state != Status::Absent {
-        let plan = layout.plan(&mut files, &bundle, keys, &bundle.records)?;
+        let plan = layout.plan(&mut files, &bundle, keys)?;
         check(serde_json::to_vec(&bundle)? == plan.package)?;
         Some(plan)
     } else {
@@ -344,7 +344,7 @@ fn change_with(
             }
         }
     }
-    let next = layout.plan(&mut files, &bundle, keys, &bundle.records)?;
+    let next = layout.plan(&mut files, &bundle, keys)?;
     if let Some(plan) = old {
         plan.update(&dir, &mut files, state, &next)
     } else {

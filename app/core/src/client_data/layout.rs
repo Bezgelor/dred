@@ -78,13 +78,7 @@ impl Layout<'_> {
         Err(Error::Refused(format!("{name} is not in the build 16042 DB directory.")))
     }
 
-    pub fn plan(
-        &self,
-        files: &mut [File; 3],
-        bundle: &Bundle,
-        keys: &Keys,
-        restore: &[(usize, Vec<u8>)],
-    ) -> Result<Plan> {
+    pub fn plan(&self, files: &mut [File; 3], bundle: &Bundle, keys: &Keys) -> Result<Plan> {
         use std::collections::{BTreeMap, BTreeSet};
         check((1..=16).contains(&bundle.items.len()))?;
         let mut projects = BTreeSet::new();
@@ -127,7 +121,7 @@ impl Layout<'_> {
         let hashes = read(archive, self.hashes, hashes_len)?;
         check(sha256_hex(&blocks) == self.block_digest && sha256_hex(&hashes) == self.hash_digest)?;
         let mut data = read(index, 0, self.index_len)?;
-        for (at, bytes) in restore {
+        for (at, bytes) in &bundle.records {
             check(bytes.len() == 48 && *at <= data.len() - 48)?;
             data[*at..*at + 48].copy_from_slice(bytes);
         }
@@ -159,7 +153,7 @@ impl Layout<'_> {
             let digest = sha256_hex(&stock);
             let mut active = Vec::new();
             for (enabled, p) in patches {
-                if !p.sha256.is_empty() && p.sha256 != digest {
+                if !p.sha256.is_empty() && !p.sha256.eq_ignore_ascii_case(&digest) {
                     return Err(Error::Refused(format!("{name} does not match the original table used by this mod.")));
                 }
                 if enabled {

@@ -28,6 +28,9 @@ When DRED itself has an update, choose **Update and restart**.
 Only owners and staff can see the draft until a moderator approves the first release.
 Native mods have a separate [build and review process](docs/SERVER.md#native-client-mods).
 
+On the Client Data test branch, [use dred-tbl to create and preview a table patch](docs/CLIENT-DATA.md).
+The website accepts the patch as JSON. Keep original and edited game files on your computer.
+
 ## Build and test
 
 The desktop app uses Tauri, Rust and TypeScript. The standalone Go server

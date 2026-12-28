@@ -56,7 +56,7 @@ fn size(data: &[u8], at: usize) -> Result<usize> {
     Ok(n as usize)
 }
 fn text(data: &[u8], at: usize, len: usize) -> Result<String> {
-    require(len > 0 && len <= 256 && at + len * 2 <= data.len())?;
+    require(len > 0 && len <= 257 && at + len * 2 <= data.len())?;
     let units = data[at..at + len * 2].chunks_exact(2).map(|p| u16::from_le_bytes([p[0], p[1]])).collect::<Vec<_>>();
     Ok(String::from_utf16(&units).map_err(|_| invalid())?.trim_end_matches('\0').into())
 }
@@ -157,7 +157,7 @@ impl<'a> Table<'a> {
                 let p = size(self.data, at)?;
                 require(p >= self.count * self.stride && p < self.bytes && p.is_multiple_of(2))?;
                 let s = &self.data[self.start + p..self.start + self.bytes];
-                let len = s.chunks_exact(2).take(256).position(|pair| pair == [0, 0]).ok_or_else(invalid)?;
+                let len = s.chunks_exact(2).take(257).position(|pair| pair == [0, 0]).ok_or_else(invalid)?;
                 text(s, 0, len + 1)?.into()
             }
             _ => return Err(invalid()),
@@ -208,14 +208,14 @@ impl Patch {
                 )?;
             }
             // Keep existing character IDs, costs and starting items protected.
-            if self.table.eq_ignore_ascii_case(CHARACTER) {
-                require(
-                    self.table == CHARACTER
-                        && (700..764).contains(&c.id)
-                        && c.source.is_some_and(|id| (1..700).contains(&id))
-                        && c.set.len() == 1
-                        && matches!(c.set.get("raceId").and_then(Value::as_u64), Some(1 | 3 | 4 | 5 | 12 | 13 | 16)),
-                )?;
+            if self.table.eq_ignore_ascii_case(CHARACTER)
+                && !(self.table == CHARACTER
+                    && (700..764).contains(&c.id)
+                    && c.source.is_some_and(|id| (1..700).contains(&id))
+                    && c.set.len() == 1
+                    && matches!(c.set.get("raceId").and_then(Value::as_u64), Some(1 | 3 | 4 | 5 | 12 | 13 | 16)))
+            {
+                return Err(Error::Refused(format!("Character creation row {} must clone a stock template into IDs 700–763 and change only raceId to a playable race.",c.id)));
             }
         }
         Ok(())
@@ -223,7 +223,7 @@ impl Patch {
 
     pub fn apply(&self, stock: &[u8]) -> Result<Vec<u8>> {
         self.validate()?;
-        if !self.sha256.is_empty() && self.sha256 != sha256_hex(stock) {
+        if !self.sha256.is_empty() && !self.sha256.eq_ignore_ascii_case(&sha256_hex(stock)) {
             return Err(Error::Refused(format!("{} does not match the original table used by this mod.", self.table)));
         }
         self.write(stock)
@@ -231,11 +231,19 @@ impl Patch {
 
     fn write(&self, stock: &[u8]) -> Result<Vec<u8>> {
         let t = Table::parse(stock)?;
-        require(self.table == t.name)?;
+        if self.table != t.name {
+            return Err(Error::Refused(format!(
+                "This patch is for {}, but the selected table is {}.",
+                self.table, t.name
+            )));
+        }
         let mut rows =
             (0..t.count).map(|i| t.start + i * t.stride).map(|at| (word(stock, at), Some(at))).collect::<Vec<_>>();
         let mut edits = BTreeMap::new();
         for c in &self.changes {
+            if let Some(key) = c.set.keys().find(|key| !t.cols.iter().any(|col| &col.name == *key)) {
+                return Err(Error::Refused(format!("{} has no field named {key}. Check row {}.", self.table, c.id)));
+            }
             match c.operation.as_str() {
                 "delete" | "update" => require(t.rows.contains_key(&c.id))?,
                 _ => {
@@ -373,16 +381,16 @@ pub fn generate_patch(original: &[u8], modified: &[u8]) -> Result<Vec<u8>> {
         return Err(Error::Refused("These tables have identical rows.".into()));
     }
     let patch = Patch { format: 2, build: 16042, table: a.name.clone(), sha256: sha256_hex(original), changes };
-    let bytes = patch.apply(original)?;
+    let data = serde_json::to_vec(&patch)?;
+    if data.len() > MAX_PATCH {
+        return Err(Error::Refused("The patch exceeds 16 KiB. Split the changes into smaller projects.".into()));
+    }
+    let bytes = preview_patch(original, &data)?;
     let rebuilt = Table::parse(&bytes)?;
     require(rebuilt.rows.len() == b.rows.len())?;
     for (&id, &at) in &b.rows {
         let p = *rebuilt.rows.get(&id).ok_or_else(invalid)?;
         require(rebuilt.diff(p, &b, at)?.is_empty())?;
-    }
-    let data = serde_json::to_vec(&patch)?;
-    if data.len() > MAX_PATCH {
-        return Err(Error::Refused("The patch exceeds 16 KiB. Split the changes into smaller projects.".into()));
     }
     Ok(data)
 }
