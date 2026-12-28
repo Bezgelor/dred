@@ -3,9 +3,10 @@
 <h1>{{if .D.Confirm}}Confirm {{.D.Channel}} release{{else}}Upload a release{{end}}</h1>
 {{$data := eq .D.P.Kind "client-data"}}
 {{if $data}}
-<p>Upload a JSON file up to 16 KiB with 1–64 character creation changes for WildStar build 16042. Every release waits for staff review.</p>
-<p>Each change copies a template from the player’s game and assigns a race. DRED assigns new IDs starting at 700 in list order. Updates can append new entries. Keep the existing entries in order. Your server must recognise the same template IDs. List compatible servers in the Overview.</p>
-<pre><code>{"format":1,"build":16042,"changes":[{"template":480,"race":13}]}</code></pre>
+<p>Compare an original WildStar build 16042 table with your edited copy using <a href="https://github.com/Bezgelor/dred/blob/main/docs/CLIENT-DATA.md">dred-tbl</a>. Upload only the resulting JSON patch. Keep both game files on your computer.</p>
+<pre><code>dred-tbl Original.tbl Edited.tbl patch.json</code></pre>
+<p>One table per project, 1–64 row changes, up to 16 KiB. List compatible servers in the Overview. Staff review every release.</p>
+<details><summary>Character creation changes</summary><p>Clone stock templates and change only raceId. Use new IDs from 700 to 763. Keep existing mappings in updates and check that your server supports these IDs. Format 1 patches still work.</p></details>
 {{else if not .D.Confirm}}
 <p class="by" style="margin-top:4px">Choose a zip up to {{.D.MaxMB}} MB. Each addon folder needs its own toc.xml. DRED reads the version from the main folder. An optional dred.json identifies that folder and can specify the channel and dependencies. First releases and uploads from new authors wait for review.</p>
 <p class="hint">Use three numbers in toc.xml, for example <code>1.1.25</code>. DRED also recognises <code>_Beta</code>, <code>-beta</code>, <code>_Alpha</code> and <code>-alpha</code> in any letter case. You’ll confirm the channel before publishing. Each version number can only be used once across all channels.</p>

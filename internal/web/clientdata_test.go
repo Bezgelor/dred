@@ -117,3 +117,34 @@ func TestClientDataSubmission(t *testing.T) {
 		t.Fatal("staff skipped review")
 	}
 }
+
+func TestTablePatch(t *testing.T) {
+	const input = `{"format":2,"build":16042,"table":"Colors.tbl","changes":[{"operation":"clone","id":8,"source":2,"set":{"red":128}},{"operation":"update","id":4,"set":{"active":true}},{"operation":"delete","id":6}]}`
+	for _, tc := range []struct {
+		from, to string
+		valid    bool
+	}{
+		{"", "", true},
+		{"Colors.tbl", "../Colors.tbl", false},
+		{"Colors.tbl", "Colors.lua", false},
+		{"clone", "write", false},
+		{"128", "[128]", false},
+		{"red", "ID", false},
+		{`"id":4`, `"id":8`, false},
+		{`"source":2`, `"offset":20`, false},
+		{`"source":2`, `"source":8`, false},
+		{`"id":6`, `"id":6,"set":{"x":1}`, false},
+		{"16042", "16041", false},
+		{"Colors.tbl", "CharacterCreation.tbl", false},
+	} {
+		data := strings.Replace(input, tc.from, tc.to, 1)
+		in := publishInput{WantVersion: "1.0.0", Channel: "beta", Data: []byte(data)}
+		_, review, err := packageRecipe(catalog.Project{ID: "colors"}, &in)
+		if tc.valid != (err == nil) {
+			t.Fatalf("%s: %v", data, err)
+		}
+		if err == nil && (!strings.Contains(review[0], "Colors.tbl") || !strings.Contains(review[0], "red")) {
+			t.Fatal(review)
+		}
+	}
+}
