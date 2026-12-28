@@ -539,6 +539,11 @@ mod tests {
             m.views.truncate(1);
             m.views[0].body = vec![Control { kind: "text".into(), label: "A guide".into(), ..Default::default() }];
         }
+        signed(m, name)
+    }
+    fn signed(m: Manifest, name: &str) -> (Keys, Package) {
+        let id = m.project.as_str();
+        let version = m.version.as_str();
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
         zip.start_file(name, SimpleFileOptions::default()).unwrap();
         serde_json::to_writer(&mut zip, &m).unwrap();
@@ -602,6 +607,49 @@ mod tests {
         m.views[0].scope = "test".into();
         assert!(m.validate(&r).is_err());
     }
+    fn third_server() -> serde_json::Value {
+        let mut value: serde_json::Value =
+            serde_json::from_str(include_str!("../../../scripts/plugins/nexus-forever.json")).unwrap();
+        value["id"] = "org.example.third".into();
+        value["project"] = "third-world".into();
+        value["name"] = "Third World".into();
+        value["service"] = "org.example.third.local".into();
+        value["minDred"] = "0.2.4".into();
+        value["runtime"] = serde_json::json!({
+            "feed":"https://dred.bezgelor.com/runtimes/third-world",
+            "executable":"example-host",
+            "publicKey":B64.encode(SigningKey::from_bytes(&[32;32]).verifying_key().to_bytes()),
+            "clientOnPlay":true
+        });
+        value
+    }
+
+    #[test]
+    fn catalogue_can_add_a_third_server_offline() {
+        let (keys, p) = signed(serde_json::from_value(third_server()).unwrap(), "plugin.json");
+        let tmp = tempfile::tempdir().unwrap();
+        let mut host = Host::new(tmp.path(), keys.clone(), false);
+        install(&mut host, package("bezgelor-server", "plugin.json", "1.0.0").1);
+        install(
+            &mut host,
+            signed(
+                serde_json::from_str(include_str!("../../../scripts/plugins/nexus-forever.json")).unwrap(),
+                "plugin.json",
+            )
+            .1,
+        );
+        install(&mut host, p);
+        let mut host = Host::new(tmp.path(), keys, false);
+        assert_eq!(host.list().len(), 3);
+        let third = host.local("third-world", "start").unwrap();
+        assert!(third.root().ends_with("plugin-worlds/project-third-world"));
+        assert!(host.local("third-world", "run_build").is_err());
+        assert!(host.local("third-world", "check_updates").is_err());
+        host.change("third-world", Change::Remove).unwrap();
+        assert!(host.local("bezgelor-server", "start").unwrap().root().ends_with("local-server"));
+        assert!(host.local("nexus-forever", "start").unwrap().root().ends_with("nexus-forever"));
+    }
+
     #[test]
     fn changing_a_panel_and_identity_needs_no_host_release() {
         let (keys, p) = package("bezgelor-server", "plugin.json", "1.0.0");

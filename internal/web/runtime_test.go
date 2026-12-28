@@ -67,3 +67,28 @@ func TestRuntimeServiceIsolation(t *testing.T) {
 		}
 	}
 }
+
+func TestPublishedPluginRuntime(t *testing.T) {
+	dir := t.TempDir()
+	b := newApp(t, func(c *config.Config) { c.DataDir = dir }).browser()
+	const target = "linux-x86_64"
+	root := filepath.Join(dir, "runtimes", "published")
+	for _, id := range []string{"third-world", ".private", "NotValid"} {
+		active := filepath.Join(root, id, target, "active")
+		if err := os.MkdirAll(active, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(active, "manifest.json"), []byte(id), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("third-world", filepath.Join(root, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]int{"third-world": 200, ".private": 404, "NotValid": 404, "alias": 404} {
+		resp, body := b.get("/runtimes/" + id + "/" + target + "/manifest.json")
+		if resp.StatusCode != want || want == 200 && body != id {
+			t.Errorf("%s returned %d", id, resp.StatusCode)
+		}
+	}
+}
