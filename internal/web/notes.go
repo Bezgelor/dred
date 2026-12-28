@@ -16,6 +16,7 @@ type releaseNote struct {
 // Keep each list newest first. The website ships with the server. Desktop
 // releases appear only once the corresponding downloads are available.
 var websiteNotes = []releaseNote{
+	{"Website", "0.2.6", "2026-12-27", "Review queue", []string{"Fixed an error that sent Approve and Reject to the wrong address. Reload the queue to retry any reviews that are still waiting."}},
 	{"Website", "0.2.5", "2026-12-27", "Publishing and project overviews", []string{
 		"Upload a zip with an alpha or beta suffix in toc.xml and confirm the detected channel before publishing.",
 		"Project overviews now display Markdown headings, lists, emphasis and web links.",

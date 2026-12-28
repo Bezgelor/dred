@@ -21,7 +21,8 @@
         "Scanning the file again, then signing it. This takes up to a minute." : "Signing and publishing…";
       let error = "Couldn’t confirm this decision. Refresh the queue to check its status.";
       try {
-        const response = await fetch(form.action, {method: "POST", body, redirect: "error"});
+        // The two buttons named "action" shadow the form.action property.
+        const response = await fetch(form.getAttribute("action"), {method: "POST", body, redirect: "error"});
         if (response.status === 204) {
           say.textContent = action === "approve" ? "Approved" : "Rejected";
           const count = Math.max(0, parseInt(waiting.textContent, 10) - 1);

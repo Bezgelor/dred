@@ -7,7 +7,10 @@ test("two approvals finish in reverse order and one can retry independently", as
   const posts = [];
   const waiting = { textContent: "2 waiting" };
   const forms = [1, 2].map(id => ({
-    action: "/staff/queue/" + id, dataset: {}, controls: [{}],
+    // The two buttons named "action" shadow HTMLFormElement.action.
+    action: { toString: () => "[object RadioNodeList]" },
+    getAttribute(name) { return name === "action" ? "/staff/queue/" + id : null; },
+    dataset: {}, controls: [{}],
     status: { classList: { add() {}, remove() {} } },
     querySelector() { return this.status; },
     querySelectorAll() { return this.controls; },
@@ -30,7 +33,7 @@ test("two approvals finish in reverse order and one can retry independently", as
   await approve(forms[0]);
   assert.equal(posts.length, 2);
   for (const [i, {url, opts}] of posts.entries()) {
-    assert.equal(url, forms[i].action);
+    assert.equal(String(url), "/staff/queue/" + (i + 1));
     assert.equal(opts.body.get("csrf"), "token");
     assert.equal(opts.body.get("action"), "approve");
     assert.equal(opts.body.get("inline"), "1");
