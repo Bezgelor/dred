@@ -141,7 +141,7 @@ impl Layout<'_> {
             let size = u64::from_le_bytes(entry[16..24].try_into().unwrap());
             let packed_len = u64::from_le_bytes(entry[24..32].try_into().unwrap());
             check(entry[4..8] == 5u32.to_le_bytes() && size <= MAX_TABLE as u64 && packed_len <= MAX_TABLE as u64)?;
-            let slot = hashes.chunks_exact(32).find(|h| h[4..24] == entry[32..52]).ok_or_else(changed)?;
+            let slot = hashes.as_chunks::<32>().0.iter().find(|h| h[4..24] == entry[32..52]).ok_or_else(changed)?;
             let block = u32::from_le_bytes(slot[..4].try_into().unwrap()) as usize;
             check(block < self.block_count as usize && slot[24..] == entry[24..32])?;
             let loc = &blocks[block * 16..block * 16 + 16];

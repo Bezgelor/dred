@@ -57,7 +57,7 @@ fn size(data: &[u8], at: usize) -> Result<usize> {
 }
 fn text(data: &[u8], at: usize, len: usize) -> Result<String> {
     require(len > 0 && len <= 257 && at + len * 2 <= data.len())?;
-    let units = data[at..at + len * 2].chunks_exact(2).map(|p| u16::from_le_bytes([p[0], p[1]])).collect::<Vec<_>>();
+    let units = data[at..at + len * 2].as_chunks::<2>().0.iter().copied().map(u16::from_le_bytes).collect::<Vec<_>>();
     Ok(String::from_utf16(&units).map_err(|_| invalid())?.trim_end_matches('\0').into())
 }
 
@@ -157,7 +157,7 @@ impl<'a> Table<'a> {
                 let p = size(self.data, at)?;
                 require(p >= self.count * self.stride && p < self.bytes && p.is_multiple_of(2))?;
                 let s = &self.data[self.start + p..self.start + self.bytes];
-                let len = s.chunks_exact(2).take(257).position(|pair| pair == [0, 0]).ok_or_else(invalid)?;
+                let len = s.as_chunks::<2>().0.iter().take(257).position(|pair| *pair == [0, 0]).ok_or_else(invalid)?;
                 text(s, 0, len + 1)?.into()
             }
             _ => return Err(invalid()),
