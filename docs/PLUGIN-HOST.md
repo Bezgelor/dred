@@ -2,7 +2,7 @@
 
 DRED 0.2.1 implements version 2 of the [plugin design](PLUGINS.md). [Bezgelor Server](LOCAL-SERVER.md) is the first catalogue entry. The desktop extension and the native Bezgelor server have separate installation steps. A clean DRED profile has neither.
 
-For the separate NexusForever Server Linux preview on the 0.2.2 test branch, see the [private build and test guide](../scripts/nexus-forever/README.md).
+For the separate NexusForever Server Windows and Linux preview on the 0.2.3 test branch, see the [private build and test guide](../scripts/nexus-forever/README.md).
 
 ## Try the catalogue
 
@@ -77,6 +77,10 @@ comparison and character actions that the native package does not implement.
 
 A distribution build can pin `DRED_RUNTIME_FEED` (HTTPS base URL) and `DRED_RUNTIME_PUBLIC_KEY` (base64 Ed25519 public key) **at compile time**. Without a pin and a feed DRED offers no download. No plugin can supply either value. Debug builds can use `DRED_DEV_RUNTIME_FEED` on HTTP loopback and `DRED_DEV_RUNTIME_PUBLIC_KEY` at runtime.
 
+The NexusForever service uses `DRED_NEXUS_FEED` and `DRED_NEXUS_PUBLIC_KEY`.
+Debug builds can use `DRED_DEV_NEXUS_FEED` and `DRED_DEV_NEXUS_PUBLIC_KEY`.
+Each verifier uses only its own key.
+
 For each target, serve three objects below the feed root and target directory, for example `linux-x86_64/`.
 
 - `manifest.json` contains protocol 1, version, target, min_dred, client_build 16042, helper_size and helper_sha256. See [Distribution](../app/core/src/local.rs).
@@ -100,7 +104,7 @@ when provisioning a new feed.
 2. Finalize the executable before measuring its size and SHA-256. Have the
    release signer sign the exact manifest bytes with a dedicated runtime key.
    Keep the private key separate from the download host, developer builds,
-   catalogue keys and Praeco. The current client trusts one runtime key.
+   catalogue keys and Praeco. The desktop trusts one key per native service.
    A replacement key requires a desktop update. Provide a tested recovery
    procedure before enabling public distribution.
 3. Stage the digest-named package first. Publish the manifest and signature
@@ -111,6 +115,25 @@ when provisioning a new feed.
    install, launch, shutdown, update and a failed update in a disposable
    profile on each target. Verify that a bad signature or hash leaves the
    current world usable. Only then promote the tested files to the stable feed.
+
+### NexusForever Windows staging
+
+Use the NexusForever public pin from the desktop configuration and its
+matching encrypted key. The Windows preview uses version 0.1.0 and requires
+DRED 0.2.3. After approval, stage the Windows executable on the signing
+machine with the passphrase supplied through standard input.
+
+```sh
+DRED_RUNTIME_SERVICE=nexus-forever DRED_NEXUS_PUBLIC_KEY="$NEXUS_PIN" \
+  node scripts/runtime-release.mjs "$NEXUS_KEY" 0.1.0 - nexus-local.exe new-directory
+```
+
+The dash leaves Linux out of this offer. The Linux development archive
+requires host software and has no approved production package. Use the
+separate `/runtimes/nexus-forever/windows-x86_64/` path. Test the production
+signature and a clean install in an isolated environment before publishing.
+Never put the private desktop, its test keys or its profile on the feed.
+Do not advertise runtime upgrades until migration and recovery pass.
 
 ### Checklist for each Bezgelor release
 

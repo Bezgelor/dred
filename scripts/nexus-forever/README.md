@@ -1,10 +1,51 @@
 # NexusForever Server for DRED
 
-This Linux preview runs a private world on a single-user Debian 13 x86-64
-test machine. Use a disposable profile. Keep the login file, logs and
+This preview runs a private world on a single-user Windows or Debian 13
+x86-64 test machine. Use a disposable profile. Keep the login file, logs and
 generated game data private. Stop other WildStar servers before starting.
 
-## Build the helper
+## Windows test build
+
+[Windows test instructions](TEST-WINDOWS.md) cover the graphical check.
+Use the private build of DRED 0.2.3. Do not install a preview over the
+normal desktop. The launcher and the preview use separate test keys.
+
+The [Windows workflow](../../.github/workflows/nexus-preview.yml) provides
+the pinned input revisions. It runs the source preparation on Windows so
+each .NET host can stop through its normal application lifetime without
+a console. It builds the map generator, services and seven script modules.
+Starting at the repository root, use the same clean staging tree as CI.
+
+```powershell
+$root = Join-Path $env:RUNNER_TEMP 'Private World/runtime'
+New-Item -ItemType Directory $root
+./scripts/nexus-forever/package-windows.ps1 -Stage $env:RUNNER_TEMP -OutputFile "$root/nexus-local.exe"
+```
+
+The helper bundles Python, .NET, MariaDB, Erlang and RabbitMQ. Nothing is
+registered as a machine service. It unpacks the control process first, then
+the service files on setup or start. The launcher owns a Windows job so an
+unexpected exit closes its child processes. Game assets come only from the
+selected installation.
+
+Ordinary runs leave binaries on the disposable worker. For a private
+graphical check, add a temporary **public** recipient certificate as
+`scripts/nexus-forever/preview-recipient.crt` and include
+`[private desktop]` in the test commit. Decrypt the two CMS artifacts
+locally with the corresponding temporary transport key. Remove the
+certificate after retrieving the files. Keep every private key out of CI.
+
+Check both hashes against the build jobs, then run
+
+```sh
+node scripts/nexus-forever/private-kit.mjs preview.exe nexus-local.exe NEW_FOLDER
+```
+
+This makes a portable test profile
+and signs the plugin and runtime with disposable keys. Include the entire
+directory. Never redistribute a used profile.
+
+## Linux helper build
 
 Use a trusted checkout of each repository. The build checks the revision
 recorded by Git so that mismatched archives fail early. This check does
@@ -33,7 +74,7 @@ and movement updates once it has loaded the world. The map generator uses
 SharpCompress 0.48.0. The output includes the server, scripts, migration
 files and .NET runtime. No game installation is needed to build it.
 
-## Try it through DRED
+## Try it through DRED on Linux
 
 Use a throwaway Debian desktop session with at least 8 GiB RAM and several
 GiB free for setup. Install Python 3, MariaDB server and client, RabbitMQ

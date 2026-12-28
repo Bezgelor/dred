@@ -95,11 +95,13 @@ jobs:
       - name: Start packaged services and recover a Windows world through the control pipe
         run: python -B scripts/nexus-forever/test_windows.py "$env:RUNNER_TEMP/Private World/runtime/nexus-local.exe"
       - name: Encrypt the tested executable for the private graphical check
+        if: hashFiles('scripts/nexus-forever/preview-recipient.crt') != ''
         shell: bash
         run: |
           openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$RUNNER_TEMP/Private World/runtime/nexus-local.exe" -out runtime.cms scripts/nexus-forever/preview-recipient.crt
           sha256sum "$RUNNER_TEMP/Private World/runtime/nexus-local.exe"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: hashFiles('runtime.cms') != ''
         with:
           name: private-runtime
           path: runtime.cms

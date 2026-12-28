@@ -84,13 +84,34 @@ def exercise(root, exe):
         print("PASS Windows imported 71 migrations, local account and Northern Wilds", flush=True)
         service.start_broker()
         print("PASS Windows packaged broker", flush=True)
-        for name in ("API.Account", "API.Character"):
+        # World, chat and friendship need the real client tables. Exercise
+        # all other listeners without bringing those private assets into CI.
+        hosts = []
+        for name in ("StsServer", "AuthServer", "API.Account", "API.Character", "Server.GroupServer", "Server.Character"):
             proc = service.spawn(name, [service.dotnet, f"NexusForever.{name}.dll"], work / "run" / name)
             service.children.append((name, proc))
-        service.wait(lambda: listening(4000) and listening(4001), 60, "API")
+            hosts.append(proc)
+        ports = (6600, 23115, 4000, 4001)
+        service.wait(lambda: all(listening(port) for port in ports), 60, "login services")
+        # Confirm both background consumers have an actual broker connection.
+        check = """
+        $ports = 6600,23115,4000,4001,13306,15673,14369,25674
+        $all = Get-NetTCPConnection -State Listen -LocalPort $ports -ErrorAction Stop
+        if ($all | Where-Object { $_.LocalAddress -notin @('127.0.0.1','::1') }) { exit 1 }
+        $expected = CONSUMERS
+        for ($i = 0; $i -lt 20; $i++) {
+            $connected = (Get-NetTCPConnection -State Established -RemotePort 15673 -ErrorAction SilentlyContinue).OwningProcess
+            if (-not ($expected | Where-Object { $_ -notin $connected })) { exit 0 }
+            Start-Sleep -Seconds 1
+        }
+        exit 2
+        """.replace("CONSUMERS", ",".join(str(p.pid) for p in hosts[-2:]))
+        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", check],
+                       timeout=60, check=True)
         service.stop()
-        assert proc.returncode == 0
-        print("PASS Windows services started and stopped", flush=True)
+        assert all(p.returncode == 0 for p in hosts)
+        assert not any(listening(port) for port in ports)
+        print("PASS Windows loopback login, account, character and group services started and stopped", flush=True)
         with control(exe) as request:
             assert finish(request, "backup")["points"]
             sql = service.database(home, False)

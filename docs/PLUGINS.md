@@ -84,8 +84,9 @@ The test branch uses these identities for DRED-maintained integrations.
 | Runtime feed path | `/runtimes/bezgelor/` | `/runtimes/nexus-forever/` |
 
 The [NexusForever manifest](../scripts/plugins/nexus-forever.json) targets
-Linux x86-64 and requires the DRED 0.2.2 test build. It is a private
-preview without a public listing, production signing key or live feed.
+Windows and Linux x86-64 and requires the DRED 0.2.3 test build. The
+private preview has a dedicated runtime verification key. Its listing and
+runtime feed are still unpublished.
 See the [build and test guide](../scripts/nexus-forever/README.md).
 
 ### Shared controls and separate data
@@ -95,7 +96,7 @@ installation, updates, removal, tab renderer and supervised control pipe.
 The service determines the runtime key, feed, executable and data root.
 The signed view can request actions from its service. It cannot provide
 a shell command, direct a request to another service or pick an executable.
-The desktop walkthrough exercises both plugins together on Linux.
+The desktop walkthrough exercises both plugins on Linux and Windows.
 
 NexusForever exposes setup, start, status, local login, stop, backup and restore. Its
 helper uses a private MariaDB instance and a private RabbitMQ broker.
@@ -121,8 +122,9 @@ On a Debian 13 x86-64 VM, both the desktop and core tests verified a test signat
 the helper and prepared a local world. A protocol client created a veteran
 using creation entry 338 and entered world 426. After DRED stopped and
 restarted the stack the client found the same character and rejoined.
-This covers the login protocol. A graphical WildStar session remains
-part of release testing.
+The graphical client under Wine also entered The Nexus Virtuality, moved
+and reconnected after restoring the private test world with the world-entry
+fixes. Repeat that check with the packaged Windows build.
 
 ### Before public distribution
 
@@ -135,6 +137,6 @@ part of release testing.
 - Test migrating and restoring backups across server versions before enabling
   runtime upgrades. Verify that removing or updating either plugin
   preserves the other world's credentials and characters.
-- Provision a dedicated signing key and HTTPS feed. Check cross-service
+- Check the published HTTPS feed against the separate signing key. Check cross-service
   substitution with equal version numbers and exercise recovery from
   failed downloads and interrupted upgrades.
