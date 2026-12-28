@@ -8,7 +8,14 @@ use crate::version::Version;
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use std::io::Cursor;
 
-const MAX: u64 = 16 * 1024;
+const MAX: u64 = 24 * 1024;
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum RecipeBody {
+    Legacy(Recipe),
+    Table(patch::Patch),
+}
 
 #[derive(Clone, Copy, Deserialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -30,7 +37,7 @@ struct Recipe {
 struct Manifest {
     project: String,
     version: String,
-    recipe: Recipe,
+    recipe: RecipeBody,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -87,7 +94,7 @@ impl Package {
         Ok(Self { name: p.name, release, bytes })
     }
 
-    pub(super) fn verify(&self, keys: &Keys) -> Result<Vec<Change>> {
+    pub(super) fn verify(&self, keys: &Keys) -> Result<patch::Patch> {
         let f = preflight(&self.release, keys)?;
         let data = B64.decode(&self.bytes).map_err(|_| invalid())?;
         if data.len() as u64 != f.size || sha256_hex(&data) != f.sha256 {
@@ -107,11 +114,20 @@ impl Package {
             return Err(invalid());
         }
         let m: Manifest = serde_json::from_slice(&buf).map_err(|_| invalid())?;
-        let changes = m.recipe.changes;
-        if m.project != self.release.project
-            || m.version != self.release.version
-            || m.recipe.format != 1
-            || m.recipe.build != 16042
+
+        if m.project != self.release.project || m.version != self.release.version {
+            return Err(invalid());
+        }
+        let recipe = match m.recipe {
+            RecipeBody::Table(p) => {
+                p.validate()?;
+                return Ok(p);
+            }
+            RecipeBody::Legacy(r) => r,
+        };
+        let changes = recipe.changes;
+        if recipe.format != 1
+            || recipe.build != 16042
             || !(1..=64).contains(&changes.len())
             || changes.iter().enumerate().any(|(i, c)| {
                 !(1..700).contains(&c.template)
@@ -121,6 +137,21 @@ impl Package {
         {
             return Err(invalid());
         }
-        Ok(changes)
+        Ok(patch::Patch {
+            format: 2,
+            build: 16042,
+            table: "CharacterCreation.tbl".into(),
+            sha256: String::new(),
+            changes: changes
+                .into_iter()
+                .enumerate()
+                .map(|(i, c)| patch::Change {
+                    operation: "clone".into(),
+                    id: 700 + i as u32,
+                    source: Some(c.template as u32),
+                    set: [("raceId".into(), c.race.into())].into(),
+                })
+                .collect(),
+        })
     }
 }

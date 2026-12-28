@@ -27,21 +27,23 @@ fn transition(dir: &Path, from: Status, to: Status) -> Result<()> {
     sync_dir(dir)
 }
 
-pub(super) fn read_package(path: &Path) -> Result<Package> {
+pub(super) fn read_package(path: &Path) -> Result<Bundle> {
     let file = lock(path, false)?;
-    check(file.metadata()?.len() < 100_000)?;
+    check(file.metadata()?.len() < 140_000_000)?;
     let mut zip = ZipArchive::new(file)?;
     let mut buf = Vec::new();
-    zip.by_name("release.json")?.take(32768).read_to_end(&mut buf)?;
-    check(buf.len() < 32768)?;
-    Ok(serde_json::from_slice(&buf)?)
+    zip.by_name("release.json")?.take(1_048_576).read_to_end(&mut buf)?;
+    check(buf.len() < 1_048_576)?;
+    let b: Bundle = serde_json::from_slice(&buf)?;
+    check((1..=16).contains(&b.items.len()) && b.records.len() <= 16)?;
+    Ok(b)
 }
 
 impl Plan {
     fn journal(&self, times: Times) -> Result<Vec<u8>> {
         let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
         let opts = SimpleFileOptions::default().last_modified_time(zip::DateTime::default());
-        zip.start_file("CharacterCreation.tbl", opts)?;
+        zip.start_file("original-tables", opts)?;
         zip.write_all(&self.original)?;
         zip.start_file("records", opts)?;
         zip.write_all(&self.size.to_le_bytes())?;
@@ -57,15 +59,17 @@ impl Plan {
 
     fn verify_journal(&self, path: &Path) -> Result<Times> {
         let file = lock(path, false)?;
-        check(file.metadata()?.len() < 100_000)?;
+        check(file.metadata()?.len() < 140_000_000)?;
         let mut zip = ZipArchive::new(file)?;
         let mut entry = |name: &str| -> Result<Vec<u8>> {
             let mut buf = Vec::new();
-            zip.by_name(name)?.take(65536).read_to_end(&mut buf)?;
+            zip.by_name(name)?
+                .take(if name == "original-tables" { self.original.len() as u64 + 1 } else { 1_048_576 })
+                .read_to_end(&mut buf)?;
             Ok(buf)
         };
         check(entry("release.json")? == self.package)?;
-        check(entry("CharacterCreation.tbl")? == self.original)?;
+        check(entry("original-tables")? == self.original)?;
         let mut records = self.size.to_le_bytes().to_vec();
         for edit in &self.edits {
             records.extend_from_slice(&edit.old);
@@ -78,7 +82,7 @@ impl Plan {
         let times =
             [files[0].metadata()?.modified()?, files[1].metadata()?.modified()?, files[2].metadata()?.modified()?];
         let bytes = self.journal(times)?;
-        let tmp = dir.join(".dred-expanded-choices-v1.tmp");
+        let tmp = dir.join(".dred-client-data-v2.tmp");
         let path = backup(dir, target);
         let mut file = File::create_new(&tmp)?;
         let saved = (|| -> Result<()> {
@@ -159,7 +163,7 @@ impl Plan {
         }
         next.validate(files, Status::Disabled)?;
         next.save(dir, files, Status::Disabled)?;
-        if state == Status::Enabled {
+        if !next.tail.is_empty() {
             next.apply(dir, files, Status::Disabled, Action::Enable)?;
         }
         Ok(())

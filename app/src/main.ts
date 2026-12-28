@@ -140,7 +140,7 @@ async function busy(b: HTMLButtonElement | null, run: () => Promise<unknown>, qu
   }
 }
 
-let state: Overview = { client_data: { status: "absent", project: "", name: "", version: "", channel: "" }, runtimes: {}, plugins: [], server: "", addons_dir: null, addons_warning: null, client_dir: null, client_warning: null, wsmod_settings: false, mods: [], mod_trouble: [], wine: false, prefs: { minimize_to_tray: false, check_hours: 1, auto_update: false, auto_native: false, channel: "release", keep_backups: 3, delete_saves: false }, installed: [], outdated: [], client_api: 0, version: "", self_update: false };
+let state: Overview = { client_data: { status: "absent", items: [] }, runtimes: {}, plugins: [], server: "", addons_dir: null, addons_warning: null, client_dir: null, client_warning: null, wsmod_settings: false, mods: [], mod_trouble: [], wine: false, prefs: { minimize_to_tray: false, check_hours: 1, auto_update: false, auto_native: false, channel: "release", keep_backups: 3, delete_saves: false }, installed: [], outdated: [], client_api: 0, version: "", self_update: false };
 let updates: Update[] = [];
 let listings: Listing[] = []; // what the server lists for the installed addons
 let withdrawn: Withdrawn[] = []; // installed native mods whose version DRED pulled
@@ -759,7 +759,7 @@ function offer(p: Project): HTMLElement {
   const local = details?.local;
   if (have) act.append(moreFor(have, p), channelPick(have), action(p, "btn"));
   else if (local) act.append(button("Match" in local ? "Manage" : "Check files", "btn", () => askMod(p.id, null, channelFor(p) ?? "release")));
-  else if (!p.discovery && channels.length > 1 && (p.kind !== "client-data" || (state.client_dir && state.client_data.status === "absent"))) {
+  else if (!p.discovery && channels.length > 1 && (p.kind !== "client-data" || (state.client_dir && !data.find(p.id) && ["absent", "enabled", "disabled"].includes(state.client_data.status)))) {
     const pick = el("select") as HTMLSelectElement;
     pick.setAttribute("aria-label", "Channel");
     const mine = channelFor(p);
@@ -852,7 +852,7 @@ function renderDiscover(): void {
   const ready = (p: Project): boolean => Object.keys(p.latest).length > 0;
   const most = popular.filter(ready);
   const latest = recent.filter(ready);
-  const fresh = most.filter((p) => !haveOf(p.id) && !plugins.find(p.id) && state.client_data.project !== p.id).slice(0, 6);
+  const fresh = most.filter((p) => !haveOf(p.id) && !plugins.find(p.id) && !data.find(p.id)).slice(0, 6);
   // The categories these lists hold, the fullest first.
   const count = new Map<string, number>();
   for (const p of new Map([...popular, ...recent].map((p) => [p.id, p])).values()) for (const c of p.categories) count.set(c, (count.get(c) ?? 0) + 1);
@@ -921,7 +921,7 @@ function renderPage(): void {
       el("div", "by", have ? `Installed: ${have.version}${have.held ? ", kept at this version" : ""}` : newest ? `Newest: ${newest.version}${newest.channel === "release" ? "" : ` (${newest.channel})`}` : "No version published yet"),
       el("div", "line under", el("div", "chips", ...p.categories.map(categoryChip)), el("span", "grow"), el("span", "num", facts)))),
   );
-  if (p.kind === "client-data" && newest) body.append(el("div", "note", `Requires WildStar ${newest.client_build} and DRED ${newest.min_dred} or newer. Check that your server supports these choices.`));
+  if (p.kind === "client-data" && newest) body.append(el("div", "note", `Requires WildStar ${newest.client_build} and DRED ${newest.min_dred} or newer. Check that your server supports this change.`));
   else if (newest?.min_dred) body.append(el("div", "note", `Requires DRED ${newest.min_dred} or newer. This plugin is installed in DRED.`));
   if (!have && details.local) body.append(el("div", "banner", localNotice(p, details.local)));
   if (modOf(p.id)?.upstream) body.append(el("div", "banner", "Managing your original GitHub DLL. Future updates use DRED builds."));

@@ -19,14 +19,15 @@ fn sample() -> serde_json::Value {
 }
 
 fn package(version: &str, recipe: serde_json::Value) -> Package {
+    named("test-data", version, recipe)
+}
+fn named(project: &str, version: &str, recipe: serde_json::Value) -> Package {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     zip.start_file("client-data.json", zip::write::SimpleFileOptions::default()).unwrap();
-    serde_json::to_writer(&mut zip, &serde_json::json!({"project":"test-data","version":version,"recipe":recipe}))
-        .unwrap();
+    serde_json::to_writer(&mut zip, &serde_json::json!({"project":project,"version":version,"recipe":recipe})).unwrap();
     let bytes = zip.finish().unwrap().into_inner();
     let sum = sha256_hex(&bytes);
-    let rec =
-        Record { project: "test-data", version, channel: "beta", published_at: "2026-12-26T12:00:00Z", sha256: &sum };
+    let rec = Record { project, version, channel: "beta", published_at: "2026-12-26T12:00:00Z", sha256: &sum };
     let sig = SigningKey::from_bytes(&[2; 32]).sign(canonical(&rec).unwrap().as_bytes());
     Package {
         name: "Test Data".into(),
@@ -116,9 +117,7 @@ use crate::fingerprint::sha256_hex;
 use layout::Layout;
 use sha1::{Digest, Sha1};
 
-// Synthetic LZMA stream of a zero-filled 43344-byte buffer. Only the first
-// field in each 112-byte row is set, to 1..341 followed by the nine template
-// numbers. No game assets are required on either CI platform.
+// Synthetic two-column TBL with nine templates. No game assets.
 fn fixture(home: &Path, run: impl FnOnce(&Path, &Path, &Layout)) {
     let client = home.join("Client64");
     let dir = home.join("Patch");
@@ -126,34 +125,42 @@ fn fixture(home: &Path, run: impl FnOnce(&Path, &Path, &Layout)) {
     fs::create_dir(&dir).unwrap();
     fs::write(client.join("WildStar64.exe"), b"stub").unwrap();
     let packed = hex::decode(concat!(
-        "5d0000800000006e98469889851d14ca52b4dede6a4c552c4c59e1acbf0093339eae97f82bc367984ada610a9d41402a",
-        "003fb3c00d160fd83b5a79a8c1e3117cef99ea6df37203d06047aa12b1c1b3120522bfa829ca3853777bed16634bb82b",
-        "8a4cc09bef0f83b46cd34288586d1d7a93ac89d9a615ce981f130ca57b23971e591c93a967359ad96f272bb635ac1605",
-        "974e0b01e2d49c94dc17b4f15da863219c782a02a3af9966f58cf6d819241c83fb2e4af83da9bc7b07b4d557bb4a4b75",
-        "7cdea6e06e75d0ff19fddc1e678e1925dacc1266cd0809709d4e6c247b2e475effb008ad3ec72326eb946d065eb700e8",
-        "6cf887e60336998a0dbb5a2b9a9027ed08135b85ee288b0926b805224330a2ea2cd238e32aa7102285b47f816e611bf3",
-        "409f0ffc61bf05949ca81c551deeb65fe63ebc3fec10f150707ef478b25aa52cb559383fbbd9dc042f1bb58ed66fba7d",
-        "479f3f8f5e8140f083a41037b6f5465aac989ba4ce71498df192a01691698dda382fb1be71806364372a265d99bc2df5",
-        "e48884417e9502c4d15b331dbae350150f7ac9bc0a0c468338b9f439759c56306a752e7deb4a8758205653182c0ae971",
-        "b5b83bd6fe96902890ab801b66c3594f3137aeffaa1a7838aa5cd949b31db8274a2fdbd6586f07862372caaf6c8fe258",
-        "39c770846519d917c88b5a60e9cd14c3f2581ffb7d36dcf281a5315a617b6590129ceee3201f40ebabdb0f7cafb15981",
-        "c2f82f89c49b6421899a13497a62467fce05715bbabeea5545da276aff562bccac33eaeb12370c1bdc43fa6a1cb7cb73",
-        "beb1ce71e87fd05e11c3743afe3b3d556cda9f7dbfc9512afffe65e9fb"
+        "5d0000800000261086cd9e4eaa777723ae751a4044a42024dc156c51017c8f408fc9f8bd5fde97d83c24b04198c635a7",
+        "8b160cbe93119b0f9723362d04d7aba69ed2660f6fef7f3713499dbe147bff1d3f97444e15c1f9fde474700364790581",
+        "506532fd6196b43a306a34881775240bc07a3dbe569652ce6ae4b8236fd9e1bb82bcdeecdcc2564b8e2e2696ef78ec4c",
+        "058295ffffbd8a4c20"
     ))
     .unwrap();
-    let original = table::decode(&packed).unwrap();
+    let colors = hex::decode("5d0000800000261086cd9e4eaa402fa3aefda30edf63c9913bc02bfb297583eb19cb830e2773786a61e43a01b4cdcbe2ab54e7f9471c18e389036b34fc3e9874838057139b1a4fbbfe3f6022d0d3fffcf62000").unwrap();
     let mut archive = vec![0; 2048];
     archive[..8].copy_from_slice(b"KCAP\x01\0\0\0");
-    for (at, n) in [(520, 2048u64), (536, 640), (544, 2), (552, 1)] {
+    for (at, n) in [(520, 2048u64), (536, 640), (544, 3), (552, 1)] {
         archive[at..at + 8].copy_from_slice(&n.to_le_bytes());
     }
-    archive[624..640].copy_from_slice(b"CRAA\x02\0\0\0\x01\0\0\0\x02\0\0\0");
-    archive[800..800 + packed.len()].copy_from_slice(&packed);
-    let mut index = [0; 80];
-    index[4] = 5;
-    index[16..24].copy_from_slice(&43344u64.to_le_bytes());
-    index[24..32].copy_from_slice(&(packed.len() as u64).to_le_bytes());
-    index[32..52].copy_from_slice(&Sha1::digest(&packed));
+    archive[624..640].copy_from_slice(b"CRAA\x02\0\0\0\x02\0\0\0\x02\0\0\0");
+    let mut index = [0; 160];
+    index[4] = 2;
+    for (i, (bytes, at, size, name)) in
+        [(&packed, 1024u64, 2544u64, 0u32), (&colors, 1536, 224, 22)].into_iter().enumerate()
+    {
+        let hash = Sha1::digest(bytes);
+        let len = (bytes.len() as u64).to_le_bytes();
+        archive[at as usize..at as usize + bytes.len()].copy_from_slice(bytes);
+        let block = 656 + i * 16;
+        archive[block..block + 8].copy_from_slice(&at.to_le_bytes());
+        archive[block + 8..block + 16].copy_from_slice(&len);
+        let slot = 768 + i * 32;
+        archive[slot] = 1 + i as u8;
+        archive[slot + 4..slot + 24].copy_from_slice(&hash);
+        archive[slot + 24..slot + 32].copy_from_slice(&len);
+        let entry = &mut index[8 + i * 56..];
+        entry[..4].copy_from_slice(&name.to_le_bytes());
+        entry[4] = 5;
+        entry[16..24].copy_from_slice(&size.to_le_bytes());
+        entry[24..32].copy_from_slice(&len);
+        entry[32..52].copy_from_slice(&hash);
+    }
+    index[120..153].copy_from_slice(b"CharacterCreation.tbl\0Colors.tbl\0");
     let mut parent = [0; 80];
     parent[8..16].copy_from_slice(&132000000000000000u64.to_le_bytes());
     parent[32..52].copy_from_slice(&Sha1::digest(index));
@@ -163,21 +170,17 @@ fn fixture(home: &Path, run: impl FnOnce(&Path, &Path, &Layout)) {
     let layout = Layout {
         size: 2048,
         blocks: 640,
-        block_count: 2,
-        hashes: 704,
-        count: 1,
-        compressed: 800,
-        packed_len: packed.len(),
-        index_len: 80,
-        entry: 0,
+        block_count: 3,
+        hashes: 768,
+        count: 2,
+        index_len: 160,
+        db: 0,
         parent_len: 80,
         parent_entry: 0,
-        block_digest: &sha256_hex(&archive[640..672]),
-        hash_digest: &sha256_hex(&archive[704..736]),
-        packed_digest: &sha256_hex(&packed),
+        block_digest: &sha256_hex(&archive[640..688]),
+        hash_digest: &sha256_hex(&archive[768..832]),
         index_digest: &sha256_hex(&index),
         parent_digest: &sha256_hex(&parent),
-        stock_digest: &sha256_hex(&original),
     };
     run(&client, &dir, &layout)
 }
@@ -204,8 +207,9 @@ fn toggling_and_removing_restore_all_three_files() {
             let now = snapshot(dir);
             if state == Status::Enabled {
                 let data = &now[0].0[2056..now[0].0.len() - 8];
-                assert_eq!(sha256_hex(data), "14b603b5ad49b6b0790e1db61e4f57e01f95fd40aa4864db3394ab3ad41b11f6");
-                assert_eq!(Sha1::digest(data)[..], now[1].0[32..52]);
+                assert_eq!(&data[312..320], &[188, 2, 0, 0, 13, 0, 0, 0]);
+                assert_eq!(&data[376..384], &[196, 2, 0, 0, 5, 0, 0, 0]);
+                assert_eq!(Sha1::digest(data)[..], now[1].0[40..60]);
                 assert_eq!(Sha1::digest(&now[1].0)[..], now[2].0[32..52]);
                 assert!(backup(dir, state).is_file());
             } else {
@@ -227,7 +231,7 @@ fn recover_interrupted_writes_only_when_they_match_the_recipe() {
             match cut {
                 0 => file.set_len(2079).unwrap(),
                 1 => {
-                    file.seek(SeekFrom::Start(673)).unwrap();
+                    file.seek(SeekFrom::Start(689)).unwrap();
                     file.write_all(&[0; 9]).unwrap();
                 }
                 _ => {
@@ -260,7 +264,7 @@ fn conflicts_are_preserved() {
             let mut op = Action::Install;
             let mut guard = None;
             match conflict {
-                "temp" => fs::write(dir.join(".dred-expanded-choices-v1.tmp"), b"existing").unwrap(),
+                "temp" => fs::write(dir.join(".dred-client-data-v2.tmp"), b"existing").unwrap(),
                 "linked" => fs::hard_link(dir.join(FILES[0]), dir.join("other")).unwrap(),
                 "open" => guard = Some(lock(&dir.join(FILES[2]), true).unwrap()),
                 _ => {
@@ -317,8 +321,8 @@ fn update_preserves_the_original_and_the_enabled_preference() {
             update(sample()).unwrap();
             let current = info(Some(client), &keys());
             assert_eq!(current.status, if enabled { Status::Enabled } else { Status::Disabled });
-            assert_eq!(current.version, "1.0.0");
-            assert_eq!(current.project, "test-data");
+            assert_eq!(current.items[0].version, "1.0.0");
+            assert_eq!(current.items[0].project, "test-data");
             assert!(update(sample()).is_err());
             if enabled {
                 assert!(snapshot(dir)[0].0.len() > first[0].0.len());
@@ -347,4 +351,65 @@ fn refuse_a_running_game_or_launcher() {
         assert!(check_process(name).is_err());
     }
     check_process("dred.exe").unwrap();
+}
+
+#[test]
+fn independent_projects_share_a_table_without_overwriting_each_other() {
+    fixture(tempdir().unwrap().path(), |client, dir, layout| {
+        let original = snapshot(dir);
+        apply(client, Action::Install, layout).unwrap();
+        let first = snapshot(dir);
+        let second = |action: Action, id: u32| {
+            let p = serde_json::json!({"format":2,"build":16042,"table":"CharacterCreation.tbl",
+            "changes":[{"operation":"clone","id":id,"source":480,"set":{"raceId":1}}]});
+            let pkg = matches!(action, Action::Install).then(|| named("other", "1.0.0", p));
+            change_with(client, action, layout, ("other", "1.0.0"), pkg, &keys())
+        };
+        assert!(second(Action::Install, 700).unwrap_err().to_string().contains("row 700"));
+        assert_eq!(snapshot(dir), first);
+        second(Action::Install, 710).unwrap();
+        assert_eq!(info(Some(client), &keys()).items.len(), 2);
+        second(Action::Disable, 710).unwrap();
+        assert_eq!(snapshot(dir)[0].0, first[0].0);
+        second(Action::Enable, 710).unwrap();
+        apply(client, Action::Remove, layout).unwrap();
+        let left = info(Some(client), &keys());
+        assert_eq!(left.items.len(), 1);
+        assert!(left.items[0].enabled);
+        second(Action::Remove, 710).unwrap();
+        assert_eq!(snapshot(dir), original);
+    });
+}
+
+#[test]
+fn generated_patch_installs_beside_legacy_mod_and_recovers_both() {
+    fixture(tempdir().unwrap().path(), |client, dir, layout| {
+        let original = snapshot(dir);
+        let stock = patch_tests::colors();
+        let mut edited = stock.clone();
+        edited[196] = 5;
+        let data = generate_patch(&stock, &edited).unwrap();
+        let pkg = named("colors", "1.0.0", serde_json::from_slice(&data).unwrap());
+        let colors = |a, p| change_with(client, a, layout, ("colors", "1.0.0"), p, &keys());
+        colors(Action::Install, Some(pkg)).unwrap();
+        let single = snapshot(dir);
+        assert_eq!(&single[0].0[2056..2056 + edited.len()], edited.as_slice());
+        apply(client, Action::Install, layout).unwrap();
+        let both = snapshot(dir);
+        assert_eq!(both[0].0[632], 4);
+        assert_eq!(&both[1].0[96..116], &Sha1::digest(&edited)[..]);
+        assert_eq!(&both[2].0[32..52], &Sha1::digest(&both[1].0)[..]);
+        apply(client, Action::Disable, layout).unwrap();
+        assert_eq!(snapshot(dir)[0].0, single[0].0);
+        apply(client, Action::Enable, layout).unwrap();
+        fs::rename(backup(dir, Status::Enabled), backup(dir, Status::Interrupted)).unwrap();
+        colors(Action::Recover, None).unwrap();
+        assert_eq!(snapshot(dir), original);
+        assert!(info(Some(client), &keys()).items.iter().all(|m| !m.enabled));
+        colors(Action::Enable, None).unwrap();
+        assert_eq!(snapshot(dir)[0].0, single[0].0);
+        colors(Action::Remove, None).unwrap();
+        apply(client, Action::Remove, layout).unwrap();
+        assert_eq!(snapshot(dir), original);
+    });
 }

@@ -1,6 +1,10 @@
-//! Reviewed Client Data releases supply template IDs and races. The desktop
+//! Reviewed Client Data releases supply named row changes. The desktop
 //! owns all file paths, offsets, validation and recovery.
+mod patch;
+pub use patch::{generate_patch, preview_patch, MAX_PATCH, MAX_TABLE};
 mod package;
+#[cfg(test)]
+mod patch_tests;
 use crate::{record::Keys, version::Version};
 pub use package::Package;
 mod layout;
@@ -59,35 +63,55 @@ fn backup(dir: &Path, state: Status) -> PathBuf {
         Status::Enabled => "enabled",
         Status::Interrupted => "recover",
     };
-    dir.join(format!(".dred-expanded-choices-v1.{name}.zip"))
+    dir.join(format!(".dred-client-data-v2.{name}.zip"))
 }
 
+#[derive(Serialize, Deserialize)]
+struct Item {
+    package: Package,
+    enabled: bool,
+}
+#[derive(Serialize, Deserialize, Default)]
+struct Bundle {
+    items: Vec<Item>,
+    // Used only to reconstruct the stock index in memory, before checking its digest.
+    records: Vec<(usize, Vec<u8>)>,
+}
 #[derive(Serialize)]
 pub struct Info {
     status: Status,
+    items: Vec<Installed>,
+}
+#[derive(Serialize)]
+struct Installed {
     project: String,
     name: String,
     version: String,
     channel: String,
+    enabled: bool,
+    table: String,
 }
 
 pub fn info(client: Option<&Path>, keys: &Keys) -> Info {
-    let empty = |status| Info {
-        status,
-        project: String::new(),
-        name: String::new(),
-        version: String::new(),
-        channel: String::new(),
-    };
+    let empty = |status| Info { status, items: vec![] };
     let Some(client) = client else { return empty(Status::Absent) };
     match folder(client).and_then(|dir| installed(&dir)) {
-        Ok((status, Some(p))) if p.verify(keys).is_ok() => Info {
-            status,
-            project: p.release.project,
-            name: p.name,
-            version: p.release.version,
-            channel: p.release.channel,
-        },
+        Ok((status, Some(bundle))) => {
+            let mut items = vec![];
+            for item in bundle.items {
+                let p = item.package;
+                let Ok(patch) = p.verify(keys) else { return empty(Status::Blocked) };
+                items.push(Installed {
+                    project: p.release.project,
+                    name: p.name,
+                    version: p.release.version,
+                    channel: p.release.channel,
+                    enabled: status == Status::Enabled && item.enabled,
+                    table: patch.table,
+                });
+            }
+            Info { status, items }
+        }
         Ok((Status::Absent, None)) => empty(Status::Absent),
         _ => empty(Status::Blocked),
     }
@@ -97,10 +121,19 @@ pub fn status(client: &Path) -> Result<Status> {
     Ok(installed(&folder(client)?)?.0)
 }
 
-fn installed(dir: &Path) -> Result<(Status, Option<Package>)> {
+fn installed(dir: &Path) -> Result<(Status, Option<Bundle>)> {
     let mut found = (Status::Absent, None);
     for state in [Status::Enabled, Status::Disabled, Status::Interrupted] {
         let path = backup(dir, state);
+        // A pre-release v1 backup must be removed by its original build.
+        let legacy = path.with_file_name(
+            path.file_name().unwrap().to_string_lossy().replace("client-data-v2", "expanded-choices-v1"),
+        );
+        if legacy.try_exists()? {
+            return Err(Error::Refused(
+                "Remove the test Client Data mod with the previous build before continuing.".into(),
+            ));
+        }
         match path.symlink_metadata() {
             Ok(meta) => {
                 check(found.0 == Status::Absent && meta.is_file() && !redirect(&meta))?;
@@ -259,30 +292,64 @@ fn change_with(
     let mut files = [open(FILES[0])?, open(FILES[1])?, open(FILES[2])?];
     let (state, current) = installed(&dir)?;
     let matches = |p: &Package| (p.release.project.as_str(), p.release.version.as_str()) == expected;
+    let mut bundle = current.unwrap_or_default();
+    let old = if state != Status::Absent {
+        let plan = layout.plan(&mut files, &bundle, keys, &bundle.records)?;
+        check(serde_json::to_vec(&bundle)? == plan.package)?;
+        Some(plan)
+    } else {
+        None
+    };
+    let index = bundle.items.iter().position(|i| i.package.release.project == expected.0);
+    if state == Status::Disabled {
+        for item in &mut bundle.items {
+            item.enabled = false;
+        }
+    }
     if matches!(action, Action::Install) {
-        check(state == Status::Absent)?;
-        let new = incoming.filter(matches).ok_or_else(changed)?;
-        return layout.plan(&mut files, &new, keys)?.apply(&dir, &mut files, state, action);
-    }
-    let old = current.ok_or_else(changed)?;
-    let plan = layout.plan(&mut files, &old, keys)?;
-    if matches!(action, Action::Update) {
-        let new = incoming.filter(matches).ok_or_else(changed)?;
-        if old.release.project != new.release.project
-            || Version::parse(&new.release.version) <= Version::parse(&old.release.version)
-        {
-            return Err(changed());
+        check(index.is_none() && state != Status::Interrupted)?;
+        bundle.items.push(Item { package: incoming.filter(matches).ok_or_else(changed)?, enabled: true });
+    } else {
+        let pos = index.ok_or_else(changed)?;
+        let item = &mut bundle.items[pos];
+        if matches!(action, Action::Update) {
+            let new = incoming.filter(matches).ok_or_else(changed)?;
+            if Version::parse(&new.release.version) <= Version::parse(&item.package.release.version) {
+                return Err(changed());
+            }
+            let prev = item.package.verify(keys)?;
+            let patch = new.verify(keys)?;
+            if patch.table != prev.table {
+                return Err(Error::Refused("An update cannot switch game tables.".into()));
+            }
+            if patch.table == "CharacterCreation.tbl" && !prev.changes.iter().all(|c| patch.changes.contains(c)) {
+                return Err(Error::Refused("This update would change existing character template IDs. Keep the installed version and contact the author.".into()));
+            }
+            item.package = new;
+        } else {
+            if incoming.is_some() || !matches(&item.package) {
+                return Err(changed());
+            }
+            match action {
+                Action::Recover => return old.ok_or_else(changed)?.apply(&dir, &mut files, state, action),
+                Action::Remove if bundle.items.len() == 1 => {
+                    return old.ok_or_else(changed)?.apply(&dir, &mut files, state, action)
+                }
+                Action::Remove => {
+                    bundle.items.remove(pos);
+                }
+                Action::Enable if !bundle.items[pos].enabled => bundle.items[pos].enabled = true,
+                Action::Disable if bundle.items[pos].enabled => bundle.items[pos].enabled = false,
+                _ => return Err(changed()),
+            }
         }
-        if !new.verify(keys)?.starts_with(&old.verify(keys)?) {
-            return Err(Error::Refused("This update would change existing character template IDs. Keep the installed version and contact the author.".into()));
-        }
-        let next = layout.plan(&mut files, &new, keys)?;
-        return plan.update(&dir, &mut files, state, &next);
     }
-    if !matches(&old) || incoming.is_some() {
-        return Err(changed());
+    let next = layout.plan(&mut files, &bundle, keys, &bundle.records)?;
+    if let Some(plan) = old {
+        plan.update(&dir, &mut files, state, &next)
+    } else {
+        next.apply(&dir, &mut files, state, action)
     }
-    plan.apply(&dir, &mut files, state, action)
 }
 
 fn changed() -> Error {

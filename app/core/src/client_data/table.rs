@@ -1,47 +1,13 @@
-//! Copy local templates, including their original start and boost costs.
 use super::*;
 use lzma_rust2::LzmaReader;
 
-const ROW: usize = 112;
-const SIZE: usize = 43344;
-
-pub(super) fn decode(data: &[u8]) -> Result<Vec<u8>> {
+pub(super) fn decode(data: &[u8], size: usize) -> Result<Vec<u8>> {
+    check(data.len() >= 5 && size <= MAX_TABLE)?;
     let dict = u32::from_le_bytes(data[1..5].try_into().unwrap());
     check(dict <= 1 << 23)?;
-    let reader = LzmaReader::new_with_props(&data[5..], SIZE as u64, data[0], dict, None)?;
-    let mut out = Vec::with_capacity(SIZE);
-    reader.take(SIZE as u64 + 1).read_to_end(&mut out)?;
-    check(out.len() == SIZE)?;
-    Ok(out)
-}
-
-pub(super) fn expand(stock: &[u8], changes: &[package::Change]) -> Result<Vec<u8>> {
-    // Only called after checking the exact table fingerprint.
-    let start = 96 + u64::from_le_bytes(stock[64..72].try_into().unwrap()) as usize;
-    check(start <= stock.len() - 350 * ROW)?;
-    let mut out = stock[..start + 350 * ROW].to_vec();
-    let mut index = vec![-1i32; 700 + changes.len()];
-    for (pos, row) in stock[start..out.len()].as_chunks::<ROW>().0.iter().enumerate() {
-        let id = u32::from_le_bytes(row[..4].try_into().unwrap()) as usize;
-        check(id < 700 && index[id] == -1)?;
-        index[id] = pos as i32;
-    }
-    for (i, c) in changes.iter().enumerate() {
-        let id = c.template;
-        check(index[id] >= 0)?;
-        let base = start + index[id] as usize * ROW;
-        let at = out.len();
-        out.extend_from_slice(&stock[base..base + ROW]);
-        out[at..at + 4].copy_from_slice(&(700 + i as u32).to_le_bytes());
-        let race = c.race;
-        out[at + 8..at + 12].copy_from_slice(&race.to_le_bytes());
-        index[700 + i] = 350 + i as i32;
-    }
-    let count = 350 + changes.len();
-    for (at, val) in [(48, count), (56, count * ROW), (72, index.len()), (80, out.len() - 96)] {
-        out[at..at + 8].copy_from_slice(&(val as u64).to_le_bytes());
-    }
-    out.extend(index.into_iter().flat_map(i32::to_le_bytes));
-    out.resize(out.len().next_multiple_of(16), 0);
+    let reader = LzmaReader::new_with_props(&data[5..], size as u64, data[0], dict, None)?;
+    let mut out = Vec::with_capacity(size);
+    reader.take(size as u64 + 1).read_to_end(&mut out)?;
+    check(out.len() == size)?;
     Ok(out)
 }
