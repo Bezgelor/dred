@@ -113,6 +113,11 @@ pub async fn local_action(
         }
         _ => None,
     };
+    if let Some(client) = selected.as_deref().filter(|_| !matches!(action, Action::InspectBuild)) {
+        if dred_core::client_data::status(client).map_err(text)? == dred_core::client_data::Status::Interrupted {
+            return Err("Restore original files in My Addons before using this WildStar installation.".into());
+        }
+    }
     let runtime = app.plugins.handle(&project, &server)?;
     tauri::async_runtime::spawn_blocking(move || {
         let mut service = runtime.try_lock().map_err(|_| "Wait for the current operation.")?;

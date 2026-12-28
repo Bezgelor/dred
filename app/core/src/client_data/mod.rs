@@ -139,24 +139,62 @@ fn lock(path: &Path, writable: bool) -> Result<File> {
     Ok(file)
 }
 
+#[cfg(any(windows, target_os = "linux"))]
+fn check_process(name: &str) -> Result<()> {
+    if ["wildstar64", "wildstar.exe", "wildstarlaunch", "ws-launcher", "wslauncher", "ncsoftlauncher"]
+        .iter()
+        .any(|prefix| name.trim().to_ascii_lowercase().starts_with(prefix))
+    {
+        return Err(Error::Refused("Close WildStar and the launcher before changing Client Data.".into()));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn check_wine(process: &Path) -> Result<()> {
+    let Ok(name) = fs::read_to_string(process.join("comm")) else { return Ok(()) };
+    check_process(&name)?;
+    // The game's /auth launch argument can become Wine's process name. Check
+    // its mapped executable, so an unrelated process called auth is harmless.
+    if name.trim() == "auth"
+        && fs::read_to_string(process.join("maps")).is_ok_and(|maps| {
+            maps.lines().any(|line| line.trim_end().to_ascii_lowercase().ends_with("/wildstar64.exe"))
+        })
+    {
+        return Err(Error::Refused("Close WildStar and the launcher before changing Client Data.".into()));
+    }
+    Ok(())
+}
+
 #[cfg(target_os = "linux")]
 fn check_running() -> Result<()> {
-    // Wine doesn't share our advisory locks. Also check for the game and launchers.
     for proc in fs::read_dir("/proc")?.flatten() {
-        if proc.file_name().to_string_lossy().parse::<u32>().is_err() {
-            continue;
-        }
-        if let Ok(name) = fs::read_to_string(proc.path().join("comm")) {
-            let name = name.trim().to_ascii_lowercase();
-            if ["wildstar64", "wildstar.exe", "wildstarlaunch", "ws-launcher", "wslauncher", "ncsoftlauncher"]
-                .iter()
-                .any(|p| name.starts_with(p))
-            {
-                return Err(Error::Refused("Close WildStar and the launcher before changing Client Data.".into()));
-            }
+        if proc.file_name().to_string_lossy().parse::<u32>().is_ok() {
+            check_wine(&proc.path())?;
         }
     }
     Ok(())
+}
+
+#[cfg(windows)]
+fn check_running() -> Result<()> {
+    use windows::Win32::{Foundation::CloseHandle, System::Diagnostics::ToolHelp::*};
+    let mut entry = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+    // SAFETY: process enumeration writes to the sized entry. The snapshot
+    // belongs to this call and is closed before propagating a refusal.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).map_err(|e| Error::Refused(e.to_string()))?;
+        let mut result = Process32FirstW(snapshot, &mut entry).map_err(|e| Error::Refused(e.to_string()));
+        while result.is_ok() {
+            let name = entry.szExeFile.split(|c| *c == 0).next().unwrap_or_default();
+            result = check_process(&String::from_utf16_lossy(name));
+            if result.is_err() || Process32NextW(snapshot, &mut entry).is_err() {
+                break;
+            }
+        }
+        let _ = CloseHandle(snapshot);
+        result
+    }
 }
 
 pub fn change(client: &Path, action: Action) -> Result<()> {
@@ -164,7 +202,7 @@ pub fn change(client: &Path, action: Action) -> Result<()> {
 }
 
 fn change_with(client: &Path, action: Action, layout: &layout::Layout) -> Result<()> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     check_running()?;
     let dir = folder(client)?;
     for path in [client, &dir] {
@@ -178,8 +216,12 @@ fn change_with(client: &Path, action: Action, layout: &layout::Layout) -> Result
     }
     let _game = lock(&client.join("WildStar64.exe"), false)?;
     let open = |name: &str| {
-        lock(&dir.join(name),true).map_err(|e| Error::Refused(format!(
-        "Can’t open {name} in {}. Close WildStar and the launcher, and check that you can edit the game folder. {e}",dir.display())))
+        lock(&dir.join(name), true).map_err(|e| {
+            Error::Refused(format!(
+                "Can’t open {name} in {}. Close WildStar and the launcher, and check that you can edit the game folder. {e}",
+                dir.display()
+            ))
+        })
     };
     let mut files = [open(FILES[0])?, open(FILES[1])?, open(FILES[2])?];
     let (state, current) = installed(&dir, layout)?;

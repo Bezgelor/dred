@@ -219,3 +219,23 @@ fn update_preserves_the_original_and_the_enabled_preference() {
         });
     }
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn wine_can_name_the_client_after_a_launch_argument() {
+    let proc = tempdir().unwrap();
+    fs::write(proc.path().join("comm"), "auth\n").unwrap();
+    fs::write(proc.path().join("maps"), "other").unwrap();
+    check_wine(proc.path()).unwrap();
+    fs::write(proc.path().join("maps"), "r--p /Games/WildStar/Client64/WildStar64.exe\n").unwrap();
+    assert!(check_wine(proc.path()).is_err());
+}
+
+#[test]
+#[cfg(any(windows, target_os = "linux"))]
+fn refuse_a_running_game_or_launcher() {
+    for name in ["WildStar64.exe", "WS-Launcher.exe", "WildStarLauncher.exe"] {
+        assert!(check_process(name).is_err());
+    }
+    check_process("dred.exe").unwrap();
+}

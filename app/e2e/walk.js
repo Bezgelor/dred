@@ -129,21 +129,7 @@ async function browse() {
   check(browsed("Soft Light")?.querySelector(".t-nat"), "compatible native mod missing or unlabelled");
   await picture("browse");
   set(byId("search-kind"), "client-data", "change");
-  const data = "#browse-rows .client-data";
-  (await until("local recipe", () => button(data, "Install"))).click();
-  const confirm = () => until("client consent", () => button("dialog", "Back up and install"));
-  await confirm();
-  const box = document.querySelector("dialog");
-  check(box.textContent.includes("Client64") && box.textContent.includes("server"), "missing folder or compatibility notice");
-  check(document.activeElement === button("dialog", "Cancel"), "client changes should default to Cancel");
-  await picture("client-data");
-  button("dialog", "Cancel").click();
-  await until("cancelled client change", () => !box.isConnected && !button(data, "Install").disabled);
-  check((await call("overview")).client_data.status === "absent", "cancel wrote client data");
-  button(data, "Install").click();
-  (await confirm()).click();
-  await dismissError("16042");
-  check((await call("overview")).client_data.status === "absent", "incomplete game accepted");
+  await until("unconfigured client", () => button("#browse-rows .client-data", "Choose game folder"));
   set(byId("search-kind"), "", "change");
   await until("all kinds", () => browsed("Treasure Ledger"));
   const fits = byId("search-fits");
@@ -350,6 +336,28 @@ async function nativeMod() {
   await picture("withdrawn");
   button("#withdrawn .banner", "Remove").click();
   await until("mod removed", () => !mod() && said("Removed Soft Light"));
+}
+
+async function clientData() {
+  go("browse");
+  set(byId("search-kind"), "client-data", "change");
+  const data = "#browse-rows .client-data";
+  (await until("local recipe", () => button(data, "Install"))).click();
+  const confirm = () => until("client consent", () => button("dialog", "Back up and install"));
+  await confirm();
+  const box = document.querySelector("dialog");
+  check(box.textContent.includes("Client64") && box.textContent.includes("server"), "missing folder or compatibility notice");
+  check(document.activeElement === button("dialog", "Cancel"), "client changes should default to Cancel");
+  await picture("client-data");
+  button("dialog", "Cancel").click();
+  await until("cancelled client change", () => !box.isConnected && !button(data, "Install").disabled);
+  check((await call("overview")).client_data.status === "absent", "cancel wrote client data");
+  button(data, "Install").click();
+  (await confirm()).click();
+  await dismissError("16042");
+  check((await call("overview")).client_data.status === "absent", "incomplete game accepted");
+  set(byId("search-kind"), "", "change");
+  await until("all kinds", () => browsed("Treasure Ledger"));
 }
 
 // What a check found does not outlive the addon it was found for.
@@ -626,7 +634,7 @@ async function plugins() {
 
 try {
   const fresh = !(await call("overview")).installed.length;
-  for (const step of fresh ? [firstStart] : [link, discover, browse, install, mine, foundInPlace, secondLink, sortAndUpdate, nativeMod, removeAndBringBack, shelves, settings, plugins]) {
+  for (const step of fresh ? [firstStart] : [link, discover, browse, install, mine, foundInPlace, secondLink, sortAndUpdate, nativeMod, clientData, removeAndBringBack, shelves, settings, plugins]) {
     await step();
     await tell(`passed ${step.name}`);
   }
