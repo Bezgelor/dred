@@ -93,7 +93,7 @@ export async function serve(told) {
   // Exercise a package-only UI change, without recompiling the host.
   const panel = JSON.parse(manifest);
   panel.views.push({id:"guide",label:"Handbook",scope:"personal",body:[{type:"text",label:"A page supplied by the package."}]});
-  add("bezgelor-server", "1.0.0", "beta", "2026-12-24T10:00:00Z", zip("plugin.json", JSON.stringify(panel)), "bezgelor-server.zip", {min_dred: "0.2.1"});
+  add("bezgelor-server", panel.version, "beta", "2026-12-24T10:00:00Z", zip("plugin.json", JSON.stringify(panel)), "bezgelor-server.zip", {min_dred: "0.2.1"});
 
   const nexus = JSON.parse(fs.readFileSync(new URL("../../scripts/plugins/nexus-forever.json", import.meta.url)));
   add(nexus.project, nexus.version, "beta", "2026-12-26T10:00:00Z", zip("plugin.json", JSON.stringify(nexus)), "nexus.zip", {min_dred:nexus.minDred});
@@ -102,7 +102,7 @@ export async function serve(told) {
   const red = png(64, 64, (x, y) => [180 - y * 2, 40, 40, 255]);
   const ring = png(64, 64, (x, y) => [102, 204, 255, Math.abs(Math.hypot(x - 32, y - 32) - 22) < 4 ? 255 : 0]);
   const projects = [
-    { id: "bezgelor-server", name: "Bezgelor Server", kind: "plugin", summary: "A private world.", downloads: 3, latest: { beta: "1.0.0" } },
+    { id: "bezgelor-server", name: "Bezgelor Server", kind: "plugin", summary: "A private world.", downloads: 3, latest: { beta: panel.version } },
     {id:nexus.project, name:nexus.name, kind:"plugin", summary:nexus.description, downloads:1, latest:{beta:nexus.version}},
     { id: "field-kit", name: "Field Kit", icon: ring, summary: "Report bugs and check the server's status from inside the game.", downloads: 4200, latest: { release: "1.1.0" } },
     {

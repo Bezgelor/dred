@@ -8,7 +8,6 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
@@ -57,41 +56,6 @@ static class PrivatePreview {
         byte[] data=Encoding.ASCII.GetBytes(message);
         s.Write(data,0,data.Length);
     }
-    // WildStar expects /auth as the first word, without an executable name.
-    [StructLayout(LayoutKind.Sequential)]
-    struct Startup {
-        public int size;
-        public IntPtr reserved,desktop,title;
-        public int x,y,width,height,xchars,ychars,fill,flags;
-        public short show,bytes;
-        public IntPtr extra,input,output,error;
-    }
-    struct Info { public IntPtr process,thread; public int pid,tid; }
-    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
-    static extern bool CreateProcess(string app, StringBuilder args, IntPtr pa, IntPtr ta, bool inherit,
-        uint flags, IntPtr env, string directory, ref Startup start, out Info info);
-    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
-    static void LaunchGame() {
-        var settings=Json.Deserialize<Dictionary<string,object>>(File.ReadAllText(Path.Combine(Profile,"state.json")));
-        object folder;
-        if (!settings.TryGetValue("client_dir",out folder) || !(folder is string)) {
-            Console.WriteLine("Choose Client64 in DRED Settings first."); return;
-        }
-        var exe=Path.Combine((string)folder,"WildStar64.exe");
-        if (!File.Exists(exe)) { Console.WriteLine("Check the game folder in Settings."); return; }
-        if (!File.Exists(Path.Combine(Profile,"nexus-forever","personal","Account.txt")) ||
-            !Array.Exists(System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners(),
-                ep => ep.Port == 24000 && ep.Address.Equals(IPAddress.Loopback))) {
-            Console.WriteLine("Wait for NexusForever to say Running first."); return;
-        }
-        var si=new Startup(); si.size=Marshal.SizeOf(si);
-        Info pi;
-        var args=new StringBuilder("/auth 127.0.0.1 /authNc 127.0.0.1 /lang en /patcher 127.0.0.1 /SettingsKey WildStar /realmDataCenterId 9");
-        if (!CreateProcess(exe,args,IntPtr.Zero,IntPtr.Zero,false,0,IntPtr.Zero,(string)folder,ref si,out pi)) {
-            Console.WriteLine("Windows could not launch WildStar. Error " + Marshal.GetLastWin32Error()); return;
-        }
-        CloseHandle(pi.thread); CloseHandle(pi.process);
-    }
     static int Main() {
         try { return Run(); }
         catch (Exception e) {
@@ -101,7 +65,7 @@ static class PrivatePreview {
         }
     }
     static int Run() {
-        var root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DRED-NexusForever-Preview");
+        var root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DRED-NexusForever-Preview-0.1.1");
         Directory.CreateDirectory(root);
         using (var guard = File.Open(Path.Combine(root,"preview.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)) {
             Profile=Path.Combine(root,"profile");
@@ -137,13 +101,11 @@ static class PrivatePreview {
             Console.WriteLine("2. Browse > NexusForever Server > Install. Review its permissions.");
             Console.WriteLine("3. Get NexusForever > Install helper > Check status > Set up world.");
             Console.WriteLine("4. Start server. When Running, select Show local login file.");
-            Console.WriteLine("5. Press L in this window to launch WildStar. Use only the local login.");
+            Console.WriteLine("5. Select Launch WildStar in DRED. Use only the local login.");
             Console.WriteLine("Stop the server before closing DRED. Keep the profile private.");
             using (Process app=Process.Start(start)) {
                 while(!app.WaitForExit(30)) {
                     while(listener.Pending()) ThreadPool.QueueUserWorkItem(Serve,listener.AcceptTcpClient());
-                    if (!Console.IsInputRedirected && Console.KeyAvailable && Console.ReadKey(true).Key==ConsoleKey.L)
-                        try { LaunchGame(); } catch (Exception e) { Console.WriteLine(e.Message); }
                 }
                 listener.Stop();
                 return app.ExitCode;

@@ -1,5 +1,6 @@
 """NexusForever local server. Only DRED owns the command pipe."""
 import concurrent.futures
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -26,7 +27,7 @@ else:
 import backups
 from world_config import HOST, Problem, check_import, configure, provision
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 SERVICES = ("StsServer", "AuthServer", "API.Account", "API.Character", "Server.GroupServer",
             "Server.ChatServer", "Server.Character", "Server.Friendship", "WorldServer")
 PORTS = (13306, 14369, 15673, 25674, 6600, 23115, 24000, 4000, 4001)
@@ -59,6 +60,46 @@ def check_client(folder):
         raise Problem("Choose the WildStar build 16042 client folder with English game files in Settings.") from None
 
 
+@contextmanager
+def workspace(root, windows):
+    # Windows remembers firewall choices by program path. The world lock
+    # serializes these operations. Never run files left by an earlier session.
+    if windows:
+        work = root / "services"
+        try:
+            work.mkdir(mode=0o700)
+        except FileExistsError:
+            # A crash or an unrelated directory must not lead to reuse or deletion.
+            pass
+        else:
+            try:
+                yield work
+            finally:
+                shutil.rmtree(work)
+            return
+    with tempfile.TemporaryDirectory() as tmp:
+        yield Path(tmp)
+
+
+def launch(folder, work):
+    check_client(folder)
+    client = (Path(folder) / "WildStar64.exe").resolve(strict=True)
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("DRED_")}
+    streams = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if os.name == "nt":
+        # Pass an explicit application name. WildStar expects /auth first.
+        args = ("/auth 127.0.0.1 /authNc 127.0.0.1 /lang en /patcher 127.0.0.1 "
+                "/SettingsKey WildStar /realmDataCenterId 9")
+        return subprocess.Popen(args, executable=str(client), cwd=client.parent, env=env, **streams)
+    wine = shutil.which("wine") or shutil.which("wine64")
+    if not wine:
+        raise Problem("Install Wine to launch WildStar on this computer.")
+    if env.get("WILDSTAR_PREFIX"):
+        env["WINEPREFIX"] = env["WILDSTAR_PREFIX"]
+    return subprocess.Popen([wine, work / "run/launch.exe"], cwd=client.parent, env=env,
+                            start_new_session=True, **streams)
+
+
 def check_ports():
     for port in PORTS:
         with socket.socket() as sock:
@@ -84,6 +125,7 @@ class Supervisor:
         self.store = backups.Store(root)
         self.store.recover()
         self.children = []
+        self.game = None
         self.cancel = threading.Event()
         self.failed = False
         self.reset()
@@ -261,7 +303,7 @@ class Supervisor:
                   and all(listening(i) for i in (4000, 4001, 6600, 23115, 24000)), 240, "world startup")
         # The authentication service needs one realm discovery interval.
         if not self.cancel.wait(10):
-            self.set("running", "Connect to 127.0.0.1 with the local account.")
+            self.set("running", "Choose Show local login file for your password, then Launch WildStar. Sign in as local@example.test.")
             self.wait(lambda: False, float("inf"), "play")
 
     def stop(self):
@@ -282,8 +324,8 @@ class Supervisor:
 
     def execute(self, op, selected):
         try:
-            with tempfile.TemporaryDirectory() as tmp:
-                self.environment(Path(tmp))
+            with workspace(self.root, os.name == "nt") as work:
+                self.environment(work)
                 try:
                     self.operate(op, selected)
                 finally:
@@ -359,10 +401,23 @@ def serve(root):
                 elif op == "stop" and not saving and stage in ("starting", "busy", "running"):
                     server.set("stopping", "Waiting for services to close.")
                     server.cancel.set()
+                elif op == "play":
+                    try:
+                        if stage != "running" or server.cancel.is_set():
+                            raise Problem("Start NexusForever before launching WildStar.")
+                        if server.game is not None and server.game.poll() is None:
+                            raise Problem("WildStar is already open. Close it before launching again.")
+                        server.game = launch(req.get("selected"), server.work)
+                    except (OSError, Problem) as exc:
+                        # Fail only the request. The world must keep running.
+                        reason = str(exc) if isinstance(exc, Problem) else "Cannot launch WildStar. Check the client folder in Settings."
+                        print(json.dumps(dict(protocol=1, request=req["request"], stage="failed",
+                                              message=reason, version=VERSION)), flush=True)
+                        continue
                 elif op != "status":
                     raise ValueError
                 stage, message = server.state
-                actions = {"missing": ["setup"], "stopped": ["start"], "running": ["stop", "show_account"],
+                actions = {"missing": ["setup"], "stopped": ["start"], "running": ["stop", "show_account", "play"],
                            "busy": ["stop"], "starting": ["stop"]}
                 points = []
                 if stage == "stopped":

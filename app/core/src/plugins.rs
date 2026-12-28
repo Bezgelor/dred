@@ -106,6 +106,7 @@ impl Control {
                     "" | "status"
                         | "settings"
                         | "show_account"
+                        | "play"
                         | "install_runtime"
                         | "setup"
                         | "start"
@@ -258,7 +259,11 @@ impl Manifest {
                 if cfg!(all(any(target_os = "linux", windows), target_arch = "x86_64"))
                     && self.protocol == 1
                     && self.views.iter().all(|v| v.scope == "personal")
-                    && self.permissions == ["client.readSelected", "runtime.manage", "world.backup"]
+                    && (if self.declares("play") {
+                        self.permissions == ["client.readSelected", "runtime.manage", "world.backup", "launcher.local"]
+                    } else {
+                        self.permissions == ["client.readSelected", "runtime.manage", "world.backup"]
+                    })
                     && self.optional_permissions.is_empty() =>
             {
                 Ok(())
@@ -574,7 +579,7 @@ mod tests {
     #[test]
     #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
     fn nexus_is_a_separate_service_with_only_personal_world_actions() {
-        let (_, p) = package("nexus-forever", "plugin.json", "0.1.0");
+        let (_, p) = package("nexus-forever", "plugin.json", "0.1.1");
         let mut m: Manifest =
             serde_json::from_str(include_str!("../../../scripts/plugins/nexus-forever.json")).unwrap();
         let mut r = p.release;
@@ -582,14 +587,14 @@ mod tests {
         m.validate(&r).unwrap();
         m.permissions.pop();
         assert!(m.validate(&r).is_err());
-        m.permissions.push("world.backup".into());
+        m.permissions.push("launcher.local".into());
         m.service = LOCAL.into();
         assert!(m.validate(&r).is_err());
         m.service = "com.nexusforever.local".into();
         m.views[0].body.push(Control {
             kind: "button".into(),
-            label: "Play".into(),
-            op: "play".into(),
+            label: "Test".into(),
+            op: "play_test".into(),
             ..Default::default()
         });
         assert!(m.validate(&r).is_err());

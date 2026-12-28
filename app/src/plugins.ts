@@ -16,7 +16,7 @@ const access: Record<string,string> = {
   "client.readSelected": "Read the game files you select to prepare server data.",
   "runtime.manage": "Install and run a verified server helper with your account’s rights.",
   "world.backup": "Create backups and restore your local world.",
-  "launcher.local": "Open your launcher for local play.",
+  "launcher.local": "Launch WildStar on this computer to play on your local server.",
   "testWorld.manage": "Create and reset a separate test world.",
   "build.runSelected": "Inspect a build you choose. Running it requires another confirmation.",
   "report.export": "Preview and save a test report on this computer.",

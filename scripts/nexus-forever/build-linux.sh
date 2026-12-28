@@ -50,5 +50,6 @@ done
 modules=("$build"/modules/NexusForever.Script.*.dll)
 [[ ${#modules[@]} == 7 ]]
 cp "${modules[@]}" "$dest/run/WorldServer/"
+x86_64-w64-mingw32-gcc -Os -s -mwindows "$here/wine-launch.c" -o "$dest/run/launch.exe"
 python3 -I "$here/package.py" "$dest" "$out"
 sha256sum "$out"

@@ -95,6 +95,8 @@ pub async fn local_action(
         .local(&project, serde_json::to_value(&action).map_err(text)?["op"].as_str().unwrap_or_default())
         .map_err(text)?;
     let selected = match action {
+        // Bezgelor remembers the client at setup and requires null for Play.
+        Action::Play if server == Server::Nexus => Some(app.manager.lock().await.client().map_err(text)?),
         Action::Setup | Action::CreateTest => Some(app.manager.lock().await.client().map_err(text)?),
         Action::InspectBuild => {
             let selected = window

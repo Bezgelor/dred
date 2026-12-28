@@ -58,6 +58,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Verify catalogue signing and version links
+        if: runner.os == 'Linux'
+        run: go test ./internal/plugins ./internal/web -run TestPluginRelease
       - run: python -B scripts/nexus-forever/test_package.py
       - run: python -B scripts/nexus-forever/test_backups.py
       - if: runner.os == 'Linux'
@@ -68,6 +71,13 @@ jobs:
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends mariadb-server
           python3 -B scripts/nexus-forever/test_database.py
+      - name: Install the Linux launcher build and test tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y -qq --no-install-recommends gcc-mingw-w64-x86-64-posix wine64 wine
+      - name: Check the actual local command line with a stand-in game
+        env:
+          DRED_LAUNCH_TEST: '1'
+        run: python -B scripts/nexus-forever/test_launch.py -v
       - working-directory: app
         run: cargo test --locked -p dred-core plugins::tests
   windows-services:

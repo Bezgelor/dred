@@ -50,13 +50,13 @@ func TestPluginRelease(t *testing.T) {
 		}
 	}
 	b := a.browser()
-	for _, path := range []string{"/p/local-server", "/p/local-server/v/1.0.0"} {
+	for _, path := range []string{"/p/local-server", "/p/local-server/v/1.0.1"} {
 		if resp, _ := b.get(path); resp.StatusCode != 404 {
 			t.Errorf("retired URL %s got %d", path, resp.StatusCode)
 		}
 	}
 	_, page := b.get("/p/bezgelor-server")
-	for _, want := range []string{"Kaihanga", "AGPL-3.0", "Get server helper", "dred://install/bezgelor-server", "/p/bezgelor-server/v/1.0.0"} {
+	for _, want := range []string{"Kaihanga", "AGPL-3.0", "Get server helper", "dred://install/bezgelor-server", "/p/bezgelor-server/v/1.0.1"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("missing %q", want)
 		}
@@ -82,15 +82,15 @@ func TestPluginRelease(t *testing.T) {
 		"/projects?kind=plugin&view=cards": "DRED 0.2.1+",
 		"/projects?kind=plugin":            "Bezgelor Server",
 		"/p/bezgelor-server":               "DRED Plugins",
-		"/p/bezgelor-server/v/1.0.0":       "DRED 0.2.1",
+		"/p/bezgelor-server/v/1.0.1":       "DRED 0.2.1",
 	} {
 		resp, body := b.get(path)
-		if resp.StatusCode != 200 || !strings.Contains(body, want) || (path != "/p/bezgelor-server/v/1.0.0" && !strings.Contains(body, ">Beta</span>")) {
+		if resp.StatusCode != 200 || !strings.Contains(body, want) || (path != "/p/bezgelor-server/v/1.0.1" && !strings.Contains(body, ">Beta</span>")) {
 			t.Errorf("%s: %d missing %s", path, resp.StatusCode, want)
 		}
 	}
 	for ua, code := range map[string]int{"": 426, "dred-app/0.1.2": 426, "dred-app/0.2": 426, "dred-app/0.2.0": 426, "dred-app/0.2.1": 200, "dred-app/0.10.0": 200} {
-		req, _ := http.NewRequest("GET", a.srv.URL+"/p/bezgelor-server/v/1.0.0/download", nil)
+		req, _ := http.NewRequest("GET", a.srv.URL+"/p/bezgelor-server/v/1.0.1/download", nil)
 		req.Header.Set("User-Agent", ua)
 		resp, _ := b.do(req)
 		if resp.StatusCode != code || !strings.Contains(resp.Header.Get("Cache-Control"), "no-store") {
@@ -106,7 +106,7 @@ func TestPluginRelease(t *testing.T) {
 	if _, err := publish(next); err == nil {
 		t.Fatal("permitted changing an existing release")
 	}
-	if ok, err := publish(strings.Replace(next, "1.0.0", "1.0.1", 1)); err != nil || !ok {
+	if ok, err := publish(strings.Replace(next, "1.0.1", "1.0.2", 1)); err != nil || !ok {
 		t.Fatal(ok, err)
 	}
 	if ok, err := publish(string(manifest)); err != nil || ok {

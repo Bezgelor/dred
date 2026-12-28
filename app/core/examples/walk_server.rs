@@ -16,10 +16,20 @@ fn main() {
         assert_eq!(req["protocol"], 1);
         let op = req["action"]["op"].as_str().unwrap();
         let personal = req["world"] == "personal";
-        assert_eq!(personal, matches!(op, "status" | "start" | "stop" | "backup" | "restore"));
+        assert_eq!(personal, matches!(op, "status" | "start" | "play" | "stop" | "backup" | "restore"));
         match op {
             "start" => running = true,
             "stop" => running = false,
+            "play" => {
+                assert!(running);
+                let nexus = std::env::current_dir().unwrap().components().any(|c| c.as_os_str() == "nexus-forever");
+                if nexus {
+                    let dir = std::path::Path::new(req["selected"].as_str().unwrap());
+                    assert!(dir.join("WildStar64.exe").is_file());
+                } else {
+                    assert!(req["selected"].is_null());
+                }
+            }
             "backup" | "restore" => {
                 assert!(!running);
                 if op == "restore" {
@@ -31,7 +41,7 @@ fn main() {
         }
         let capabilities = if personal {
             if running {
-                json!(["stop"])
+                json!(["stop", "play"])
             } else if backups.is_empty() {
                 json!(["start", "backup"])
             } else {

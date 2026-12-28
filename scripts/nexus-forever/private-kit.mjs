@@ -16,7 +16,7 @@ fs.mkdirSync(runtime, { recursive:true });
 const { privateKey, publicKey } = crypto.generateKeyPairSync("ed25519");
 const key = publicKey.export({type:"spki",format:"der"}).subarray(-32).toString("base64");
 const dir = path.join(out, "staging");
-stage(privateKey, key, "0.1.0", "-", helper, dir, "nexus-forever");
+stage(privateKey, key, "0.1.1", "-", helper, dir, "nexus-forever");
 const target = path.join(dir, "windows-x86_64");
 const active = path.join(target, "active");
 const signed = fs.readFileSync(path.join(active, "manifest.json"));

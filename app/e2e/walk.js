@@ -455,6 +455,13 @@ async function plugins() {
   request();
   (await until("plugin consent", () => button("dialog", "Install and enable"))).click();
   const view = text => button("#view-plugin", text);
+  const launch = async () => {
+    const tab = document.querySelector(".rail .ri.on");
+    check(tab?.dataset.plugin && tab.getBoundingClientRect().right === document.querySelector(".main").getBoundingClientRect().left,
+      "selected plugin tab detached from content");
+    (await until("launch available", () => view("Launch WildStar") && !view("Launch WildStar").disabled && view("Launch WildStar"))).click();
+    await until("local game launch", () => byId("view-plugin").textContent.includes("play acknowledged"));
+  };
   await until("plugin installed", () => rail() && view("Overview"));
   await until("package icon", () => rail()?.querySelector("img")?.naturalWidth > 0);
   view("Handbook").click();
@@ -475,9 +482,12 @@ async function plugins() {
   if (runtime) {
     view("Check status").click();
     (await until("verified helper", () => view("Start server"))).click();
-    (await until("running world", () => view("Stop server"))).click();
+    await until("running world", () => view("Stop server"));
+    await launch();
+    view("Stop server").click();
     (await until("stop confirmation", () => button("dialog", "Stop server"))).click();
     await until("stopped world", () => view("Start server"));
+    check(!view("Launch WildStar"), "launch offered while stopped");
     await tell("new server");
     byId("check").click();
     (await until("server update discovered", () => view("Update server"))).click();
@@ -543,7 +553,11 @@ async function plugins() {
       && byId("view-plugin").querySelectorAll("time").length === 2);
     const nf = op => call("local_action", {project:"nexus-forever",action:{op}});
     check(await nf("create_test").then(() => false, () => true), "NexusForever acquired developer access");
-    check((await nf("start")).status.version === "1.2.9", "wrong NexusForever release");
+    check(await nf("play").then(() => false, () => true), "launched for a stopped server");
+    view("Start server").click();
+    await until("running NexusForever", () => view("Stop server"));
+    await launch();
+    check((await nf("status")).status.version === "1.2.9", "wrong NexusForever release");
     const bez = await call("local_action", {project:"bezgelor-server",action:{op:"status"}});
     check(bez.status.version === "1.2.10" && bez.status.stage === "stopped", "server state leaked");
     await nf("stop");
