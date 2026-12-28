@@ -35,15 +35,19 @@ graphical check, add a temporary **public** recipient certificate as
 locally with the corresponding temporary transport key. Remove the
 certificate after retrieving the files. Keep every private key out of CI.
 
-Check both hashes against the build jobs, then run
+Download `PrivatePreview.exe` from the same workflow's `preview-launcher`
+artifact. Check all three hashes against the build jobs, then run
 
 ```sh
 node scripts/nexus-forever/private-kit.mjs preview.exe nexus-local.exe NEW_FOLDER
+python3 scripts/nexus-forever/portable.py PrivatePreview.exe NEW_FOLDER DRED-NexusForever-Preview.exe
 ```
 
-This makes a portable test profile
-and signs the plugin and runtime with disposable keys. Include the entire
-directory. Never redistribute a used profile.
+The first command stages the plugin and runtime with disposable signing keys.
+The second packages the desktop, notices, test public keys and signed downloads.
+Give the tester just `DRED-NexusForever-Preview.exe`. The launcher serves the
+catalogue on loopback so the tester installs through DRED. Keep the staging
+directory and any used profiles private.
 
 ## Linux helper build
 
