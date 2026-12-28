@@ -14,17 +14,27 @@ fn sync_dir(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-fn transition(dir: &Path, revision: u32, from: Status, to: Status) -> Result<()> {
+fn transition(dir: &Path, from: Status, to: Status) -> Result<()> {
     if from == to {
         return Ok(());
     }
     if to == Status::Absent {
-        fs::remove_file(backup(dir, revision, from))?;
+        fs::remove_file(backup(dir, from))?;
     } else {
-        check(!backup(dir, revision, to).try_exists()?)?;
-        fs::rename(backup(dir, revision, from), backup(dir, revision, to))?;
+        check(!backup(dir, to).try_exists()?)?;
+        fs::rename(backup(dir, from), backup(dir, to))?;
     }
     sync_dir(dir)
+}
+
+pub(super) fn read_package(path: &Path) -> Result<Package> {
+    let file = lock(path, false)?;
+    check(file.metadata()?.len() < 100_000)?;
+    let mut zip = ZipArchive::new(file)?;
+    let mut buf = Vec::new();
+    zip.by_name("release.json")?.take(32768).read_to_end(&mut buf)?;
+    check(buf.len() < 32768)?;
+    Ok(serde_json::from_slice(&buf)?)
 }
 
 impl Plan {
@@ -38,6 +48,8 @@ impl Plan {
         for edit in &self.edits {
             zip.write_all(&edit.old)?;
         }
+        zip.start_file("release.json", opts)?;
+        zip.write_all(&self.package)?;
         zip.start_file("times.json", opts)?;
         zip.write_all(&serde_json::to_vec(&times)?)?;
         Ok(zip.finish()?.into_inner())
@@ -52,6 +64,7 @@ impl Plan {
             zip.by_name(name)?.take(65536).read_to_end(&mut buf)?;
             Ok(buf)
         };
+        check(entry("release.json")? == self.package)?;
         check(entry("CharacterCreation.tbl")? == self.original)?;
         let mut records = self.size.to_le_bytes().to_vec();
         for edit in &self.edits {
@@ -61,18 +74,18 @@ impl Plan {
         Ok(serde_json::from_slice(&entry("times.json")?)?)
     }
 
-    fn save(&self, dir: &Path, files: &[File; 3]) -> Result<Times> {
+    fn save(&self, dir: &Path, files: &[File; 3], target: Status) -> Result<Times> {
         let times =
             [files[0].metadata()?.modified()?, files[1].metadata()?.modified()?, files[2].metadata()?.modified()?];
         let bytes = self.journal(times)?;
         let tmp = dir.join(".dred-expanded-choices-v1.tmp");
-        let path = backup(dir, self.revision, Status::Interrupted);
+        let path = backup(dir, target);
         let mut file = File::create_new(&tmp)?;
         let saved = (|| -> Result<()> {
             file.write_all(&bytes)?;
             file.sync_all()?;
             drop(file);
-            check(self.verify_journal(&tmp)? == times && !path.try_exists()?)?;
+            check(self.verify_journal(&tmp)? == times && (target == Status::Disabled || !path.try_exists()?))?;
             fs::rename(&tmp, path)?;
             sync_dir(dir)
         })();
@@ -135,20 +148,17 @@ impl Plan {
         Ok(())
     }
 
-    // Keep the original journal across recipe revisions. Each boundary leaves
-    // either a recoverable write or a complete (possibly disabled) installation.
+    // Replace the journal atomically while the files are stock. An interrupted
+    // update always leaves one complete backup and never enables a disabled mod.
     pub(super) fn update(&self, dir: &Path, files: &mut [File; 3], state: Status, next: &Plan) -> Result<()> {
         check(matches!(state, Status::Enabled | Status::Disabled))?;
         self.validate(files, state)?;
-        next.verify_journal(&backup(dir, self.revision, state))?;
+        self.verify_journal(&backup(dir, state))?;
         if state == Status::Enabled {
             self.apply(dir, files, state, Action::Disable)?;
         }
         next.validate(files, Status::Disabled)?;
-        let target = backup(dir, next.revision, Status::Disabled);
-        check(!target.try_exists()?)?;
-        fs::rename(backup(dir, self.revision, Status::Disabled), target)?;
-        sync_dir(dir)?;
+        next.save(dir, files, Status::Disabled)?;
         if state == Status::Enabled {
             next.apply(dir, files, Status::Disabled, Action::Enable)?;
         }
@@ -166,20 +176,20 @@ impl Plan {
         };
         self.validate(files, state)?;
         let times = if state == Absent {
-            self.save(dir, files)?
+            self.save(dir, files, Interrupted)?
         } else {
-            let times = self.verify_journal(&backup(dir, self.revision, state))?;
+            let times = self.verify_journal(&backup(dir, state))?;
             if state == Disabled && target == Absent {
-                return transition(dir, self.revision, state, Absent);
+                return transition(dir, state, Absent);
             }
-            transition(dir, self.revision, state, Interrupted)?;
+            transition(dir, state, Interrupted)?;
             times
         };
         if let Err(e) = self.write(files, target == Enabled, times) {
             if target == Enabled
                 && self.validate(files, Interrupted).is_ok()
                 && self.write(files, false, times).is_ok()
-                && transition(dir, self.revision, Interrupted, state).is_ok()
+                && transition(dir, Interrupted, state).is_ok()
             {
                 return Err(Error::Refused(format!("Couldn’t enable Client Data. Original files restored. {e}")));
             }
@@ -187,6 +197,6 @@ impl Plan {
                 "Keep WildStar closed. Choose Restore original in My Addons before playing. {e}"
             )));
         }
-        transition(dir, self.revision, Interrupted, target)
+        transition(dir, Interrupted, target)
     }
 }

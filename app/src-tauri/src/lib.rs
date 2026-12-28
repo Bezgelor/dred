@@ -77,7 +77,7 @@ async fn overview(app: State<'_, App>) -> Answer<Overview> {
     let plugins = app.plugins.host.lock().await.list();
     let m = app.manager.lock().await;
     Ok(Overview {
-        client_data: client_data::info(m.state.client_dir.as_deref()),
+        client_data: client_data::info(m.state.client_dir.as_deref(), &app.keys),
         runtimes: plugins
             .iter()
             .filter_map(|p| {
@@ -112,13 +112,25 @@ async fn overview(app: State<'_, App>) -> Answer<Overview> {
 
 /// Only the configured installation. The displayed path is a stale-dialog check.
 #[tauri::command]
-async fn change_client_data(app: State<'_, App>, action: client_data::Action, expected_client: PathBuf) -> Answer<()> {
+async fn change_client_data(
+    app: State<'_, App>,
+    action: client_data::Action,
+    expected_client: PathBuf,
+    id: String,
+    version: String,
+) -> Answer<()> {
     let m = app.manager.lock().await;
     let client = m.client().map_err(text)?;
     if client != expected_client {
         return Err("The WildStar folder changed. Check Settings and try again.".into());
     }
-    tauri::async_runtime::spawn_blocking(move || client_data::change(&client, action))
+    let keys = app.keys.clone();
+    let package = if matches!(action, client_data::Action::Install | client_data::Action::Update) {
+        Some(client_data::Package::download(&app.api, &keys, &id, &version).await.map_err(text)?)
+    } else {
+        None
+    };
+    tauri::async_runtime::spawn_blocking(move || client_data::change(&client, action, &id, &version, package, &keys))
         .await
         .map_err(text)?
         .map_err(text)

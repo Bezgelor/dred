@@ -39,7 +39,7 @@ func TestClientDataSubmission(t *testing.T) {
 		t.Fatal("expected recipe instructions")
 	}
 	fields := map[string]string{"version": "1.0.0", "channel": "beta", "terms": "on"}
-	for _, bad := range []string{"game file", sampleRecipe + sampleRecipe, strings.Replace(sampleRecipe, "16042", "1", 1), strings.Replace(sampleRecipe, "480", "800", 1), strings.Replace(sampleRecipe, "13", "0", 1), strings.Replace(sampleRecipe, "13", `13,"offset":1`, 1)} {
+	for _, bad := range []string{"game file", sampleRecipe + sampleRecipe, strings.Replace(sampleRecipe, "16042", "1", 1), strings.Replace(sampleRecipe, "480", "800", 1), strings.Replace(sampleRecipe, "480", "532", 1), strings.Replace(sampleRecipe, "13", "10", 1), strings.Replace(sampleRecipe, "13", "0", 1), strings.Replace(sampleRecipe, "13", `13,"offset":1`, 1)} {
 		if resp, _ := b.upload("extra-choices", []byte(bad), fields); resp.StatusCode != 422 {
 			t.Fatalf("bad recipe %s: %d", bad, resp.StatusCode)
 		}

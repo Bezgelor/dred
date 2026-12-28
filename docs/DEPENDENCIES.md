@@ -65,4 +65,4 @@ The tests use `sha2` for checksums and `blake2` to build minisign fixtures.
 Kaihanga approved both Rust libraries for the first local table recipe.
 
 * `lzma-rust2` 0.15 reads a size-limited LZMA stream from the player's WildStar archive. Only the standard library feature is enabled.
-* `sha1` 0.10 computes the record keys required by WildStar's index format. DRED checks the source and result against pinned SHA-256 digests.
+* `sha1` 0.10 computes the record keys required by WildStar's index format. DRED checks the original against pinned SHA-256 digests, verifies the signed recipe and reads back the result byte for byte.

@@ -5,7 +5,7 @@ import { activityText, loadActivity, recentEntries, saveActivity, type Entry } f
 
 import * as data from "./client-data.js";
 import * as plugins from "./plugins.js";
-export { $, el, button, chip, call, busy, log, show, openPage, refresh, checkApp, state, pickCategory, size, type Project, type Child };
+export { $, el, button, chip, call, busy, log, show, openPage, refresh, checkApp, state, pickCategory, size, newest, channelFor, type Details, type Project, type Child };
 
 interface TauriCore {
   invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T>;
@@ -140,7 +140,7 @@ async function busy(b: HTMLButtonElement | null, run: () => Promise<unknown>, qu
   }
 }
 
-let state: Overview = { client_data: { status: "absent", update: false }, runtimes: {}, plugins: [], server: "", addons_dir: null, addons_warning: null, client_dir: null, client_warning: null, wsmod_settings: false, mods: [], mod_trouble: [], wine: false, prefs: { minimize_to_tray: false, check_hours: 1, auto_update: false, auto_native: false, channel: "release", keep_backups: 3, delete_saves: false }, installed: [], outdated: [], client_api: 0, version: "", self_update: false };
+let state: Overview = { client_data: { status: "absent", project: "", name: "", version: "", channel: "" }, runtimes: {}, plugins: [], server: "", addons_dir: null, addons_warning: null, client_dir: null, client_warning: null, wsmod_settings: false, mods: [], mod_trouble: [], wine: false, prefs: { minimize_to_tray: false, check_hours: 1, auto_update: false, auto_native: false, channel: "release", keep_backups: 3, delete_saves: false }, installed: [], outdated: [], client_api: 0, version: "", self_update: false };
 let updates: Update[] = [];
 let listings: Listing[] = []; // what the server lists for the installed addons
 let withdrawn: Withdrawn[] = []; // installed native mods whose version DRED pulled
@@ -193,7 +193,7 @@ function render(): void {
 
 // How many updates wait: the badge and the button.
 function renderCount(): void {
-  const n = updates.length + plugins.updateCount();
+  const n = updates.length + plugins.updateCount() + data.updateCount();
   const badge = $("update-count");
   badge.textContent = String(n);
   badge.hidden = n === 0;
@@ -427,7 +427,7 @@ async function updateAll(auto: boolean): Promise<void> {
   const { done, failed } = await call<Updated>("update_all", { auto });
   if (done.length) log(`${auto ? "Updated on its own" : "Updated"}: ${done.join(", ")}.`, "ok");
   for (const f of failed) log(`Could not update ${f}`, "err");
-  if (!auto) await plugins.updateAll(failed);
+  if (!auto) { await plugins.updateAll(failed); await data.updateAll(failed); }
   if (!auto && failed.length) errorDialog("Could not update", failed.join("\n\n"));
   await refresh();
   await lookForUpdates();
@@ -436,7 +436,8 @@ async function updateAll(auto: boolean): Promise<void> {
 async function lookForUpdates(): Promise<void> {
   ({ updates, listings, withdrawn } = await call<Checked>("updates"));
   await plugins.checkUpdates();
-  const n = updates.length + plugins.updateCount();
+  await data.checkUpdates();
+  const n = updates.length + plugins.updateCount() + data.updateCount();
   setOnline(true);
   render();
   log(n ? `${n} update${n === 1 ? "" : "s"} found.` : "Everything is up to date.", "ok");
@@ -708,12 +709,6 @@ async function search(): Promise<void> {
   const fits_client = ($("search-fits") as HTMLInputElement).checked;
   const kind = ($("search-kind") as HTMLSelectElement).value;
   const turn = ++searches;
-  if (kind === "client-data") {
-    category = "";
-    found = { projects: [], total: 0, page: 1, per_page: 1 };
-    renderBrowse();
-    return;
-  }
   const list = await call<ProjectList>("search", { search: { q, category, sort, kind, fits_client, page } });
   if (turn !== searches) return; // another was asked for meanwhile
   found = list;
@@ -742,6 +737,7 @@ function channelFor(p: Project): string | undefined {
 
 // The one button an addon gets in a list or on a card, or why it gets none.
 function action(p: Project, cls = "btn ghost"): HTMLElement {
+  if (p.kind === "client-data") return data.action(p, cls);
   if (p.kind === "plugin") return plugins.action(p, cls);
   if (p.discovery) return el("span", "", "On its own page only");
   const u = updates.find((u) => u.project === p.id);
@@ -753,7 +749,7 @@ function action(p: Project, cls = "btn ghost"): HTMLElement {
 }
 
 // Installs a project new to the player; a native mod asks first.
-const start = (p: Project, channel: string): Promise<void> => (p.kind === "plugin" ? plugins.install(p.id, p.latest[channel]) : p.kind === "native" ? askMod(p.id, null, channel) : install(p.id, channel));
+const start = (p: Project, channel: string): Promise<void> => (p.kind === "client-data" ? data.install(p, p.latest[channel]) : p.kind === "plugin" ? plugins.install(p.id, p.latest[channel]) : p.kind === "native" ? askMod(p.id, null, channel) : install(p.id, channel));
 
 // The same on the addon's page, where the channel can be picked too.
 function offer(p: Project): HTMLElement {
@@ -763,7 +759,7 @@ function offer(p: Project): HTMLElement {
   const local = details?.local;
   if (have) act.append(moreFor(have, p), channelPick(have), action(p, "btn"));
   else if (local) act.append(button("Match" in local ? "Manage" : "Check files", "btn", () => askMod(p.id, null, channelFor(p) ?? "release")));
-  else if (!p.discovery && channels.length > 1) {
+  else if (!p.discovery && channels.length > 1 && (p.kind !== "client-data" || (state.client_dir && state.client_data.status === "absent"))) {
     const pick = el("select") as HTMLSelectElement;
     pick.setAttribute("aria-label", "Channel");
     const mine = channelFor(p);
@@ -786,7 +782,7 @@ const categoryChip = (c: string): HTMLElement => button(c, "chip pick", () => pi
 
 const named = (id: string, name: string): HTMLElement => button(name, "name", () => openPage(id));
 
-const projectMark = (p: Project): Child => p.kind === "plugin" ? (!p.latest.release && p.latest.beta ? chip("DRED Plugin · Beta", "t-warn") : chip("DRED Plugin", "t-ok")) : p.kind === "native" && chip("Native mod", "t-nat");
+const projectMark = (p: Project): Child => p.kind === "client-data" ? chip("Client Data") : p.kind === "plugin" ? (!p.latest.release && p.latest.beta ? chip("DRED Plugin · Beta", "t-warn") : chip("DRED Plugin", "t-ok")) : p.kind === "native" && chip("Native mod", "t-nat");
 
 function projectRow(p: Project): HTMLElement {
   const tr = row(
@@ -856,7 +852,7 @@ function renderDiscover(): void {
   const ready = (p: Project): boolean => Object.keys(p.latest).length > 0;
   const most = popular.filter(ready);
   const latest = recent.filter(ready);
-  const fresh = most.filter((p) => !haveOf(p.id) && !plugins.find(p.id)).slice(0, 6);
+  const fresh = most.filter((p) => !haveOf(p.id) && !plugins.find(p.id) && state.client_data.project !== p.id).slice(0, 6);
   // The categories these lists hold, the fullest first.
   const count = new Map<string, number>();
   for (const p of new Map([...popular, ...recent].map((p) => [p.id, p])).values()) for (const c of p.categories) count.set(c, (count.get(c) ?? 0) + 1);
@@ -880,18 +876,12 @@ function renderBrowse(): void {
   const list = found;
   if (!list) return;
   const box = $("browse-rows");
-  const kind = ($("search-kind") as HTMLSelectElement).value;
-  const local = (!kind || kind === "client-data") && !category && data.matches(($("search-q") as HTMLInputElement).value);
-  const total = list.total + (local ? 1 : 0);
+  const total = list.total;
   $("browse-count").textContent = `${total.toLocaleString("en")} ${total === 1 ? "result" : "results"} found`;
   $("category").hidden = !category;
   $("category").replaceChildren(button(`${category} ✕`, "chip pick", () => pickCategory("")));
   if (list.projects.length) box.replaceChildren(table([["Name", ""], ["Action", "142px"], ["Downloads", "96px"], ["Updated", "100px"], ["Category", "140px"], ["Author", "120px"]], list.projects.map(projectRow)));
   else box.replaceChildren(el("p", "note", ($("search-fits") as HTMLInputElement).checked ? "Nothing found for your game version. Untick the box above to see everything." : "Nothing found."));
-  if (local && list.page === 1) {
-    if (!list.projects.length) box.replaceChildren();
-    box.append(data.card());
-  }
   const pages = Math.max(1, Math.ceil(list.total / Math.max(1, list.per_page)));
   $("page-info").textContent = pages > 1 ? `Page ${list.page} of ${pages}` : "";
   $("prev").hidden = list.page <= 1;
@@ -931,7 +921,8 @@ function renderPage(): void {
       el("div", "by", have ? `Installed: ${have.version}${have.held ? ", kept at this version" : ""}` : newest ? `Newest: ${newest.version}${newest.channel === "release" ? "" : ` (${newest.channel})`}` : "No version published yet"),
       el("div", "line under", el("div", "chips", ...p.categories.map(categoryChip)), el("span", "grow"), el("span", "num", facts)))),
   );
-  if (newest?.min_dred) body.append(el("div", "note", `Requires DRED ${newest.min_dred} or newer. This plugin is installed in DRED.`));
+  if (p.kind === "client-data" && newest) body.append(el("div", "note", `Requires WildStar ${newest.client_build} and DRED ${newest.min_dred} or newer. Check that your server supports these choices.`));
+  else if (newest?.min_dred) body.append(el("div", "note", `Requires DRED ${newest.min_dred} or newer. This plugin is installed in DRED.`));
   if (!have && details.local) body.append(el("div", "banner", localNotice(p, details.local)));
   if (modOf(p.id)?.upstream) body.append(el("div", "banner", "Managing your original GitHub DLL. Future updates use DRED builds."));
   const mine = releases.find((r) => r.version === have?.version);
@@ -940,7 +931,7 @@ function renderPage(): void {
     Overview: () => overview(p),
     ...(p.screenshots.length ? { Gallery: () => [gallery(p)] } : {}),
     Changelog: () => changelog(releases),
-    Versions: () => [releases.length ? table([["Type", "98px"], ["Version", ""], ["Released", "100px"], [p.kind === "plugin" ? "DRED" : p.kind === "native" ? "Client build" : "Game API", "98px"], ["Size", "80px"], ["Action", "142px"]], releases.map((r) => versionRow(p, r, have))) : el("p", "note", "No version published yet.")],
+    Versions: () => [releases.length ? table([["Type", "98px"], ["Version", ""], ["Released", "100px"], [p.kind === "plugin" ? "DRED" : (p.kind === "native" || p.kind === "client-data") ? "Client build" : "Game API", "98px"], ["Size", "80px"], ["Action", "142px"]], releases.map((r) => versionRow(p, r, have))) : el("p", "note", "No version published yet.")],
   };
   if (!parts[tab]) tab = "Overview";
   const tabs = el("nav", "tabs");
@@ -1040,11 +1031,13 @@ function versionRow(p: Project, r: Release, have: Installed | Mod | undefined): 
     marks.append(chip(`${label[d.type] ?? d.type} ${d.id}`, d.type === "incompatible" ? "t-warn" : ""));
   }
   let act: Child = null;
-  if (r.version === (have?.version ?? plugins.find(p.id)?.manifest.version)) act = "Installed";
+  if (p.kind === "client-data") {
+    if (!gone && r.trusted && r.file) act = data.action(p, "btn ghost", r.version);
+  } else if (r.version === (have?.version ?? plugins.find(p.id)?.manifest.version)) act = "Installed";
   else if (!have && details?.local) {
     if ("Match" in details.local && details.local.Match.version === r.version) act = button("Manage", "btn ghost", () => askMod(p.id, r.version, r.channel));
   } else if (!gone && r.trusted && r.file && !p.discovery) act = button("Install", "btn ghost", () => (p.kind === "plugin" ? plugins.install(p.id, r.version) : p.kind === "native" ? askMod(p.id, r.version, r.channel) : installVersion(p, r.version)));
-  return row(el("td", "", chip(r.channel, r.channel === "release" ? "t-ok" : "t-warn")), el("td", "", el("div", "nm", r.version), marks), el("td", "", day(r.published_at)), el("td", "", p.kind === "plugin" ? r.min_dred + "+" : p.kind === "native" ? String(r.client_build) : r.api_versions.join(", ") || "–"), el("td", "", r.file ? size(r.file.size) : "–"), el("td", "", act));
+  return row(el("td", "", chip(r.channel, r.channel === "release" ? "t-ok" : "t-warn")), el("td", "", el("div", "nm", r.version), marks), el("td", "", day(r.published_at)), el("td", "", p.kind === "plugin" ? r.min_dred + "+" : (p.kind === "native" || p.kind === "client-data") ? String(r.client_build) : r.api_versions.join(", ") || "–"), el("td", "", r.file ? size(r.file.size) : "–"), el("td", "", act));
 }
 
 async function showFolders(): Promise<void> {

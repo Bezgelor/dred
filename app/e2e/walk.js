@@ -129,7 +129,7 @@ async function browse() {
   check(browsed("Soft Light")?.querySelector(".t-nat"), "compatible native mod missing or unlabelled");
   await picture("browse");
   set(byId("search-kind"), "client-data", "change");
-  await until("unconfigured client", () => button("#browse-rows .client-data", "Choose game folder"));
+  await until("unconfigured client", () => button("#browse-rows tr[data-kind=client-data]", "Choose game folder"));
   set(byId("search-kind"), "", "change");
   await until("all kinds", () => browsed("Treasure Ledger"));
   const fits = byId("search-fits");
@@ -341,8 +341,10 @@ async function nativeMod() {
 async function clientData() {
   go("browse");
   set(byId("search-kind"), "client-data", "change");
-  const data = "#browse-rows .client-data";
-  (await until("local recipe", () => button(data, "Install"))).click();
+  const data = "#browse-rows tr[data-kind=client-data]";
+  await until("filtered Client Data", () => browsed("Expanded Race & Class Choices") && !browsed("Treasure Ledger"));
+  check(all(data).length === 1, "duplicate or missing catalogue project");
+  (await until("catalogue recipe", () => button(data, "Install"))).click();
   const confirm = () => until("client consent", () => button("dialog", "Back up and install"));
   await confirm();
   const box = document.querySelector("dialog");

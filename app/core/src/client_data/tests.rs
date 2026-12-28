@@ -1,5 +1,97 @@
 use super::*;
+use crate::{
+    api::{FileRef, Release, Signature},
+    record::{canonical, Record},
+};
+use base64::{engine::general_purpose::STANDARD as B64, Engine};
+use ed25519_dalek::{Signer, SigningKey};
+use std::io::Cursor;
 use tempfile::tempdir;
+
+fn keys() -> Keys {
+    let mut keys = Keys::default();
+    keys.add("test", &B64.encode(SigningKey::from_bytes(&[2; 32]).verifying_key().as_bytes())).unwrap();
+    keys
+}
+
+fn sample() -> serde_json::Value {
+    serde_json::from_str(include_str!("../../../e2e/fixtures/expanded-race-class-choices.json")).unwrap()
+}
+
+fn package(version: &str, recipe: serde_json::Value) -> Package {
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    zip.start_file("client-data.json", zip::write::SimpleFileOptions::default()).unwrap();
+    serde_json::to_writer(&mut zip, &serde_json::json!({"project":"test-data","version":version,"recipe":recipe}))
+        .unwrap();
+    let bytes = zip.finish().unwrap().into_inner();
+    let sum = sha256_hex(&bytes);
+    let rec =
+        Record { project: "test-data", version, channel: "beta", published_at: "2026-12-26T12:00:00Z", sha256: &sum };
+    let sig = SigningKey::from_bytes(&[2; 32]).sign(canonical(&rec).unwrap().as_bytes());
+    Package {
+        name: "Test Data".into(),
+        bytes: B64.encode(&bytes),
+        release: Release {
+            project: rec.project.into(),
+            version: version.into(),
+            channel: rec.channel.into(),
+            published_at: rec.published_at.into(),
+            state: "published".into(),
+            client_build: 16042,
+            min_dred: "0.2.4".into(),
+            signed: Some(Signature { key_id: "test".into(), signature: B64.encode(sig.to_bytes()) }),
+            file: Some(FileRef { sha256: sum, size: bytes.len() as u64, ..Default::default() }),
+            ..Default::default()
+        },
+    }
+}
+
+fn apply(client: &Path, action: Action, layout: &Layout) -> Result<()> {
+    let data = matches!(action, Action::Install).then(|| package("1.0.0", sample()));
+    change_with(client, action, layout, ("test-data", "1.0.0"), data, &keys())
+}
+
+#[test]
+fn reject_unsigned_tampered_or_unsupported_changes_before_writing() {
+    fixture(tempdir().unwrap().path(), |client, dir, layout| {
+        let original = snapshot(dir);
+        for bad in [
+            "signature",
+            "payload",
+            "build",
+            "unknown",
+            "duplicate",
+            "unavailable",
+            "out of bounds",
+            "version",
+            "withdrawn",
+        ] {
+            let mut recipe = sample();
+            match bad {
+                "build" => recipe["build"] = 1.into(),
+                "unknown" => recipe["path"] = "path".into(),
+                "duplicate" => recipe["changes"][0] = recipe["changes"][1].clone(),
+                "unavailable" => recipe["changes"][0]["template"] = 600.into(),
+                "out of bounds" => recipe["changes"][0]["template"] = 700.into(),
+                _ => (),
+            }
+            let mut pkg = package("1.0.0", recipe);
+            match bad {
+                "signature" => pkg.release.signed = None,
+                "payload" => pkg.bytes.clear(),
+                "version" => pkg.release.version = "2.0.0".into(),
+                "withdrawn" => pkg.release.state = "withdrawn".into(),
+                _ => (),
+            }
+            assert!(
+                change_with(client, Action::Install, layout, ("test-data", "1.0.0"), Some(pkg), &keys()).is_err(),
+                "{bad}"
+            );
+            assert_eq!(snapshot(dir), original);
+            assert_eq!(status(client).unwrap(), Status::Absent);
+        }
+    });
+}
 
 #[test]
 fn new_install_leaves_an_unrecognized_game_alone() {
@@ -12,7 +104,7 @@ fn new_install_leaves_an_unrecognized_game_alone() {
     for name in FILES {
         fs::write(patch.join(name), b"unsupported").unwrap();
     }
-    assert!(change(&client, Action::Install).is_err());
+    assert!(apply(&client, Action::Install, &BUILD).is_err());
     assert_eq!(status(&client).unwrap(), Status::Absent);
     for name in FILES {
         assert_eq!(fs::read(patch.join(name)).unwrap(), b"unsupported");
@@ -69,9 +161,6 @@ fn fixture(home: &Path, run: impl FnOnce(&Path, &Path, &Layout)) {
     fs::write(dir.join(FILES[1]), index).unwrap();
     fs::write(dir.join(FILES[2]), parent).unwrap();
     let layout = Layout {
-        revision: 1,
-        previous: &[],
-        expand: table::expand,
         size: 2048,
         blocks: 640,
         block_count: 2,
@@ -89,7 +178,6 @@ fn fixture(home: &Path, run: impl FnOnce(&Path, &Path, &Layout)) {
         index_digest: &sha256_hex(&index),
         parent_digest: &sha256_hex(&parent),
         stock_digest: &sha256_hex(&original),
-        result_digest: "14b603b5ad49b6b0790e1db61e4f57e01f95fd40aa4864db3394ab3ad41b11f6",
     };
     run(&client, &dir, &layout)
 }
@@ -111,15 +199,15 @@ fn toggling_and_removing_restore_all_three_files() {
             (Action::Enable, Status::Enabled),
             (Action::Remove, Status::Absent),
         ] {
-            change_with(client, op, layout).unwrap();
+            apply(client, op, layout).unwrap();
             assert_eq!(status(client).unwrap(), state);
             let now = snapshot(dir);
             if state == Status::Enabled {
                 let data = &now[0].0[2056..now[0].0.len() - 8];
-                assert_eq!(sha256_hex(data), layout.result_digest);
+                assert_eq!(sha256_hex(data), "14b603b5ad49b6b0790e1db61e4f57e01f95fd40aa4864db3394ab3ad41b11f6");
                 assert_eq!(Sha1::digest(data)[..], now[1].0[32..52]);
                 assert_eq!(Sha1::digest(&now[1].0)[..], now[2].0[32..52]);
-                assert!(backup(dir, 1, state).is_file());
+                assert!(backup(dir, state).is_file());
             } else {
                 assert_eq!(now, original);
             }
@@ -133,8 +221,8 @@ fn recover_interrupted_writes_only_when_they_match_the_recipe() {
     for cut in [0, 1, 2] {
         fixture(tempdir().unwrap().path(), |client, dir, layout| {
             let original = snapshot(dir);
-            change_with(client, Action::Install, layout).unwrap();
-            fs::rename(backup(dir, 1, Status::Enabled), backup(dir, 1, Status::Interrupted)).unwrap();
+            apply(client, Action::Install, layout).unwrap();
+            fs::rename(backup(dir, Status::Enabled), backup(dir, Status::Interrupted)).unwrap();
             let mut file = OpenOptions::new().write(true).open(dir.join(FILES[0])).unwrap();
             match cut {
                 0 => file.set_len(2079).unwrap(),
@@ -149,7 +237,7 @@ fn recover_interrupted_writes_only_when_they_match_the_recipe() {
             }
             drop(file);
             let before = snapshot(dir);
-            let result = change_with(client, Action::Recover, layout);
+            let result = apply(client, Action::Recover, layout);
             if cut == 2 {
                 assert!(result.is_err());
                 assert_eq!(snapshot(dir), before);
@@ -158,7 +246,7 @@ fn recover_interrupted_writes_only_when_they_match_the_recipe() {
                 result.unwrap();
                 assert_eq!(snapshot(dir), original);
                 assert_eq!(status(client).unwrap(), Status::Disabled);
-                change_with(client, Action::Remove, layout).unwrap();
+                apply(client, Action::Remove, layout).unwrap();
                 assert_eq!(status(client).unwrap(), Status::Absent);
             }
         });
@@ -176,10 +264,10 @@ fn conflicts_are_preserved() {
                 "linked" => fs::hard_link(dir.join(FILES[0]), dir.join("other")).unwrap(),
                 "open" => guard = Some(lock(&dir.join(FILES[2]), true).unwrap()),
                 _ => {
-                    change_with(client, Action::Install, layout).unwrap();
+                    apply(client, Action::Install, layout).unwrap();
                     op = Action::Remove;
                     match conflict {
-                        "backup" => fs::write(backup(dir, 1, Status::Enabled), b"bad").unwrap(),
+                        "backup" => fs::write(backup(dir, Status::Enabled), b"bad").unwrap(),
                         "tail" => OpenOptions::new()
                             .append(true)
                             .open(dir.join(FILES[0]))
@@ -191,7 +279,7 @@ fn conflicts_are_preserved() {
                 }
             }
             let before = guard.is_none().then(|| snapshot(dir));
-            assert!(change_with(client, op, layout).is_err(), "{conflict}");
+            assert!(apply(client, op, layout).is_err(), "{conflict}");
             if let Some(s) = before {
                 assert_eq!(snapshot(dir), s);
             }
@@ -204,17 +292,38 @@ fn update_preserves_the_original_and_the_enabled_preference() {
     for enabled in [true, false] {
         fixture(tempdir().unwrap().path(), |client, dir, old| {
             let original = snapshot(dir);
-            let previous = [*old];
-            let new = Layout { revision: 2, previous: &previous, ..*old };
-            change_with(client, Action::Install, old).unwrap();
+            let mut smaller = sample();
+            smaller["changes"].as_array_mut().unwrap().truncate(3);
+            change_with(client, Action::Install, old, ("test-data", "0.9.0"), Some(package("0.9.0", smaller)), &keys())
+                .unwrap();
+            let first = snapshot(dir);
+            let mut reordered = sample();
+            reordered["changes"].as_array_mut().unwrap().reverse();
+            let update = |recipe| {
+                change_with(
+                    client,
+                    Action::Update,
+                    old,
+                    ("test-data", "1.0.0"),
+                    Some(package("1.0.0", recipe)),
+                    &keys(),
+                )
+            };
+            assert!(update(reordered).is_err());
+            assert_eq!(snapshot(dir), first);
             if !enabled {
-                change_with(client, Action::Disable, old).unwrap();
+                change_with(client, Action::Disable, old, ("test-data", "0.9.0"), None, &keys()).unwrap();
             }
-            change_with(client, Action::Update, &new).unwrap();
-            let (state, recipe) = installed(dir, &new).unwrap();
-            assert_eq!(state, if enabled { Status::Enabled } else { Status::Disabled });
-            assert_eq!(recipe.revision, 2);
-            change_with(client, Action::Remove, &new).unwrap();
+            update(sample()).unwrap();
+            let current = info(Some(client), &keys());
+            assert_eq!(current.status, if enabled { Status::Enabled } else { Status::Disabled });
+            assert_eq!(current.version, "1.0.0");
+            assert_eq!(current.project, "test-data");
+            assert!(update(sample()).is_err());
+            if enabled {
+                assert!(snapshot(dir)[0].0.len() > first[0].0.len());
+            }
+            apply(client, Action::Remove, old).unwrap();
             assert_eq!(snapshot(dir), original);
         });
     }

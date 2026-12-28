@@ -6,9 +6,6 @@ use sha1::{Digest, Sha1};
 
 #[derive(Clone, Copy)]
 pub(super) struct Layout<'a> {
-    pub revision: u32,
-    pub previous: &'a [Layout<'a>],
-    pub expand: fn(&[u8]) -> Result<Vec<u8>>,
     pub size: u64,
     pub blocks: u64,
     pub block_count: u64,
@@ -26,13 +23,9 @@ pub(super) struct Layout<'a> {
     pub index_digest: &'a str,
     pub parent_digest: &'a str,
     pub stock_digest: &'a str,
-    pub result_digest: &'a str,
 }
 
 pub(super) const BUILD: Layout = Layout {
-    revision: 1,
-    previous: &[],
-    expand: table::expand,
     size: 13_112_843_192,
     blocks: 5_225_838_464,
     block_count: 115006,
@@ -50,7 +43,6 @@ pub(super) const BUILD: Layout = Layout {
     index_digest: "7a6a756e7f78a57cc623f45fe3d5452dfc5b3eee86b21270c3ee5174bded402e",
     parent_digest: "807597da25251241f7e43b0696801fc1c0c439d6295540538e4ab546283e4ccb",
     stock_digest: "b33f1268724f356340422e377f300a2c95db751c4c40725681772f4adb9ff983",
-    result_digest: "bd984ff8ea8fe65ff9e72a25f8fab0f9d0205e68c001b0a43915963015b1eee7",
 };
 
 pub(super) fn read(file: &mut File, at: u64, len: usize) -> Result<Vec<u8>> {
@@ -68,7 +60,7 @@ pub(super) struct Edit {
 }
 
 pub(super) struct Plan {
-    pub revision: u32,
+    pub package: Vec<u8>,
     pub size: u64,
     pub original: Vec<u8>,
     pub tail: Vec<u8>,
@@ -77,7 +69,10 @@ pub(super) struct Plan {
 }
 
 impl Layout<'_> {
-    pub fn plan(&self, files: &mut [File; 3]) -> Result<Plan> {
+    pub fn plan(&self, files: &mut [File; 3], package: &Package, keys: &Keys) -> Result<Plan> {
+        let changes = package.verify(keys)?;
+        let package = serde_json::to_vec(package)?;
+        check(package.len() < 32768)?;
         let [archive, index, parent] = files;
         check(
             (self.size..=self.size + 65536).contains(&archive.metadata()?.len())
@@ -103,8 +98,7 @@ impl Layout<'_> {
         check(sha256_hex(&packed) == self.packed_digest)?;
         let original = table::decode(&packed)?;
         check(sha256_hex(&original) == self.stock_digest)?;
-        let expanded = (self.expand)(&original)?;
-        check(sha256_hex(&expanded) == self.result_digest)?;
+        let expanded = table::expand(&original, &changes)?;
         let len = expanded.len() as u64;
         let mut tail = len.to_le_bytes().to_vec();
         tail.extend_from_slice(&expanded);
@@ -152,6 +146,6 @@ impl Layout<'_> {
         let ticks = u64::from_le_bytes(directory[at + 8..at + 16].try_into().unwrap());
         let index_time = SystemTime::UNIX_EPOCH + std::time::Duration::from_nanos((ticks - 116444736000000000) * 100);
         edit(2, (at + 32) as u64, old_key.to_vec(), Sha1::digest(&data).to_vec());
-        Ok(Plan { revision: self.revision, size: self.size, original, tail, edits, index_time })
+        Ok(Plan { package, size: self.size, original, tail, edits, index_time })
     }
 }

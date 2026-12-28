@@ -1,6 +1,6 @@
 {{define "content"}}
 <div class="title"><h1>Wildstar Addons &amp; Mods</h1><span>{{.D.Total}} {{plural .D.Total "project" "projects"}}</span></div>
-<p class="by">Browse WildStar addons, native client mods and <a href="/projects?kind=plugin">DRED Plugins</a>.</p>
+<p class="by">Browse WildStar addons, native client mods, <a href="/projects?kind=client-data">Client Data</a> and <a href="/projects?kind=plugin">DRED Plugins</a>.</p>
 {{if .D.Gallery}}<section class="strip featured" aria-roledescription="carousel" aria-labelledby="featured">
 <div class="shelf"><h2 id="featured">Featured</h2></div>
 <div class="track gallery" tabindex="0">{{range .D.Gallery}}<article class="slide">
@@ -9,7 +9,7 @@
     <div class="nm"><a href="/p/{{.P.ID}}">{{.P.Name}}</a></div>
     <div class="by">{{template "byline" .P}}</div>
     <div class="desc">{{.P.Summary}}</div>
-    <div class="chips">{{if eq .P.Kind "plugin"}}<span class="chip">DRED Plugin</span>{{end}}<span title="downloads">&#8595; {{count .P.Downloads}}</span>{{range .P.Categories}}<span class="chip">{{.}}</span>{{end}}</div>
+    <div class="chips">{{if eq .P.Kind "client-data"}}<span class="chip">Client Data</span>{{else if eq .P.Kind "plugin"}}<span class="chip">DRED Plugin</span>{{end}}<span title="downloads">&#8595; {{count .P.Downloads}}</span>{{range .P.Categories}}<span class="chip">{{.}}</span>{{end}}</div>
     <div class="acts"><a class="btn ghost" href="/p/{{.P.ID}}">View</a>{{with .Install}}<a class="btn" href="{{.}}">Install</a>{{end}}</div>
   </div>
 </article>{{end}}</div>

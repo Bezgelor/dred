@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"dred/internal/catalog"
@@ -28,6 +29,16 @@ type clientRecipe struct {
 	Changes []templateChange `json:"changes"`
 }
 
+// Build 16042 has gaps between its template IDs. The desktop also checks
+// the actual source row against the player's verified local table.
+func supportedTemplate(id int) bool {
+	switch id {
+	case 21, 72, 140, 144, 145, 150, 151, 155, 171, 174, 182, 183, 185, 191, 192, 195, 196, 198, 207, 208, 220, 234, 235, 242:
+		return true
+	}
+	return (id >= 125 && id <= 130) || (id >= 136 && id <= 138) || (id >= 238 && id <= 240) || (id >= 263 && id <= 303) || (id >= 316 && id <= 321) || (id >= 338 && id <= 531) || (id >= 533 && id <= 605)
+}
+
 func packageRecipe(p catalog.Project, in *publishInput) (catalog.Release, []string, error) {
 	var rel catalog.Release
 	v, err := catalog.ParseVersion(in.WantVersion)
@@ -43,8 +54,8 @@ func packageRecipe(p catalog.Project, in *publishInput) (catalog.Release, []stri
 	seen := map[templateChange]bool{}
 	var review []string
 	for i, c := range recipe.Changes {
-		if c.Template < 1 || c.Template >= 700 || c.Race < 1 || c.Race > 255 || seen[c] {
-			return rel, nil, fmt.Errorf("Check change %d. Use a unique combination of an existing template (1–699) and race (1–255).", i+1)
+		if !supportedTemplate(c.Template) || !slices.Contains([]int{1, 3, 4, 5, 12, 13, 16}, c.Race) || seen[c] {
+			return rel, nil, fmt.Errorf("Check change %d. Use a unique combination of a build 16042 template and playable race (1, 3, 4, 5, 12, 13 or 16).", i+1)
 		}
 		seen[c] = true
 		review = append(review, fmt.Sprintf("%d from %d with race %d", 700+i, c.Template, c.Race))

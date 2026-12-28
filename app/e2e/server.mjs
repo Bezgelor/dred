@@ -110,7 +110,13 @@ export async function serve(told) {
   const picture = png(640, 360, (x, y) => [224 - y / 2, 118 - y / 5, 44, 255]);
   const red = png(64, 64, (x, y) => [180 - y * 2, 40, 40, 255]);
   const ring = png(64, 64, (x, y) => [102, 204, 255, Math.abs(Math.hypot(x - 32, y - 32) - 22) < 4 ? 255 : 0]);
+  const project = "expanded-race-class-choices";
+  const recipe = JSON.parse(fs.readFileSync(new URL("fixtures/expanded-race-class-choices.json", import.meta.url)));
+  const version = "1.0.0";
+  add(project, version, "beta", "2026-12-27T10:00:00Z", zip("client-data.json", JSON.stringify({project, version, recipe})),
+    "choices.zip", { min_dred: "0.2.4", client_build: recipe.build });
   const projects = [
+    { id: project, name: "Expanded Race & Class Choices", kind: "client-data", summary: "Create a Chua Stalker or Draken Engineer on compatible servers.", downloads: 2, latest: { beta: version } },
     { id: "bezgelor-server", name: "Bezgelor Server", kind: "plugin", summary: "A private world.", downloads: 3, latest: { beta: panel.version } },
     {id:demo.project, name:demo.name, kind:"plugin", summary:demo.description, downloads:1, latest:{beta:demo.version}},
     {id:nexus.project, name:nexus.name, kind:"plugin", summary:nexus.description, downloads:1, latest:{beta:nexus.version}},

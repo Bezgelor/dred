@@ -1,5 +1,8 @@
-//! Explicit local changes to the selected WildStar installation. The recipe
-//! ships with DRED. Downloads and addon manifests cannot supply edits.
+//! Reviewed Client Data releases supply template IDs and races. The desktop
+//! owns all file paths, offsets, validation and recovery.
+mod package;
+use crate::{record::Keys, version::Version};
+pub use package::Package;
 mod layout;
 mod table;
 #[cfg(test)]
@@ -49,46 +52,62 @@ fn folder(client: &Path) -> Result<PathBuf> {
     Ok(client.parent().ok_or_else(|| Error::Refused("Choose the Client64 folder in Settings.".into()))?.join("Patch"))
 }
 
-fn backup(dir: &Path, revision: u32, state: Status) -> PathBuf {
+fn backup(dir: &Path, state: Status) -> PathBuf {
     let name = match state {
         Status::Absent | Status::Blocked => unreachable!(),
         Status::Disabled => "disabled",
         Status::Enabled => "enabled",
         Status::Interrupted => "recover",
     };
-    dir.join(format!(".dred-expanded-choices-v{revision}.{name}.zip"))
+    dir.join(format!(".dred-expanded-choices-v1.{name}.zip"))
 }
 
 #[derive(Serialize)]
 pub struct Info {
     status: Status,
-    update: bool,
+    project: String,
+    name: String,
+    version: String,
+    channel: String,
 }
 
-pub fn info(client: Option<&Path>) -> Info {
-    let Some(client) = client else { return Info { status: Status::Absent, update: false } };
-    match folder(client).and_then(|dir| installed(&dir, &BUILD)) {
-        Ok((status, layout)) => Info { status, update: layout.revision < BUILD.revision },
-        Err(_) => Info { status: Status::Blocked, update: false },
+pub fn info(client: Option<&Path>, keys: &Keys) -> Info {
+    let empty = |status| Info {
+        status,
+        project: String::new(),
+        name: String::new(),
+        version: String::new(),
+        channel: String::new(),
+    };
+    let Some(client) = client else { return empty(Status::Absent) };
+    match folder(client).and_then(|dir| installed(&dir)) {
+        Ok((status, Some(p))) if p.verify(keys).is_ok() => Info {
+            status,
+            project: p.release.project,
+            name: p.name,
+            version: p.release.version,
+            channel: p.release.channel,
+        },
+        Ok((Status::Absent, None)) => empty(Status::Absent),
+        _ => empty(Status::Blocked),
     }
 }
 
 pub fn status(client: &Path) -> Result<Status> {
-    Ok(installed(&folder(client)?, &BUILD)?.0)
+    Ok(installed(&folder(client)?)?.0)
 }
 
-fn installed<'a>(dir: &Path, latest: &'a layout::Layout<'a>) -> Result<(Status, &'a layout::Layout<'a>)> {
-    let mut found = (Status::Absent, latest);
-    for layout in std::iter::once(latest).chain(latest.previous) {
-        for state in [Status::Enabled, Status::Disabled, Status::Interrupted] {
-            match backup(dir, layout.revision, state).symlink_metadata() {
-                Ok(meta) => {
-                    check(found.0 == Status::Absent && meta.is_file() && !redirect(&meta))?;
-                    found = (state, layout);
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
-                Err(e) => return Err(e.into()),
+fn installed(dir: &Path) -> Result<(Status, Option<Package>)> {
+    let mut found = (Status::Absent, None);
+    for state in [Status::Enabled, Status::Disabled, Status::Interrupted] {
+        let path = backup(dir, state);
+        match path.symlink_metadata() {
+            Ok(meta) => {
+                check(found.0 == Status::Absent && meta.is_file() && !redirect(&meta))?;
+                found = (state, Some(transaction::read_package(&path)?));
             }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e.into()),
         }
     }
     Ok(found)
@@ -197,11 +216,25 @@ fn check_running() -> Result<()> {
     }
 }
 
-pub fn change(client: &Path, action: Action) -> Result<()> {
-    change_with(client, action, &BUILD)
+pub fn change(
+    client: &Path,
+    action: Action,
+    id: &str,
+    version: &str,
+    incoming: Option<Package>,
+    keys: &Keys,
+) -> Result<()> {
+    change_with(client, action, &BUILD, (id, version), incoming, keys)
 }
 
-fn change_with(client: &Path, action: Action, layout: &layout::Layout) -> Result<()> {
+fn change_with(
+    client: &Path,
+    action: Action,
+    layout: &layout::Layout,
+    expected: (&str, &str),
+    incoming: Option<Package>,
+    keys: &Keys,
+) -> Result<()> {
     #[cfg(any(target_os = "linux", windows))]
     check_running()?;
     let dir = folder(client)?;
@@ -224,12 +257,36 @@ fn change_with(client: &Path, action: Action, layout: &layout::Layout) -> Result
         })
     };
     let mut files = [open(FILES[0])?, open(FILES[1])?, open(FILES[2])?];
-    let (state, current) = installed(&dir, layout)?;
-    let plan = current.plan(&mut files)?;
+    let (state, current) = installed(&dir)?;
+    let matches = |p: &Package| (p.release.project.as_str(), p.release.version.as_str()) == expected;
+    if matches!(action, Action::Install) {
+        check(state == Status::Absent)?;
+        let new = incoming.filter(matches).ok_or_else(changed)?;
+        return layout.plan(&mut files, &new, keys)?.apply(&dir, &mut files, state, action);
+    }
+    let old = current.ok_or_else(changed)?;
+    let plan = layout.plan(&mut files, &old, keys)?;
     if matches!(action, Action::Update) {
-        check(current.revision < layout.revision)?;
-        let next = layout.plan(&mut files)?;
+        let new = incoming.filter(matches).ok_or_else(changed)?;
+        if old.release.project != new.release.project
+            || Version::parse(&new.release.version) <= Version::parse(&old.release.version)
+        {
+            return Err(changed());
+        }
+        if !new.verify(keys)?.starts_with(&old.verify(keys)?) {
+            return Err(Error::Refused("This update would change existing character template IDs. Keep the installed version and contact the author.".into()));
+        }
+        let next = layout.plan(&mut files, &new, keys)?;
         return plan.update(&dir, &mut files, state, &next);
     }
+    if !matches(&old) || incoming.is_some() {
+        return Err(changed());
+    }
     plan.apply(&dir, &mut files, state, action)
+}
+
+fn changed() -> Error {
+    Error::Refused(
+        "Client Data changed or another project already manages this table. Check My Addons before continuing.".into(),
+    )
 }

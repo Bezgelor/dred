@@ -4,7 +4,7 @@
 {{$data := eq .D.P.Kind "client-data"}}
 {{if $data}}
 <p>Upload a JSON file up to 16 KiB with 1–64 character creation changes for WildStar build 16042. Every release waits for staff review.</p>
-<p>Each change copies a template from the player’s game and assigns a race. DRED assigns new IDs starting at 700 in list order. Keep that order stable across updates. List compatible servers in the Overview.</p>
+<p>Each change copies a template from the player’s game and assigns a race. DRED assigns new IDs starting at 700 in list order. Updates can append new entries. Keep the existing entries in order. Your server must recognise the same template IDs. List compatible servers in the Overview.</p>
 <pre><code>{"format":1,"build":16042,"changes":[{"template":480,"race":13}]}</code></pre>
 {{else if not .D.Confirm}}
 <p class="by" style="margin-top:4px">Choose a zip up to {{.D.MaxMB}} MB. Each addon folder needs its own toc.xml. DRED reads the version from the main folder. An optional dred.json identifies that folder and can specify the channel and dependencies. First releases and uploads from new authors wait for review.</p>
