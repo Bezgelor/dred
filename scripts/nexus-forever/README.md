@@ -28,6 +28,13 @@ the service files on setup or start. The launcher owns a Windows job so an
 unexpected exit closes its child processes. Game assets come only from the
 selected installation.
 
+The broker uses Erlang and its port mapper. To keep firewall decisions
+associated with the same paths, the supervisor creates a fresh `services`
+directory in the private profile and removes it on clean shutdown. If
+anything is already there, it uses a separate temporary folder. Never
+grant remote access for local play. The Windows checks verify loopback
+bindings and broker connections from the group and character services.
+
 Ordinary runs leave binaries on the disposable worker. For a private
 graphical check, add a temporary **public** recipient certificate as
 `scripts/nexus-forever/preview-recipient.crt` and include
@@ -40,12 +47,12 @@ artifact. Check all three hashes against the build jobs, then run
 
 ```sh
 node scripts/nexus-forever/private-kit.mjs preview.exe nexus-local.exe NEW_FOLDER
-python3 scripts/nexus-forever/portable.py PrivatePreview.exe NEW_FOLDER DRED-NexusForever-Preview.exe
+python3 scripts/nexus-forever/portable.py PrivatePreview.exe NEW_FOLDER DRED-NexusForever-Preview-0.1.1.exe
 ```
 
 The first command stages the plugin and runtime with disposable signing keys.
 The second packages the desktop, notices, test public keys and signed downloads.
-Give the tester just `DRED-NexusForever-Preview.exe`. The launcher serves the
+Give the tester just `DRED-NexusForever-Preview-0.1.1.exe`. The launcher serves the
 catalogue on loopback so the tester installs through DRED. Keep the staging
 directory and any used profiles private.
 
@@ -55,7 +62,7 @@ Use a trusted checkout of each repository. The build checks the revision
 recorded by Git so that mismatched archives fail early. This check does
 not authenticate the contents of a downloaded archive.
 
-Use Git, gzip, tar, Python 3, the .NET 11.0.101 SDK with the 11.0.1 shared
+Use Git, gzip, tar, Python 3, MinGW-w64 (`x86_64-w64-mingw32-gcc`), the .NET 11.0.101 SDK with the 11.0.1 shared
 runtimes and NuGet access on a disposable Linux builder. Run as an ordinary
 user. Starting at the DRED repository root, with the upstream repositories
 in sibling directories, run
@@ -82,10 +89,11 @@ files and .NET runtime. No game installation is needed to build it.
 
 Use a throwaway Debian desktop session with at least 8 GiB RAM and several
 GiB free for setup. Install Python 3, MariaDB server and client, RabbitMQ
-server, Node.js with `zlib.crc32`, and [DRED's desktop build dependencies](../../app/README.md).
+server, Wine, Node.js with `zlib.crc32`, and [DRED's desktop build dependencies](../../app/README.md).
 The helper uses the installed binaries to launch separate unprivileged
 instances on loopback. System services need no account or password changes.
 Use a trusted installation of WildStar build 16042 with English data.
+Set `WILDSTAR_PREFIX` to use an existing Wine prefix.
 The game directory must contain both `Client64/WildStar64.exe` and `Patch/`.
 
 Close all other DRED instances. In a disposable session, build the debug
@@ -105,9 +113,9 @@ node scripts/nexus-forever/preview.mjs app/target/debug/dred-app /tmp/nexus-loca
 2. Select **Get NexusForever**, **Install helper**, **Check status**, then
    **Set up world**. Setup extracts 384 tables, English text and four maps,
    then imports 71 world migrations. Allow several minutes.
-3. Select **Start server**. Wait for **running** before connecting to
-   `127.0.0.1`. **Show local login file** locates the generated account.
-   Never reuse the password or share the file.
+3. Select **Start server**. Wait for **running**, then use **Show local login file**
+   to locate `Account.txt`. Choose **Launch WildStar** and use those local
+   credentials. Never reuse the password or share the file.
 4. Check world entry with the graphical client as described below.
    Stop the world before closing DRED. The preview script prints the new
    profile directory and leaves it in place for inspection. Each invocation

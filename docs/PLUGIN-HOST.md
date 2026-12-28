@@ -119,13 +119,13 @@ when provisioning a new feed.
 ### NexusForever Windows staging
 
 Use the NexusForever public pin from the desktop configuration and its
-matching encrypted key. The Windows preview uses version 0.1.0 and requires
+matching encrypted key. The Windows preview uses version 0.1.1 and requires
 DRED 0.2.3. After approval, stage the Windows executable on the signing
 machine with the passphrase supplied through standard input.
 
 ```sh
 DRED_RUNTIME_SERVICE=nexus-forever DRED_NEXUS_PUBLIC_KEY="$NEXUS_PIN" \
-  node scripts/runtime-release.mjs "$NEXUS_KEY" 0.1.0 - nexus-local.exe new-directory
+  node scripts/runtime-release.mjs "$NEXUS_KEY" 0.1.1 - nexus-local.exe new-directory
 ```
 
 The dash leaves Linux out of this offer. The Linux development archive
