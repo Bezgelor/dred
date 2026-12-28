@@ -5,7 +5,26 @@ on:
 permissions:
   contents: read
 jobs:
+  bootstrap:
+    runs-on: windows-2025
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check the control pipe with only the embedded interpreter
+        env:
+          DRED_TEST_LAUNCH: '1'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $root = "$env:RUNNER_TEMP/Bootstrap"
+          New-Item -ItemType Directory "$root/runtime"
+          curl.exe -fsSL --retry 3 --proto '=https' 'https://www.python.org/ftp/python/3.13.12/python-3.13.12-embed-amd64.zip' -o "$root/python.zip"
+          if ((Get-FileHash "$root/python.zip").Hash -ne '76f238f606250c87c6beac75dccd35ee99070a13490555936abb6cb64ecce3d0') { throw 'Python digest' }
+          python -B scripts/nexus-forever/windows_package.py $root "$root/runtime/nexus-local.exe" --bootstrap
+          python -B scripts/nexus-forever/test_windows.py "$root/runtime/nexus-local.exe" --bootstrap
   recovery:
+    if: "!contains(github.event.head_commit.message, '[runtime only]')"
     strategy:
       fail-fast: false
       matrix:
@@ -117,6 +136,7 @@ jobs:
           retention-days: 1
           compression-level: 0
   desktop:
+    if: "!contains(github.event.head_commit.message, '[runtime only]')"
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:

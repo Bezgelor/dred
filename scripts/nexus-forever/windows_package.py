@@ -28,7 +28,7 @@ class Payload:
         self.z.writestr("payload.json", json.dumps(self.files))
 
 
-def build(root, dest):
+def build(root, dest, bootstrap_only=False):
     here = Path(__file__).resolve().parent
     if dest.exists():
         raise ValueError("Use a fresh output path")
@@ -43,6 +43,8 @@ def build(root, dest):
             for name in python.namelist():
                 if "/" not in name:
                     z.writestr("bootstrap/" + name, python.read(name))
+        if bootstrap_only:
+            return
         payload = Payload(z)
         if len(list((root / "world").rglob("*.sql"))) != 71:
             raise ValueError("Expected 71 migrations")
@@ -84,4 +86,4 @@ def build(root, dest):
 
 
 if __name__ == "__main__":
-    build(*map(Path, sys.argv[1:]))
+    build(*map(Path, sys.argv[1:3]), bootstrap_only=sys.argv[3:] == ["--bootstrap"])
