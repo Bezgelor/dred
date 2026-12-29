@@ -16,6 +16,10 @@ type releaseNote struct {
 // Keep each list newest first. The website ships with the server. Desktop
 // releases appear only once the corresponding downloads are available.
 var websiteNotes = []releaseNote{
+	{"Website", "0.2.11", "2026-12-29", "Markdown in release changelogs", []string{
+		"“What changed” now displays Markdown lists, emphasis, code and web links, including on existing releases.",
+		"Releases awaiting approval show when they were submitted. The publication date appears after approval.",
+	}},
 	{"Website", "0.2.10", "2026-12-29", "More room for addon authors", []string{
 		"You can own any number of approved projects. Only projects awaiting their first publication count toward the limit of ten.",
 		"Administrators can lift or restore the limit on an author’s profile. All releases still go through the usual checks.",
