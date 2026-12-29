@@ -192,7 +192,7 @@ fn lock(path: &Path, writable: bool) -> Result<File> {
     Ok(file)
 }
 
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 fn check_process(name: &str) -> Result<()> {
     if ["wildstar64", "wildstar.exe", "wildstarlaunch", "ws-launcher", "wslauncher", "ncsoftlauncher"]
         .iter()
@@ -227,6 +227,25 @@ fn check_running() -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// One line of `ps`: the program's name, then its command line. Depending on its version,
+/// Wine shows the game as the program or only as a Windows path in the command line.
+#[cfg(target_os = "macos")]
+fn check_listed(line: &str) -> Result<()> {
+    check_process(line)?;
+    line.split(|c: char| c.is_whitespace() || matches!(c, '/' | '\\'))
+        .filter(|word| word.to_ascii_lowercase().ends_with(".exe"))
+        .try_for_each(check_process)
+}
+
+#[cfg(target_os = "macos")]
+fn check_running() -> Result<()> {
+    let ps = std::process::Command::new("/bin/ps").args(["-axww", "-o", "ucomm=,args="]).output()?;
+    if !ps.status.success() {
+        return Err(Error::Refused("Can’t check whether WildStar is running. Nothing was changed.".into()));
+    }
+    String::from_utf8_lossy(&ps.stdout).lines().try_for_each(check_listed)
 }
 
 #[cfg(windows)]
@@ -269,7 +288,7 @@ fn change_with(
     incoming: Option<Package>,
     keys: &Keys,
 ) -> Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     check_running()?;
     let dir = folder(client)?;
     for path in [client, &dir] {

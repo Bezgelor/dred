@@ -374,7 +374,28 @@ fn wine_can_name_the_client_after_a_launch_argument() {
 }
 
 #[test]
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(target_os = "macos")]
+fn wine_shows_the_client_as_the_program_or_in_its_command_line() {
+    for line in [
+        r"WildStar64.exe   /var/folders/x/T//winetemp-1/WildStar64.exe Z:\Games\Wild Star\Client64\WildStar64.exe /auth 127.0.0.1",
+        r"wine             C:\Program Files (x86)\NCSOFT\WildStar\Client64\WildStar64.exe /auth 127.0.0.1",
+        "wine             WildStar64.exe /auth 127.0.0.1",
+        "wine             /engine/bin/wine /Games/WildStar/WS-Launcher.exe",
+    ] {
+        assert!(check_listed(line).is_err(), "{line}");
+    }
+    for line in [
+        r"wine             C:\windows\system32\services.exe",
+        "wineserver       /Games/WildStar64/engine/bin/wineserver",
+        "dred-app         /Applications/DRED.app/Contents/MacOS/dred-app",
+        "TextEdit         /System/Applications/TextEdit.app/Contents/MacOS/TextEdit /tmp/WildStar64.exe.txt",
+    ] {
+        check_listed(line).unwrap();
+    }
+}
+
+#[test]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 fn refuse_a_running_game_or_launcher() {
     for name in ["WildStar64.exe", "WS-Launcher.exe", "WildStarLauncher.exe"] {
         assert!(check_process(name).is_err());
