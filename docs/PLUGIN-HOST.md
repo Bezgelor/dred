@@ -84,6 +84,10 @@ Start with the [NexusForever manifest](../scripts/plugins/nexus-forever.json). C
 
 Keep the service, key, executable, feed and launch policy stable across plugin updates. The host rejects a change to the binding. Key rotation requires a separate migration plan for already installed worlds.
 
+### Servers on a Mac
+
+DRED accepts the target `macos-aarch64` and the website serves it. No server has a Mac package yet, so both current plugins are refused there with that reason. `runtime-release.mjs` does not stage Mac packages. macOS runs an arm64 executable only if it is signed, ad hoc at least. Sign it before measuring its size and SHA-256.
+
 ### Compatibility with existing worlds
 
 [Compatibility profiles](../app/core/src/local/legacy.json) preserve the two original identities, directories, signing pins and feed paths. These packages predate the project field in signed offers. The existing feeds remain in `runtimes/bezgelor` and `runtimes/nexus-forever`. Their [earlier plugin releases](../scripts/plugins/legacy/) remain useful as offline upgrade and rollback fixtures. New projects need no profile entry.

@@ -20,7 +20,7 @@ func (s *Server) runtimeFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	target, name := r.PathValue("target"), r.PathValue("name")
-	if target != "windows-x86_64" && target != "linux-x86_64" {
+	if target != "windows-x86_64" && target != "linux-x86_64" && target != "macos-aarch64" {
 		s.notFound(w, r)
 		return
 	}
