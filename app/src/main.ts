@@ -782,7 +782,15 @@ const categoryChip = (c: string): HTMLElement => button(c, "chip pick", () => pi
 
 const named = (id: string, name: string): HTMLElement => button(name, "name", () => openPage(id));
 
-const projectMark = (p: Project): Child => p.kind === "client-data" ? chip("Client Data") : p.kind === "plugin" ? (!p.latest.release && p.latest.beta ? chip("DRED Plugin · Beta", "t-warn") : chip("DRED Plugin", "t-ok")) : p.kind === "native" && chip("Native mod", "t-nat");
+function projectMark(p: Project): Child {
+  if (p.kind === "native" || p.kind === "client-data") {
+    return chip(p.kind === "native" ? "Native mod" : "Client Data", "t-nat");
+  }
+  if (p.kind === "plugin") {
+    return !p.latest.release && p.latest.beta ? chip("DRED Plugin · Beta", "t-warn") : chip("DRED Plugin", "t-ok");
+  }
+  return false;
+}
 
 function projectRow(p: Project): HTMLElement {
   const tr = row(
