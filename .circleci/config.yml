@@ -6,6 +6,7 @@
 version: 2.1
 
 parameters:
+  sanitizers: {type: boolean, default: false}
   website: {type: boolean, default: false}
   windows:
     type: boolean
@@ -23,6 +24,29 @@ parameters:
   files: {type: string, default: ""}
 
 jobs:
+  sanitizers:
+    machine: {image: "ubuntu-2404:current"}
+    resource_class: medium
+    steps:
+      - checkout
+      - run:
+          name: Compare the same two host tests on the stock and adjusted VM
+          command: |
+            set -euo pipefail
+            sysctl vm.mmap_rnd_bits
+            docker build -t dred-native ci/native
+            mkdir probe
+            curl -fsSL https://codeload.github.com/brittyazel/WSMod/tar.gz/cb8c7119e3fa7cbe7a0b1a358991074513437e64 -o probe/src.tar.gz
+            sed '/^meson compile/,$d' internal/web/recipes/meson-mingw64.sh > probe/check.sh
+            echo 'meson test -C build --print-errorlogs --repeat 3 lod/kinds game/map_squares' >> probe/check.sh
+            chmod 644 probe/*
+            probe_tests() {
+              docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 2000 --memory 6g                 -v "$PWD/probe:/in:ro" -e VERSION=0.4.0 dred-native bash -c 'cp /in/src.tar.gz . && sh /in/check.sh'
+            }
+            probe_tests || echo "Baseline failed"
+            sudo sysctl -w vm.mmap_rnd_bits=28
+            probe_tests
+
   website:
     docker:
       - image: cimg/go:1.26
@@ -212,6 +236,9 @@ jobs:
       - store_artifacts: {path: shots, destination: shots}
 
 workflows:
+  sanitizers:
+    when: << pipeline.parameters.sanitizers >>
+    jobs: [sanitizers]
   website:
     when: << pipeline.parameters.website >>
     jobs: [website]
