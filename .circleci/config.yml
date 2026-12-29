@@ -59,6 +59,11 @@ jobs:
       FILES: << pipeline.parameters.files >>
     steps:
       - checkout
+      - run:
+          name: Reserve address space for GCC ThreadSanitizer on this disposable VM
+          command: |
+            sysctl vm.mmap_rnd_bits
+            sudo sysctl -w vm.mmap_rnd_bits=28
       - run: {name: Build and send to DRED, command: ci/native/circleci.sh, no_output_timeout: 20m}
 
   windows-app:
