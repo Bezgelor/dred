@@ -399,7 +399,7 @@ func lookup(ctx context.Context, st catalog.Store, who string) (catalog.User, er
 
 func changeRole(ctx context.Context, st catalog.Store, grant bool, who string, r catalog.Role) error {
 	if !r.Valid() {
-		return fmt.Errorf("role %q: want dred.publish, dred.moderate or dred.admin", r)
+		return fmt.Errorf("role %q: want dred.publish, dred.unlimited_drafts, dred.moderate or dred.admin", r)
 	}
 	u, err := lookup(ctx, st, who)
 	if err != nil {

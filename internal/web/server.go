@@ -243,6 +243,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /p/{id}/tokens", s.publisher(s.tokensPost))
 	mux.HandleFunc("POST /p/{id}/v/{version}/withdraw", s.staff(s.withdrawRelease))
 	mux.HandleFunc("POST /p/{id}/v/{version}/delete", s.admin(s.deleteRelease))
+	mux.HandleFunc("POST /staff/users/{id}/draft-limit", s.admin(s.draftLimit))
 	mux.HandleFunc("POST /staff/users/{id}/ban", s.admin(s.banUser))
 	mux.HandleFunc("POST /p/{id}/owners", s.admin(s.changeOwners))
 	mux.HandleFunc("GET /staff/queue", s.staff(s.queue))

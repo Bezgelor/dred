@@ -28,6 +28,7 @@ func Run(t *testing.T, open func(t *testing.T) catalog.Store) {
 		{"Roles", testRoles},
 		{"SessionsAndLoginStates", testSessionsAndLoginStates},
 		{"ProjectsAndReleases", testProjectsAndReleases},
+		{"DraftLimit", testDraftLimit},
 		{"SearchProjects", testSearchProjects},
 		{"SearchClientCompatibility", testSearchClientCompatibility},
 		{"AuditLog", testAuditLog},
@@ -333,6 +334,48 @@ func seedCatalogue(t *testing.T, s catalog.Store) (owner catalog.User) {
 	rel("bezgelor-field-kit", "1.1.9", catalog.ChannelRelease, []int{16}, catalog.ReleaseWithdrawn)
 	rel("gemini-lib", "2.3.0", catalog.ChannelRelease, []int{15}, catalog.ReleasePublished)
 	return owner
+}
+
+func testDraftLimit(t *testing.T, s catalog.Store) {
+	u := seedCatalogue(t, s)
+	// Two projects with a release and two without one, including an archive.
+	count := func(want int) {
+		t.Helper()
+		if got, err := s.UnpublishedCount(ctx, u.ID); err != nil || got != want {
+			t.Fatalf("unpublished = %d, %v, want %d", got, err, want)
+		}
+	}
+	count(2)
+	create := func(id string) error {
+		return s.CreateLimitedDraft(ctx, catalog.Project{ID: id, Kind: catalog.KindAddon, Name: id, License: "MIT", State: catalog.StateDraft}, u.ID, 3)
+	}
+	results := make(chan error, 2)
+	for _, id := range []string{"one", "two"} {
+		go func() { results <- create(id) }()
+	}
+	first, second := <-results, <-results
+	if first != nil {
+		first, second = second, first
+	}
+	if first != nil || !errors.Is(second, catalog.ErrDraftLimit) {
+		t.Fatalf("last slot: %v and %v", first, second)
+	}
+	count(3)
+	v, _ := catalog.ParseVersion("1.0.0")
+	now := time.Now()
+	r, err := s.CreateRelease(ctx, catalog.Release{ProjectID: "secret-draft", Version: v, Channel: catalog.ChannelBeta, FileSHA256: "11", FileSize: 1, FileName: "test.zip", State: catalog.ReleaseHeld, UploadedBy: u.ID, CreatedAt: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	count(3)
+	if err := s.ApproveRelease(ctx, r.ID, now, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	count(2)
+	if err := create("free-slot"); err != nil {
+		t.Fatal(err)
+	}
+	count(3)
 }
 
 func testProjectsAndReleases(t *testing.T, s catalog.Store) {

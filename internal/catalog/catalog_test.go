@@ -122,6 +122,7 @@ func TestIsStaff(t *testing.T) {
 	}{
 		{nil, false},
 		{[]Role{RolePublish}, false},
+		{[]Role{RoleUnlimitedDrafts}, false},
 		{[]Role{RoleModerate}, true},
 		{[]Role{RolePublish, RoleAdmin}, true},
 	}
