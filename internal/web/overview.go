@@ -30,7 +30,7 @@ func (overviewRenderer) RegisterFuncs(r renderer.NodeRendererFuncRegisterer) {
 func renderOverviewNode(w util.BufWriter, src []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
 	switch n := node.(type) {
 	case *ast.Heading:
-		// The project and Overview already occupy the first two heading levels.
+		// The page and section titles already occupy the first two heading levels.
 		if entering {
 			w.WriteString("<h")
 		} else {
@@ -70,9 +70,9 @@ func overviewLink(w util.BufWriter, dest []byte, entering bool) {
 	}
 }
 
-func overview(description string) (template.HTML, error) {
+func renderMarkdown(text string) (template.HTML, error) {
 	var out bytes.Buffer
-	if err := overviewMarkdown.Convert([]byte(description), &out); err != nil {
+	if err := overviewMarkdown.Convert([]byte(text), &out); err != nil {
 		return "", err
 	}
 	return template.HTML(out.String()), nil

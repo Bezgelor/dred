@@ -1750,7 +1750,7 @@ func TestOpenUploadsAndQueue(t *testing.T) {
 	if _, body := player.get("/p/bezgelor-field-kit/upload"); !strings.Contains(body, `name="terms"`) {
 		t.Errorf("upload form lacks the terms box")
 	}
-	resp, body := player.upload("bezgelor-field-kit", fieldKitZip(t, "1.1.14", "release"), map[string]string{"terms": "on", "changelog": "First."})
+	resp, body := player.upload("bezgelor-field-kit", fieldKitZip(t, "1.1.14", "release"), map[string]string{"terms": "on", "changelog": "**First**."})
 	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/p/bezgelor-field-kit/v/1.1.14" {
 		t.Fatalf("upload with the terms: %d %s", resp.StatusCode, body)
 	}
@@ -1766,6 +1766,12 @@ func TestOpenUploadsAndQueue(t *testing.T) {
 	// Held: the owner sees it, nobody else does, and it cannot be downloaded.
 	if _, body := player.get("/p/bezgelor-field-kit/v/1.1.14"); !strings.Contains(body, `id="held"`) || !strings.Contains(body, "first release") {
 		t.Errorf("owner's view of a held release:\n%s", body)
+	}
+	if _, body := staff.get("/p/bezgelor-field-kit/v/1.1.14"); !strings.Contains(body, "Submitted<b>"+rel.CreatedAt.UTC().Format("2006-01-02 15:04 UTC")) || !strings.Contains(body, "<strong>First</strong>") {
+		t.Error("a held release should show the submission time and formatted changelog")
+	}
+	if _, body := player.get("/p/bezgelor-field-kit"); strings.Contains(body, "0001-01-01") {
+		t.Error("the versions table shows an unset publication date")
 	}
 	for _, path := range []string{"/p/bezgelor-field-kit", "/api/v1/projects/bezgelor-field-kit", "/p/bezgelor-field-kit/v/1.1.14", "/p/bezgelor-field-kit/v/1.1.14/download", "/api/v1/projects/bezgelor-field-kit/releases/1.1.14"} {
 		if resp, _ := anon.get(path); resp.StatusCode != http.StatusNotFound {
@@ -1825,6 +1831,9 @@ func TestOpenUploadsAndQueue(t *testing.T) {
 	rel, _ = a.store.Release(ctx, "bezgelor-field-kit", v114)
 	if rel.State != catalog.ReleasePublished || rel.PublishedAt.IsZero() {
 		t.Fatalf("approved: %+v", rel)
+	}
+	if _, body := anon.get("/p/bezgelor-field-kit/v/1.1.14"); !strings.Contains(body, "Published<b>"+rel.PublishedAt.UTC().Format("2006-01-02 15:04 UTC")) || !strings.Contains(body, "<strong>First</strong>") {
+		t.Error("an approved release should show the publication time and formatted changelog")
 	}
 	if resp, _ := anon.get("/p/bezgelor-field-kit/v/1.1.14/download"); resp.StatusCode != http.StatusOK {
 		t.Errorf("download after approval: %d", resp.StatusCode)

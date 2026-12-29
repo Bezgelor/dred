@@ -33,6 +33,7 @@
   <label for="channel">Channel {{if not $data}}<small>must match dred.json if specified</small>{{end}}</label><select id="channel" name="channel">{{range $c := (list "release" "beta" "alpha")}}<option value="{{$c}}"{{if eq $.D.Channel $c}} selected{{end}}>{{$c}}</option>{{end}}</select>
   {{end}}
   <label for="changelog">What changed</label><textarea id="changelog" name="changelog">{{.D.Changelog}}</textarea>
+  <p class="hint">Use Markdown for lists, emphasis, code and web links.</p>
   {{if .D.NeedTerms}}<label class="check"><input type="checkbox" name="terms" value="on" required> I have the right to publish this and accept the <a href="/terms" target="_blank" rel="noopener">upload terms</a></label>{{end}}
   <p style="margin-top:14px"><button class="btn" type="submit">{{if $data}}Submit for review{{else}}Publish{{end}}{{if .D.Confirm}} {{.D.Channel}}{{end}}</button>{{if .D.Confirm}} <a class="btn ghost" href="/p/{{.D.P.ID}}/upload">Cancel</a>{{end}}</p>
   <p role="status" class="status"></p>

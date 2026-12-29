@@ -132,13 +132,12 @@ func (s *Server) parseTemplates() error {
 	funcs := template.FuncMap{
 		"date":           func(t time.Time) string { return t.UTC().Format("2006-01-02") },
 		"datetime":       func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") },
-		"overview":       overview,
+		"markdown":       renderMarkdown,
 		"buildLogPath":   buildLogPath,
 		"assets":         assetsVersion,
 		"websiteVersion": func() string { return websiteNotes[0].Version },
 		"bytes":          humanBytes,
 		"count":          humanCount,
-		"paras":          paragraphs,
 		"join":           strings.Join,
 		"ints":           joinInts,
 		"initial":        initial,
@@ -573,17 +572,6 @@ func humanCount(n int64) string {
 		return fmt.Sprintf("%dk", n/1000)
 	}
 	return strconv.FormatInt(n, 10)
-}
-
-// paragraphs splits plain text on blank lines.
-func paragraphs(s string) []string {
-	var out []string
-	for _, p := range strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n\n") {
-		if p = strings.TrimSpace(p); p != "" {
-			out = append(out, p)
-		}
-	}
-	return out
 }
 
 func joinInts(ns []int) string {

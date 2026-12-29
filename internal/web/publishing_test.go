@@ -129,3 +129,42 @@ func TestOverviewMarkdown(t *testing.T) {
 		}
 	}
 }
+
+func TestReleaseMarkdown(t *testing.T) {
+	a := newApp(t, nil)
+	b := a.browser()
+	b.signInStaff()
+	const id = "bezgelor-field-kit"
+	createFieldKit(t, b, "listed")
+	for _, tt := range []struct {
+		version, notes string
+		want           []string
+	}{
+		{"1.1.1", "- **Before Journey:** history\n- Type `/journey`\n\n[Guide](https://example.org/help)",
+			[]string{"<ul>", "<strong>Before Journey:</strong>", "<code>/journey</code>", `href="https://example.org/help"`}},
+		{"1.1.2", "![caption](https://example.org/pixel) [bad](javascript:alert(1))\n\n<script>alert(1)</script>",
+			[]string{"caption", "bad"}},
+		{"1.1.3", "", []string{"No changelog given."}},
+	} {
+		t.Run(tt.version, func(t *testing.T) {
+			resp, _ := b.upload(id, fieldKitZip(t, tt.version, "release"), map[string]string{"changelog": tt.notes})
+			if resp.StatusCode != http.StatusSeeOther {
+				t.Fatal(resp.StatusCode)
+			}
+			resp, body := b.get("/p/" + id + "/v/" + tt.version)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatal(resp.StatusCode)
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(body, want) {
+					t.Errorf("missing %q", want)
+				}
+			}
+			for _, bad := range []string{"<script>alert", "javascript:", "example.org/pixel", "0001-01-01"} {
+				if strings.Contains(body, bad) {
+					t.Errorf("unexpected %q", bad)
+				}
+			}
+		})
+	}
+}

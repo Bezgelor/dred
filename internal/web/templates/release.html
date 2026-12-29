@@ -11,7 +11,7 @@
 <div class="cols">
 <div>
   <h2>What changed</h2>
-  <div class="prose">{{range paras $r.Changelog}}<p>{{.}}</p>{{else}}<p class="by">No changelog given.</p>{{end}}</div>
+  <div class="prose overview">{{with markdown $r.Changelog}}{{.}}{{else}}<p class="by">No changelog given.</p>{{end}}</div>
   {{if $r.Dependencies}}<h2>Dependencies</h2><table><tr><th>Project</th><th>Version</th><th>Relation</th></tr>
     {{range $r.Dependencies}}<tr><td><a href="/p/{{.ProjectID}}">{{.ProjectID}}</a></td><td>{{.Version}}</td><td>{{.Type}}</td></tr>{{end}}</table>{{end}}
 </div>
@@ -23,7 +23,8 @@
     <div class="kv">Channel<b>{{$r.Channel}}</b></div>
     {{with $r.APIVersions}}<div class="kv">Client API<b>{{ints .}}</b></div>{{end}}
     {{if and $.Bezgelor $r.Bezgelor}}<div class="kv">Bezgelor server<b>{{$r.Bezgelor}}</b></div>{{end}}
-    <div class="kv">Published<b>{{datetime $r.PublishedAt}}</b></div>
+    {{if $r.PublishedAt.IsZero}}<div class="kv">Submitted<b>{{datetime $r.CreatedAt}}</b></div>
+    {{else}}<div class="kv">Published<b>{{datetime $r.PublishedAt}}</b></div>{{end}}
     <div class="kv">Downloads<b>{{count $r.Downloads}}</b></div>
     {{if not .D.B}}{{with $r.SourceURL}}<div class="kv">From<b><a href="{{.}}" rel="nofollow noopener">GitHub release</a></b></div>{{end}}{{end}}
   </div>
