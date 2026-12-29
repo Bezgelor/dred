@@ -7,6 +7,7 @@ mod package;
 mod patch_tests;
 use crate::{record::Keys, version::Version};
 pub use package::Package;
+mod archive;
 mod layout;
 mod table;
 #[cfg(test)]

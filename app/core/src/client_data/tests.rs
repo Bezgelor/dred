@@ -119,6 +119,10 @@ use sha1::{Digest, Sha1};
 
 // Synthetic two-column TBL with nine templates. No game assets.
 fn fixture(home: &Path, run: impl FnOnce(&Path, &Path, &Layout)) {
+    packed_fixture(home, 0, 0, run)
+}
+
+fn packed_fixture(home: &Path, pad: usize, extra: usize, run: impl FnOnce(&Path, &Path, &Layout)) {
     let client = home.join("Client64");
     let dir = home.join("Patch");
     fs::create_dir(&client).unwrap();
@@ -132,27 +136,56 @@ fn fixture(home: &Path, run: impl FnOnce(&Path, &Path, &Layout)) {
     ))
     .unwrap();
     let colors = hex::decode("5d0000800000261086cd9e4eaa402fa3aefda30edf63c9913bc02bfb297583eb19cb830e2773786a61e43a01b4cdcbe2ab54e7f9471c18e389036b34fc3e9874838057139b1a4fbbfe3f6022d0d3fffcf62000").unwrap();
-    let mut archive = vec![0; 2048];
+    // KCAP allocations have a capacity word at each end. Padding or
+    // directory capacity can differ without changing any indexed contents.
+    let blocks = 656 + packed.len().next_multiple_of(16) + pad + 16;
+    let hashes = blocks + 384 + extra + 16;
+    let colors_at = hashes + 640 + 16;
+    let end = colors_at + colors.len().next_multiple_of(16) + 8;
+    let mut archive = vec![0; end];
     archive[..8].copy_from_slice(b"KCAP\x01\0\0\0");
-    for (at, n) in [(520, 2048u64), (536, 640), (544, 3), (552, 1)] {
-        archive[at..at + 8].copy_from_slice(&n.to_le_bytes());
+    for (at, n) in [(520, end), (536, blocks), (544, 6), (552, 1)] {
+        archive[at..at + 8].copy_from_slice(&(n as u64).to_le_bytes());
     }
-    archive[624..640].copy_from_slice(b"CRAA\x02\0\0\0\x02\0\0\0\x02\0\0\0");
+    archive[624..640].copy_from_slice(b"CRAA\x02\0\0\0\x03\0\0\0\x02\0\0\0");
+    for (at, capacity) in [
+        (576, 32),
+        (624, 16),
+        (656, blocks - 672),
+        (blocks, 384 + extra),
+        (hashes, 640),
+        (colors_at, end - colors_at - 8),
+    ] {
+        for pos in [at - 8, at + capacity] {
+            archive[pos..pos + 8].copy_from_slice(&(capacity as u64).to_le_bytes());
+        }
+    }
+    for (i, (at, len)) in
+        [(624usize, 16usize), (hashes, 640), (576, 32), (656, packed.len()), (colors_at, colors.len())]
+            .into_iter()
+            .enumerate()
+    {
+        let block = blocks + (i + 1) * 16;
+        archive[block..block + 8].copy_from_slice(&(at as u64).to_le_bytes());
+        archive[block + 8..block + 16].copy_from_slice(&(len as u64).to_le_bytes());
+    }
     let mut index = [0; 160];
     index[4] = 2;
     for (i, (bytes, at, size, name)) in
-        [(&packed, 1024u64, 2544u64, 0u32), (&colors, 1536, 224, 22)].into_iter().enumerate()
+        [(&packed, 656usize, 2544u64, 0u32), (&colors, colors_at, 224, 22), (&vec![0; 32], 576, 0, 0)]
+            .into_iter()
+            .enumerate()
     {
         let hash = Sha1::digest(bytes);
         let len = (bytes.len() as u64).to_le_bytes();
-        archive[at as usize..at as usize + bytes.len()].copy_from_slice(bytes);
-        let block = 656 + i * 16;
-        archive[block..block + 8].copy_from_slice(&at.to_le_bytes());
-        archive[block + 8..block + 16].copy_from_slice(&len);
-        let slot = 768 + i * 32;
-        archive[slot] = 1 + i as u8;
+        archive[at..at + bytes.len()].copy_from_slice(bytes);
+        let slot = hashes + i * 32;
+        archive[slot] = [4, 5, 3][i];
         archive[slot + 4..slot + 24].copy_from_slice(&hash);
         archive[slot + 24..slot + 32].copy_from_slice(&len);
+        if i == 2 {
+            continue;
+        }
         let entry = &mut index[8 + i * 56..];
         entry[..4].copy_from_slice(&name.to_le_bytes());
         entry[4] = 5;
@@ -168,17 +201,12 @@ fn fixture(home: &Path, run: impl FnOnce(&Path, &Path, &Layout)) {
     fs::write(dir.join(FILES[1]), index).unwrap();
     fs::write(dir.join(FILES[2]), parent).unwrap();
     let layout = Layout {
-        size: 2048,
-        blocks: 640,
-        block_count: 3,
-        hashes: 768,
-        count: 2,
+        count: 3,
         index_len: 160,
         db: 0,
         parent_len: 80,
         parent_entry: 0,
-        block_digest: &sha256_hex(&archive[640..688]),
-        hash_digest: &sha256_hex(&archive[768..832]),
+        catalog_digest: &archive::catalog_digest(&archive[hashes..hashes + 96]),
         index_digest: &sha256_hex(&index),
         parent_digest: &sha256_hex(&parent),
     };
@@ -206,7 +234,7 @@ fn toggling_and_removing_restore_all_three_files() {
             assert_eq!(status(client).unwrap(), state);
             let now = snapshot(dir);
             if state == Status::Enabled {
-                let data = &now[0].0[2056..now[0].0.len() - 8];
+                let data = &now[0].0[original[0].0.len() + 8..now[0].0.len() - 8];
                 assert_eq!(&data[312..320], &[188, 2, 0, 0, 13, 0, 0, 0]);
                 assert_eq!(&data[376..384], &[196, 2, 0, 0, 5, 0, 0, 0]);
                 assert_eq!(Sha1::digest(data)[..], now[1].0[40..60]);
@@ -229,13 +257,14 @@ fn recover_interrupted_writes_only_when_they_match_the_recipe() {
             fs::rename(backup(dir, Status::Enabled), backup(dir, Status::Interrupted)).unwrap();
             let mut file = OpenOptions::new().write(true).open(dir.join(FILES[0])).unwrap();
             match cut {
-                0 => file.set_len(2079).unwrap(),
+                0 => file.set_len(original[0].0.len() as u64 + 31).unwrap(),
                 1 => {
-                    file.seek(SeekFrom::Start(689)).unwrap();
+                    file.seek(SeekFrom::Start(u64::from_le_bytes(original[0].0[536..544].try_into().unwrap()) + 97))
+                        .unwrap();
                     file.write_all(&[0; 9]).unwrap();
                 }
                 _ => {
-                    file.seek(SeekFrom::Start(2060)).unwrap();
+                    file.seek(SeekFrom::Start(original[0].0.len() as u64 + 12)).unwrap();
                     file.write_all(&[255]).unwrap();
                 }
             }
@@ -393,10 +422,10 @@ fn generated_patch_installs_beside_legacy_mod_and_recovers_both() {
         let colors = |a, p| change_with(client, a, layout, ("colors", "1.0.0"), p, &keys());
         colors(Action::Install, Some(pkg)).unwrap();
         let single = snapshot(dir);
-        assert_eq!(&single[0].0[2056..2056 + edited.len()], edited.as_slice());
+        assert_eq!(&single[0].0[original[0].0.len() + 8..original[0].0.len() + 8 + edited.len()], edited.as_slice());
         apply(client, Action::Install, layout).unwrap();
         let both = snapshot(dir);
-        assert_eq!(both[0].0[632], 4);
+        assert_eq!(both[0].0[632], 5);
         assert_eq!(&both[1].0[96..116], &Sha1::digest(&edited)[..]);
         assert_eq!(&both[2].0[32..52], &Sha1::digest(&both[1].0)[..]);
         apply(client, Action::Disable, layout).unwrap();
@@ -410,6 +439,95 @@ fn generated_patch_installs_beside_legacy_mod_and_recovers_both() {
         assert_eq!(snapshot(dir)[0].0, single[0].0);
         colors(Action::Remove, None).unwrap();
         apply(client, Action::Remove, layout).unwrap();
+        assert_eq!(snapshot(dir), original);
+    });
+}
+
+#[test]
+fn different_archive_layouts_restore_exactly() {
+    for (padding, extra) in [(16, 0), (0, 128), (16, 256)] {
+        packed_fixture(tempdir().unwrap().path(), padding, extra, |client, dir, layout| {
+            let original = snapshot(dir);
+            apply(client, Action::Install, layout).unwrap();
+            apply(client, Action::Disable, layout).unwrap();
+            assert_eq!(snapshot(dir), original);
+            apply(client, Action::Enable, layout).unwrap();
+            apply(client, Action::Remove, layout).unwrap();
+            assert_eq!(snapshot(dir), original);
+        });
+    }
+}
+
+#[test]
+fn relocated_directories_must_be_safe_before_any_write() {
+    for fault in [
+        "header size",
+        "count",
+        "overflow",
+        "unaligned",
+        "capacity",
+        "hash capacity",
+        "padding",
+        "alias",
+        "duplicate",
+        "digest",
+        "length",
+        "payload",
+        "spare block",
+        "spare hash",
+        "truncated",
+        "extra tail",
+    ] {
+        packed_fixture(tempdir().unwrap().path(), 16, 128, |client, dir, layout| {
+            let path = dir.join(FILES[0]);
+            let mut a = fs::read(&path).unwrap();
+            let blocks = u64::from_le_bytes(a[536..544].try_into().unwrap()) as usize;
+            let hashes = u64::from_le_bytes(a[blocks + 32..blocks + 40].try_into().unwrap()) as usize;
+            match fault {
+                "header size" => a[520] ^= 16,
+                "count" => a[544] += 1,
+                "overflow" => a[536..544].copy_from_slice(&(u64::MAX - 15).to_le_bytes()),
+                "unaligned" => a[blocks + 32] += 1,
+                "capacity" => a[blocks - 8..blocks].fill(255),
+                "hash capacity" => a[hashes + 640] ^= 16,
+                "padding" => a[648] ^= 16,
+                "alias" => a[blocks + 48..blocks + 56].copy_from_slice(&(hashes as u64).to_le_bytes()),
+                "duplicate" => a[hashes + 32] = a[hashes],
+                "digest" => a[hashes + 68] ^= 1,
+                "length" => a[blocks + 88] ^= 1,
+                "payload" => a[656] ^= 1,
+                "spare block" => a[blocks + 96] = 1,
+                "spare hash" => a[hashes + 96] = 1,
+                "truncated" => a.truncate(a.len() - 1),
+                "extra tail" => a.extend([0; 16]),
+                _ => unreachable!(),
+            }
+            fs::write(path, a).unwrap();
+            let before = snapshot(dir);
+            assert!(apply(client, Action::Install, layout).is_err(), "{fault}");
+            assert_eq!(snapshot(dir), before, "{fault}");
+            assert_eq!(fs::read_dir(dir).unwrap().count(), 3, "{fault}");
+        });
+    }
+}
+
+#[test]
+fn reordered_hashes_and_torn_header_can_be_recovered() {
+    packed_fixture(tempdir().unwrap().path(), 16, 0, |client, dir, layout| {
+        let path = dir.join(FILES[0]);
+        let mut a = fs::read(&path).unwrap();
+        let blocks = u64::from_le_bytes(a[536..544].try_into().unwrap()) as usize;
+        let hashes = u64::from_le_bytes(a[blocks + 32..blocks + 40].try_into().unwrap()) as usize;
+        a[hashes..hashes + 96].rotate_left(32);
+        fs::write(&path, a).unwrap();
+        let original = snapshot(dir);
+        apply(client, Action::Install, layout).unwrap();
+        fs::rename(backup(dir, Status::Enabled), backup(dir, Status::Interrupted)).unwrap();
+        let mut a = fs::read(&path).unwrap();
+        a[520] = original[0].0[520];
+        a.truncate(original[0].0.len() + 12);
+        fs::write(path, a).unwrap();
+        apply(client, Action::Recover, layout).unwrap();
         assert_eq!(snapshot(dir), original);
     });
 }
