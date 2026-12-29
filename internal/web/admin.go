@@ -8,10 +8,56 @@ import (
 	"dred/internal/catalog"
 )
 
-// What only dred.admin may do (spec 3.1): ban an author, and change a project's owners.
+// Only dred.admin may ban an author, change owners or lift the draft limit.
 
 func (s *Server) admin(h http.HandlerFunc) http.HandlerFunc {
 	return s.gate(func(v *viewer) bool { return v.Admin }, "Admins only", "Only an account with the dred.admin role can do this.", h)
+}
+
+func (s *Server) draftLimit(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	if err := r.ParseForm(); err != nil || !s.checkPost(r) {
+		s.errorPage(w, r, http.StatusForbidden, "Form expired", "Reload the page and try again.")
+		return
+	}
+	id, err := parseID(r.PathValue("id"))
+	if err != nil {
+		s.notFound(w, r)
+		return
+	}
+	if _, err := s.store.User(r.Context(), id); errors.Is(err, catalog.ErrNotFound) {
+		s.notFound(w, r)
+		return
+	} else if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	reason, msg := reasonFrom(r)
+	if reason == "" {
+		msg = "Give a reason for the audit log."
+	}
+	if msg != "" {
+		s.errorPage(w, r, http.StatusUnprocessableEntity, "A reason is needed", msg)
+		return
+	}
+	actor := viewerFrom(r).User.ID
+	action := r.PostFormValue("action")
+	switch action {
+	case "lift":
+		err = s.store.GrantRole(r.Context(), id, catalog.RoleUnlimitedDrafts, actor)
+	case "restore":
+		err = s.store.RevokeRole(r.Context(), id, catalog.RoleUnlimitedDrafts)
+	default:
+		s.errorPage(w, r, http.StatusBadRequest, "Bad request", "Choose whether to lift or restore the limit.")
+		return
+	}
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	uid := strconv.FormatInt(id, 10)
+	s.audit(r, actor, "user.draft-limit."+action, "user:"+uid, reason)
+	http.Redirect(w, r, "/u/"+uid, http.StatusSeeOther)
 }
 
 // banUser bans an account or lifts the ban. A banned account cannot sign in,

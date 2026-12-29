@@ -600,7 +600,18 @@ func (s *Server) author(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "author", u.DisplayName, map[string]any{"U": u, "Projects": ps})
+	data := map[string]any{"U": u, "Projects": ps}
+	if v := viewerFrom(r); v != nil && v.Admin {
+		roles, err := s.store.Roles(r.Context(), uid)
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		data["Staff"] = catalog.IsStaff(roles)
+		data["Unlimited"] = catalog.HasRole(roles, catalog.RoleUnlimitedDrafts)
+		data["Limit"] = maxUnpublished
+	}
+	s.render(w, r, http.StatusOK, "author", u.DisplayName, data)
 }
 
 func (s *Server) auditLog(w http.ResponseWriter, r *http.Request) {

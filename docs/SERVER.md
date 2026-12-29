@@ -130,7 +130,7 @@ other provider. If you previously stopped at **Choose your name**, this retires 
 ends its sessions. Your original account keeps its projects, roles and two-step verification.
 Completed accounts stay separate.
 
-The available roles are `dred.publish`, `dred.moderate` and `dred.admin`. When uploads are closed,
+The available roles are `dred.publish`, `dred.unlimited_drafts`, `dred.moderate` and `dred.admin`. When uploads are closed,
 only moderators and administrators can create projects and publish releases.
 
 Staff need 2-step verification (TOTP, `/account/2fa`) for every staff page: creating projects, uploading and the
@@ -166,7 +166,12 @@ The JSON response gives the release’s `version` and `state` (`checking`, `held
 body works too, with `channel`, `version` and `changelog` in the query string.
 
 A project's owners (and staff) change its name, credit, texts, links, categories and state from its **Edit** page.
-The ID and kind never change. Non-staff authors can own up to ten projects, including drafts. New projects
+The ID and kind never change. Authors can own up to ten projects awaiting first publication.
+Each first publication frees one slot, even if the project is later archived or hidden.
+There is no limit on approved projects. Administrators can choose **Lift project limit** on
+an author's profile and later restore it. Both actions require a reason for the audit log.
+This grants or revokes only `dred.unlimited_drafts`. Review and two-step verification still apply.
+Staff remain exempt. New projects
 from these authors are visible only to owners and staff until a moderator approves the first release.
 Further submissions still need that review if earlier ones are pending or rejected. Once approved, the
 project is listed automatically and owners can list, draft or archive it. Only moderators can hide a project
