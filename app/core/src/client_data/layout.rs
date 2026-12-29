@@ -1,4 +1,4 @@
-//! A deliberately narrow writer. All offsets and lengths come from a verified build.
+//! A deliberately narrow writer. Resolve the archive layout before planning any changes.
 //! Neither a catalog entry nor an on-disk recovery file can supply write addresses.
 use super::*;
 use crate::fingerprint::sha256_hex;
@@ -6,33 +6,23 @@ use sha1::{Digest, Sha1};
 
 #[derive(Clone, Copy)]
 pub(super) struct Layout<'a> {
-    pub size: u64,
-    pub blocks: u64,
-    pub block_count: u64,
-    pub hashes: u64,
     pub count: u32,
     pub index_len: usize,
     pub db: usize,
     pub parent_len: usize,
     pub parent_entry: usize,
-    pub block_digest: &'a str,
-    pub hash_digest: &'a str,
+    pub catalog_digest: &'a str,
     pub index_digest: &'a str,
     pub parent_digest: &'a str,
 }
 
 pub(super) const BUILD: Layout = Layout {
-    size: 13_112_843_192,
-    blocks: 5_225_838_464,
-    block_count: 115006,
-    hashes: 5_227_935_632,
     count: 115003,
     index_len: 12_435_112,
     db: 8_582_912,
     parent_len: 1128,
     parent_entry: 792,
-    block_digest: "45abd7728899af7887fc429eadd20b986093d0f115956a01261e89e66c5db5cb",
-    hash_digest: "c9e7760d99ece458d9696b1189db34e6d71fb5f2002ab8071f7773b2a46884ba",
+    catalog_digest: "88bdff5d1d0983c60a17570ad5b997b2f7689ec4d7d28ee228a5e9e357175e3a",
     index_digest: "7a6a756e7f78a57cc623f45fe3d5452dfc5b3eee86b21270c3ee5174bded402e",
     parent_digest: "807597da25251241f7e43b0696801fc1c0c439d6295540538e4ab546283e4ccb",
 };
@@ -101,25 +91,10 @@ impl Layout<'_> {
             groups.entry(patch.table.clone()).or_default().push((item.enabled, patch));
         }
         let [archive, index, parent] = files;
-        check(
-            (self.size..=self.size + 134_217_728).contains(&archive.metadata()?.len())
-                && index.metadata()?.len() == self.index_len as u64
-                && parent.metadata()?.len() == self.parent_len as u64,
-        )?;
-        let header = read(archive, 0, 640)?;
-        check(
-            &header[..8] == b"KCAP\x01\0\0\0"
-                && header[0x210..0x218] == [0; 8]
-                && header[0x218..0x220] == self.blocks.to_le_bytes()
-                && header[0x228..0x230] == 1u64.to_le_bytes()
-                && &header[624..632] == b"CRAA\x02\0\0\0"
-                && header[636..640] == 2u32.to_le_bytes(),
-        )?;
-        let blocks_len = self.block_count as usize * 16;
-        let hashes_len = self.count as usize * 32;
-        let blocks = read(archive, self.blocks, blocks_len)?;
-        let hashes = read(archive, self.hashes, hashes_len)?;
-        check(sha256_hex(&blocks) == self.block_digest && sha256_hex(&hashes) == self.hash_digest)?;
+        check(index.metadata()?.len() == self.index_len as u64 && parent.metadata()?.len() == self.parent_len as u64)?;
+        let archive::Directory { size: original_size, blocks_at, hashes_at, count_at, blocks, hashes } =
+            archive::Directory::load(archive, self.count, self.catalog_digest)?;
+        let block_count = (blocks.len() / 16) as u64;
         let mut data = read(index, 0, self.index_len)?;
         for (at, bytes) in &bundle.records {
             check(bytes.len() == 48 && *at <= data.len() - 48)?;
@@ -143,7 +118,7 @@ impl Layout<'_> {
             check(entry[4..8] == 5u32.to_le_bytes() && size <= MAX_TABLE as u64 && packed_len <= MAX_TABLE as u64)?;
             let slot = hashes.as_chunks::<32>().0.iter().find(|h| h[4..24] == entry[32..52]).ok_or_else(changed)?;
             let block = u32::from_le_bytes(slot[..4].try_into().unwrap()) as usize;
-            check(block < self.block_count as usize && slot[24..] == entry[24..32])?;
+            check(block < block_count as usize && slot[24..] == entry[24..32])?;
             let loc = &blocks[block * 16..block * 16 + 16];
             check(loc[8..] == entry[24..32])?;
             let offset = u64::from_le_bytes(loc[..8].try_into().unwrap());
@@ -171,17 +146,17 @@ impl Layout<'_> {
             original.extend(size.to_le_bytes());
             original.extend(stock);
             let n = records.len() as u64;
-            let mut block = (self.size + tail.len() as u64 + 8).to_le_bytes().to_vec();
+            let mut block = (original_size + tail.len() as u64 + 8).to_le_bytes().to_vec();
             block.extend(len.to_le_bytes());
             tail.extend(len.to_le_bytes());
             tail.extend(&expanded);
             tail.extend(len.to_le_bytes());
-            edit(0, self.blocks + blocks_len as u64 + n * 16, vec![0; 16], block);
+            edit(0, blocks_at + blocks.len() as u64 + n * 16, vec![0; 16], block);
             let key = Sha1::digest(&expanded);
-            let mut hash = ((self.block_count + n) as u32).to_le_bytes().to_vec();
+            let mut hash = ((block_count + n) as u32).to_le_bytes().to_vec();
             hash.extend(key);
             hash.extend(len.to_le_bytes());
-            edit(0, self.hashes + hashes_len as u64 + n * 32, vec![0; 32], hash);
+            edit(0, hashes_at + hashes.len() as u64 + n * 32, vec![0; 32], hash);
             let old = entry[4..52].to_vec();
             records.push((at + 4, old.clone()));
             data[at + 4..at + 8].copy_from_slice(&1u32.to_le_bytes());
@@ -198,9 +173,14 @@ impl Layout<'_> {
         }
         let package = serde_json::to_vec(&Saved { items: &bundle.items, records })?;
         check(package.len() < 1_048_576)?;
-        edit(0, 0x208, self.size.to_le_bytes().to_vec(), (self.size + tail.len() as u64).to_le_bytes().to_vec());
-        edit(0, 0x220, self.block_count.to_le_bytes().to_vec(), (self.block_count + n).to_le_bytes().to_vec());
-        edit(0, 632, self.count.to_le_bytes().to_vec(), (self.count + n as u32).to_le_bytes().to_vec());
+        edit(
+            0,
+            0x208,
+            original_size.to_le_bytes().to_vec(),
+            (original_size + tail.len() as u64).to_le_bytes().to_vec(),
+        );
+        edit(0, 0x220, block_count.to_le_bytes().to_vec(), (block_count + n).to_le_bytes().to_vec());
+        edit(0, count_at, self.count.to_le_bytes().to_vec(), (self.count + n as u32).to_le_bytes().to_vec());
         let mut directory = read(parent, 0, self.parent_len)?;
         let at = self.parent_entry;
         directory[at + 32..at + 52].copy_from_slice(&old_key);
@@ -208,6 +188,6 @@ impl Layout<'_> {
         let ticks = u64::from_le_bytes(directory[at + 8..at + 16].try_into().unwrap());
         let index_time = SystemTime::UNIX_EPOCH + std::time::Duration::from_nanos((ticks - 116444736000000000) * 100);
         edit(2, (at + 32) as u64, old_key.to_vec(), Sha1::digest(&data).to_vec());
-        Ok(Plan { package, size: self.size, original, tail, edits, index_time })
+        Ok(Plan { package, size: original_size, original, tail, edits, index_time })
     }
 }
