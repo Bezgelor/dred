@@ -16,6 +16,9 @@ type releaseNote struct {
 // Keep each list newest first. The website ships with the server. Desktop
 // releases appear only once the corresponding downloads are available.
 var websiteNotes = []releaseNote{
+	{"Website", "0.2.13", "2026-12-29", "GitHub release checks", []string{
+		"The review queue now names missing or private GitHub repositories and explains how to correct an addon's link. Temporary failures still show when DRED will retry.",
+	}},
 	{"Website", "0.2.12", "2026-12-29", "Native mod ownership", []string{
 		"Authors can manage their listing without receiving write access to the source mirror. Administrators can retry failed builds without owning the listing.",
 	}},

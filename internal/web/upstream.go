@@ -83,6 +83,12 @@ func (s *Server) checkUpstream(ctx context.Context, p catalog.Project, repo gith
 	all, err := s.gh.Releases(ctx, repo)
 	if err != nil {
 		c.Problem = "GitHub could not be checked. DRED will retry next hour."
+		if errors.Is(err, github.ErrNotFound) {
+			c.Problem = "GitHub repository " + repo.String() + " is missing or private (404). Check the address and repository visibility."
+			if p.Kind == catalog.KindAddon {
+				c.Problem += " If the addon has moved, update or clear the address on the import page."
+			}
+		}
 		s.log.Warn("GitHub releases", "project", p.ID, "err", err)
 		return s.store.SaveUpstream(ctx, p, c)
 	}

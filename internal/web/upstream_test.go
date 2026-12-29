@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -12,6 +13,58 @@ import (
 	"dred/internal/config"
 	"dred/internal/github"
 )
+
+func TestUpstreamWarning(t *testing.T) {
+	ctx := context.Background()
+	responses := make(chan int, 1)
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case status := <-responses:
+			w.WriteHeader(status)
+			fmt.Fprint(w, "[]")
+		default:
+			t.Error("unexpected GitHub check")
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	defer gh.Close()
+	a := newApp(t, func(c *config.Config) { c.GitHub.API = gh.URL })
+	staff := a.browser()
+	staff.signInStaff()
+	p := catalog.Project{ID: "tools", Name: "Tools", Kind: catalog.KindAddon, State: catalog.StateListed,
+		Repo: "https://github.com/Maker/Tools", CreatedAt: a.now(), UpdatedAt: a.now()}
+	if err := a.store.CreateProject(ctx, p, []int64{staff.viewer().User.ID}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		status int
+		want   string
+	}{
+		{http.StatusServiceUnavailable, "DRED will retry next hour."},
+		{http.StatusOK, ""},
+		{http.StatusNotFound, "Maker/Tools is missing or private"},
+	} {
+		responses <- tt.status
+		a.srvr.checkUpstreams(ctx)
+		if len(responses) != 0 {
+			t.Fatal("linked project was not checked")
+		}
+		_, body := staff.get("/staff/queue")
+		if !strings.Contains(body, tt.want) || strings.Contains(body, "/p/tools/import") != (tt.want != "") {
+			t.Errorf("GitHub HTTP %d: expected queue warning %q", tt.status, tt.want)
+		}
+		if strings.Contains(body, "clear the address") != (tt.status == http.StatusNotFound) {
+			t.Errorf("GitHub HTTP %d: only a missing repository should suggest unlinking", tt.status)
+		}
+	}
+	if resp, _ := staff.post("/p/tools/repo", url.Values{"repo": {""}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("unlink: %d", resp.StatusCode)
+	}
+	a.srvr.checkUpstreams(ctx)
+	if _, body := staff.get("/staff/queue"); strings.Contains(body, "/p/tools/import") {
+		t.Error("unlinked project still in queue")
+	}
+}
 
 func TestUpstreamCheck(t *testing.T) {
 	ctx := context.Background()
