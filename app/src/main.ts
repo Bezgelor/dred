@@ -1138,7 +1138,7 @@ async function chooseLocation(kind: "addons" | "client", path: string): Promise<
 async function useClient(path: string): Promise<void> {
   await chooseLocation("client", path);
   await refresh();
-  log(`Native mods go into ${state.client_dir ?? path}.`, "ok");
+  log(`Game folder set to ${state.client_dir ?? path}.`, "ok");
   $("setup-error").textContent = "";
   await showClients();
 }
