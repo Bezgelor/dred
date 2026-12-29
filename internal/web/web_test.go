@@ -4327,17 +4327,17 @@ func TestBuildByHand(t *testing.T) {
 		t.Errorf("the forge was asked to run something: %v", ff.inputs)
 	}
 	// A manual retry must go through the same OIDC path as automatic dispatch.
-	const run = "12345678-1234-1234-1234-123456789012"
-	a.srvr.cfg.Forge.CircleCI = &config.CircleCI{}
+	const run = "52169799579"
+	a.srvr.cfg.Forge.Actions = &config.Actions{}
 	a.srvr.cfg.Forge.NativeCommand = []string{"sh", "-ec", `read -r data || :; test "$data" = '{"build":"` + in["build"] + `","files":"build/version.dll LICENSE","recipe":"meson-mingw64","version":"1.0.0"}'; echo ` + run}
-	a.srvr.circle = fakeCircle(run)
+	a.srvr.actions = fakeActions(run)
 	retry, err := a.srvr.BuildByHand(ctx, owner, "shadows", "v1.0.0")
 	if err != nil || retry["token"] != "" || retry["state"] != "dispatched" {
 		t.Fatalf("dispatch: %v %v", err, retry)
 	}
 	exchange := func(id, token, header string, want int) string {
 		t.Helper()
-		req, _ := http.NewRequest(http.MethodPost, a.srv.URL+"/forge/builds/"+id+"/circleci", nil)
+		req, _ := http.NewRequest(http.MethodPost, a.srv.URL+"/forge/builds/"+id+"/actions", nil)
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("X-DRED-Run", header)
 		resp, body := a.browser().do(req)
@@ -4346,7 +4346,7 @@ func TestBuildByHand(t *testing.T) {
 		}
 		return body
 	}
-	if source(run) != 401 || source(circleRun(run)) != 401 || source(in["token"]) != 401 {
+	if source(run) != 401 || source(actionsRun(run)) != 401 || source(in["token"]) != 401 {
 		t.Fatal("public identifier or old token authorized")
 	}
 	exchange("0", run, run, 204)
@@ -4368,10 +4368,10 @@ func TestBuildByHand(t *testing.T) {
 	}
 }
 
-type fakeCircle string
+type fakeActions string
 
-func (c fakeCircle) Verify(_ context.Context, raw string) (string, error) {
-	if raw == string(c) || raw == "other" {
+func (a fakeActions) Verify(_ context.Context, raw string) (string, error) {
+	if raw == string(a) || raw == "other" {
 		return raw, nil
 	}
 	return "", errors.New("bad test token")

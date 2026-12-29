@@ -252,13 +252,13 @@ func (s *Server) nativeRunner() bool {
 	return s.buildsOn() || (s.forge != nil && len(s.cfg.Forge.NativeCommand) > 0)
 }
 
-// CircleCI receives only public parameters. Other private dispatchers
+// GitHub Actions receives only public parameters. Other private dispatchers
 // retain the original token-on-stdin protocol.
 func (s *Server) dispatchNative(ctx context.Context, workflow string, inputs map[string]string) error {
 	command := s.cfg.Forge.NativeCommand
 	inputs["recipe"] = strings.TrimSuffix(strings.TrimPrefix(workflow, "native-"), ".yml")
 	payload := inputs
-	if s.cfg.Forge.CircleCI != nil {
+	if s.cfg.Forge.Actions != nil {
 		payload = map[string]string{}
 		for _, k := range []string{"build", "recipe", "version", "files"} {
 			payload[k] = inputs[k]
@@ -271,21 +271,21 @@ func (s *Server) dispatchNative(ctx context.Context, workflow string, inputs map
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, command[0], command[1:]...)
-	cmd.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin", "DRED_CIRCLE_TOKEN=" + os.Getenv("DRED_CIRCLE_TOKEN")}
+	cmd.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin", "DRED_ACTIONS_TOKEN=" + os.Getenv("DRED_ACTIONS_TOKEN")}
 	cmd.Stdin = bytes.NewReader(data)
-	if s.cfg.Forge.CircleCI == nil {
+	if s.cfg.Forge.Actions == nil {
 		return cmd.Run()
 	}
 	out, err := cmd.Output()
 	if err != nil {
-		return errors.New("CircleCI dispatch failed")
+		return errors.New("GitHub Actions dispatch failed")
 	}
 	run := strings.TrimSpace(string(out))
 	id, err := parseID(inputs["build"])
-	if err != nil || !config.CircleID(run) || inputs["token"] == "" {
-		return errors.New("invalid CircleCI dispatch response")
+	if err != nil || !config.RunID(run) || inputs["token"] == "" {
+		return errors.New("invalid GitHub Actions dispatch response")
 	}
-	return s.store.SwapBuildCredential(ctx, id, auth.HashToken(inputs["token"]), circleRun(run), s.now().Add(-buildTTL))
+	return s.store.SwapBuildCredential(ctx, id, auth.HashToken(inputs["token"]), actionsRun(run), s.now().Add(-buildTTL))
 }
 
 // queueBuild records a build of a checked tag and starts the class's

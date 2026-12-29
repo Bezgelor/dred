@@ -209,8 +209,7 @@ func TestModerationWebhook(t *testing.T) {
 	}
 }
 
-func TestCircleCIConfig(t *testing.T) {
-	const id = "12345678-1234-1234-1234-123456789abc"
+func TestActionsConfig(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		change func(*Config)
@@ -218,9 +217,9 @@ func TestCircleCIConfig(t *testing.T) {
 		{"valid", nil},
 		{"no dispatcher", func(c *Config) { c.Forge.NativeCommand = nil }},
 		{"unsafe origin", func(c *Config) { c.BaseURL = "http://dred.example.org" }},
-		{"issuer path", func(c *Config) { c.Forge.CircleCI.Org = "../other" }},
-		{"no project", func(c *Config) { c.Forge.CircleCI.Project = "" }},
-		{"wrong origin", func(c *Config) { c.Forge.CircleCI.Source = "github.com.invalid/user/repo" }},
+		{"no repository ID", func(c *Config) { c.Forge.Actions.RepositoryID = 0 }},
+		{"no repository", func(c *Config) { c.Forge.Actions.Repository = "" }},
+		{"repository URL", func(c *Config) { c.Forge.Actions.Repository = "github.com/Example/dred" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, err := Load("", env(nil))
@@ -228,7 +227,7 @@ func TestCircleCIConfig(t *testing.T) {
 				t.Fatal(err)
 			}
 			c.BaseURL = "https://dred.example.org"
-			c.Forge = Forge{URL: "https://git.example.org", Token: "test", NativeCommand: []string{"dispatch"}, CircleCI: &CircleCI{Org: id, Project: id, Source: "github.com/Example/dred"}}
+			c.Forge = Forge{URL: "https://git.example.org", Token: "test", NativeCommand: []string{"dispatch"}, Actions: &Actions{Repository: "Example/dred", RepositoryID: 1234}}
 			if tc.change != nil {
 				tc.change(&c)
 			}

@@ -11,7 +11,7 @@ import path from "node:path";
 import { once } from "node:events";
 import { setTimeout as wait } from "node:timers/promises";
 
-assert.equal(process.env.CIRCLECI, "true", "only run on a disposable CI machine");
+assert.equal(process.env.GITHUB_ACTIONS, "true", "only run on a disposable CI machine");
 const win = process.platform === "win32";
 const version = JSON.parse(fs.readFileSync("package.json")).version;
 const suffix = win ? "x64-setup.exe" : "amd64.AppImage";

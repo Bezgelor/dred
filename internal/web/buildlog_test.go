@@ -91,8 +91,8 @@ func TestFailedBuildLog(t *testing.T) {
 	if resp, body := mod.get("/staff/queue"); resp.Header.Get("Cache-Control") != "no-store" || !strings.Contains(body, logURL) || !strings.Contains(body, "&lt;script&gt;") || strings.Contains(body, hostile) || strings.Contains(body, "hidden-first-line") || strings.Count(body, "visible line") != 39 || !strings.Contains(body, "<details") || strings.Contains(body, retry) {
 		t.Error("expected escaped, folded last 40 lines and link without retry")
 	}
-	a.srvr.cfg.Forge.CircleCI = &config.CircleCI{}
-	a.srvr.cfg.Forge.NativeCommand = []string{"sh", "-ec", `cat >/dev/null; echo 12345678-1234-1234-1234-123456789012`}
+	a.srvr.cfg.Forge.Actions = &config.Actions{}
+	a.srvr.cfg.Forge.NativeCommand = []string{"sh", "-ec", `cat >/dev/null; echo 12345678901`}
 	if resp, _ := admin.post(retry, url.Values{}); resp.StatusCode != 303 || !strings.HasPrefix(resp.Header.Get("Location"), "/account/2fa") {
 		t.Error("retry without second step")
 	}

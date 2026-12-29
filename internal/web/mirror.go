@@ -87,7 +87,7 @@ func (s *Server) buildMirrored(ctx context.Context, p catalog.Project, tag strin
 	return b, status, msg
 }
 
-// BuildByHand retries a mirrored tag for an administrator. With CircleCI it
+// BuildByHand retries a mirrored tag for an administrator. With GitHub Actions it
 // dispatches the new run directly. Otherwise it returns private runner inputs
 // including the one-time build token.
 func (s *Server) BuildByHand(ctx context.Context, owner catalog.User, id, tag string) (map[string]string, error) {
@@ -118,7 +118,7 @@ func (s *Server) buildByHand(ctx context.Context, owner catalog.User, id, tag st
 		return nil, err
 	}
 	in["recipe"] = nb.Recipe
-	if s.cfg.Forge.CircleCI != nil {
+	if s.cfg.Forge.Actions != nil {
 		if err := s.dispatchNative(ctx, workflow, in); err != nil {
 			b.State, b.Message, b.FinishedAt = catalog.BuildFailed, "the runner did not start the build", s.now()
 			if updateErr := s.store.UpdateBuild(ctx, b); updateErr != nil {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Submit DRED's native job to a trusted CircleCI project on main."""
+"""Submit DRED's native job to a trusted GitHub repository's workflow on main."""
 import json
 import os
 import re
@@ -13,23 +13,28 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def main():
-    project = sys.argv[1]
-    if not re.fullmatch(r"gh/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+", project):
-        raise SystemExit("Expected gh/owner/project")
+    repository = sys.argv[1]
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+", repository):
+        raise SystemExit("Expected owner/repository")
     inputs = json.load(sys.stdin)
     if set(inputs) != {"build", "recipe", "version", "files"}:
-        raise SystemExit("Expected public build parameters only. Configure forge.circleci.")
-    params = {**inputs, "native": True}
+        raise SystemExit("Expected public build parameters only. Configure forge.actions.")
     request = urllib.request.Request(
-        "https://circleci.com/api/v2/project/" + project + "/pipeline",
-        data=json.dumps({"branch": "main", "parameters": params}).encode(),
-        headers={"Circle-Token": os.environ["DRED_CIRCLE_TOKEN"], "Content-Type": "application/json"},
+        "https://api.github.com/repos/" + repository + "/actions/workflows/native-mod.yml/dispatches",
+        data=json.dumps({"ref": "main", "inputs": inputs, "return_run_details": True}).encode(),
+        headers={
+            "Authorization": "Bearer " + os.environ["DRED_ACTIONS_TOKEN"],
+            "Accept": "application/vnd.github+json",
+            "Content-Type": "application/json",
+            "User-Agent": "dred-dispatch",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
     )
     with urllib.request.build_opener(NoRedirect).open(request, timeout=20) as response:
-        result = json.load(response)
-        if not re.fullmatch(r"[0-9a-f-]{36}", result.get("id", "")) or result.get("errors"):
-            raise SystemExit("CircleCI rejected the job")
-        print(result["id"])
+        run = json.load(response).get("workflow_run_id")
+        if type(run) is not int or run <= 0:
+            raise SystemExit("GitHub did not return a run ID")
+        print(run)
 
 
 if __name__ == "__main__":

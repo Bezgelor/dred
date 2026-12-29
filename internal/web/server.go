@@ -55,7 +55,7 @@ type Server struct {
 	projectMu   sync.Mutex     // project state and hosted source change together
 	scanMu      sync.Mutex     // guards scanning
 	scanning    map[int64]bool // releases being scanned now
-	circle      circleVerifier
+	actions     actionsVerifier
 	buildsMu    sync.Mutex // guards buildsReady
 	buildsReady bool       // the forge has DRED's build workflow and webhook
 	providers   []auth.Provider
@@ -99,8 +99,8 @@ func New(cfg config.Config, store catalog.Store, blobs *blob.Store, providers []
 		gh:         &github.Client{API: cfg.GitHub.API, Token: cfg.GitHub.Token},
 		hookClient: &http.Client{Timeout: 10 * time.Second},
 	}
-	if cfg.Forge.CircleCI != nil {
-		s.circle = auth.NewCircleCI(*cfg.Forge.CircleCI)
+	if cfg.Forge.Actions != nil {
+		s.actions = auth.NewActions(*cfg.Forge.Actions, cfg.BaseURL)
 	}
 	for _, p := range providers {
 		s.byName[p.Name()] = p
@@ -260,7 +260,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /account/terms", s.publisher(s.acceptTerms))
 	mux.HandleFunc("POST /hooks/github/{id}", s.limited(s.githubHook))
 	mux.HandleFunc("POST /hooks/forge", s.limited(s.forgeHook))
-	mux.HandleFunc("POST /forge/builds/{id}/circleci", s.limited(s.exchangeCircleCI))
+	mux.HandleFunc("POST /forge/builds/{id}/actions", s.limited(s.exchangeActions))
 	mux.HandleFunc("GET /forge/builds/{id}/source", s.limited(s.buildSource))
 	mux.HandleFunc("POST /forge/builds/{id}/result", s.limited(s.buildResult))
 	mux.HandleFunc("GET /staff/audit", s.staff(s.auditLog))

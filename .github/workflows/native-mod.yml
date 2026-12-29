@@ -1,0 +1,38 @@
+# Builds one native client mod for DRED (spec 1.4). DRED starts it on main. Inputs are public.
+# The job proves which run it is to the fixed DRED origin with GitHub's OIDC identity.
+# DRED trusts this file by name: keep the job alone in it, and do not add a key to this repository.
+name: Native mod
+run-name: Native mod build ${{ inputs.build }}
+on:
+  workflow_dispatch:
+    inputs:
+      build: {description: DRED build ID; 0 only checks the identity, type: string, required: true, default: "0"}
+      recipe: {type: string, default: ""}
+      version: {type: string, default: ""}
+      files: {type: string, default: ""}
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Reserve address space for GCC ThreadSanitizer on this disposable VM
+        run: |
+          sudo sysctl vm.mmap_rnd_bits
+          sudo sysctl -w vm.mmap_rnd_bits=28
+      - name: Build and send to DRED
+        env:
+          # Never send the identity token to an address supplied by the caller.
+          DRED_URL: "https://dred.bezgelor.com"
+          DRED_RUN: ${{ github.run_id }}
+          BUILD: ${{ inputs.build }}
+          RECIPE: ${{ inputs.recipe }}
+          VERSION: ${{ inputs.version }}
+          FILES: ${{ inputs.files }}
+        run: ci/native/actions.sh
