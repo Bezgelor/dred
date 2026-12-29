@@ -80,6 +80,11 @@ async function link() {
   await until("the page of the link that started the app", () => document.querySelector("#page-body .nm")?.textContent === "Treasure Ledger");
   await until("picture", () => document.querySelector("#page-body .head .tile.pic img"));
   check(button("#page-body", "Ask on Discord ↗"), "no Discord button");
+  const overview = document.querySelector("#page-body .overview");
+  check(overview?.querySelector("h3")?.textContent === "Getting started" && overview.querySelector("strong code")?.textContent === "/ledger", "overview Markdown");
+  check(overview.querySelector("br") && overview.querySelectorAll("li").length === 3, "overview wraps and lists");
+  check(overview.querySelectorAll("button").length === 1 && overview.querySelector("button").title === "https://example.org/guide", "only web links should be actionable");
+  check(!overview.querySelector("a,img,script") && overview.textContent.includes("Bag") && overview.textContent.includes("Unsafe"), "keep labels without loading external content");
   check(all(".logo img").every((i) => i.naturalWidth), "the logo has a missing part");
   check(all("#page-body .tabs button").map((b) => b.textContent).join(",") === "Overview,Gallery,Changelog,Versions", "Gallery should follow Overview");
   await picture("project");
@@ -401,7 +406,18 @@ async function shelves() {
   cards().scrollTo({ left: 150, behavior: "instant" });
   const at = cards().scrollLeft;
   check(at > 0, "the cards do not scroll");
-  document.querySelector(".hero [title='Next addon']").click();
+  const rows = all("#discover-body .cards");
+  check(rows.length === 2, "expected both shelves");
+  const originals = rows.map((row) => row.querySelector(".tcard .tile"));
+  const top = rows.map((row) => row.offsetTop);
+  const next = document.querySelector(".hero [title='Next addon']");
+  next.focus();
+  next.click();
+  check(document.activeElement === next, "lost focus on the next arrow");
+  check(rows.every((row, i) => row.offsetTop === top[i]), "turning the banner moved a shelf");
+  document.querySelector(".hero [title='Previous addon']").click();
+  document.querySelector(".hero .mark:not(.on)").click();
+  check(rows.every((r, i) => r.isConnected && r.querySelector(".tcard .tile") === originals[i]), "turning the banner rebuilt a shelf");
   await sleep(100);
   check(cards().scrollLeft === at, `the cards went from ${at} to ${cards().scrollLeft}`);
 }

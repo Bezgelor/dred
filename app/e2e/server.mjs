@@ -123,7 +123,7 @@ export async function serve(told) {
     { id: "field-kit", name: "Field Kit", icon: ring, summary: "Report bugs and check the server's status from inside the game.", downloads: 4200, latest: { release: "1.1.0" } },
     {
       id: "ledger", name: "Treasure Ledger", icon: red, license: "MIT", categories: ["Crafting", "Inventory"], summary: "Track tradeskill materials and bank contents across your characters.", downloads: 129, latest: { release: "2.4.0", beta: "2.5.0" },
-      description: "Open it with /ledger.\n\nTreasure Ledger remembers what each of your characters carries and banks.",
+      description: "# Getting started\n\nOpen it with **`/ledger`**.\nTreasure Ledger remembers what each of your characters carries and banks.\n\n- [Guide](https://example.org/guide)\n- ![Bag](https://example.org/bag.png)\n- [Unsafe](file:///example)\n\n<img src=x onerror=alert(1)>",
       links: { source: "https://example.org/treasure-ledger", discord: "https://discord.example/ledger" }, screenshots: [{ url: picture, caption: "Sample picture one" }, { url: picture, caption: "Sample picture two" }],
     },
     { id: "carbine-lib", name: "Carbine Lib", summary: "Shared code other addons use.", downloads: 900, latest: { beta: "1.0.0" } },

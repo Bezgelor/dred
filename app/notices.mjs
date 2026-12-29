@@ -1,6 +1,6 @@
-// Writes src-tauri/licences.txt: the licences of every crate in the Windows, Linux and Mac apps, which
+// Writes src-tauri/licences.txt with the dependency licences for Windows, Linux and macOS that
 // ask that their text goes with the program.
-//   node notices.mjs           after a change to Cargo.lock
+//   node notices.mjs           after a change to Cargo.lock or Marked
 //   node notices.mjs --check   fails if the file is not up to date
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -55,6 +55,10 @@ const entries = all.flatMap((p) => texts(p, all).map((text) => [`${p.name} ${p.v
 entries.push(["The Rust standard library (MIT OR Apache-2.0), https://github.com/rust-lang/rust", mit("The Rust Project Contributors")]);
 entries.push(["Microsoft Edge WebView2 loader, in the Windows app, https://aka.ms/webview2", fs.readFileSync(path.join(here, "webview2-licence.txt"), "utf8")]);
 
+const markedDir = path.join(here, "node_modules", "marked");
+const marked = JSON.parse(fs.readFileSync(path.join(markedDir, "package.json"), "utf8"));
+entries.push([`marked ${marked.version} (${marked.license}), https://github.com/markedjs/marked`, fs.readFileSync(path.join(markedDir, "LICENSE"), "utf8")]);
+
 const groups = new Map();
 for (const [name, raw] of entries) {
   const text = raw.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").trim();
@@ -64,7 +68,7 @@ for (const [name, raw] of entries) {
 }
 const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const parts = [...groups.values()].map(({ text, names }) => `${[...names].sort(order).join("\n")}\n\n${text}\n`).sort(order);
-const out = ["DRED is built with the work of others. Their licences follow, each after what it covers.\nThe source of each is at the address beside its name, and on https://crates.io.\n", ...parts].join(`\n${"-".repeat(80)}\n\n`);
+const out = ["DRED is built with the work of others. Their licences follow, each after what it covers.\nSee the address beside each name or https://crates.io for the source.\n", ...parts].join(`\n${"-".repeat(80)}\n\n`);
 
 if (process.argv[2] === "--check") {
   if (!fs.existsSync(file) || fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n") !== out) throw new Error("src-tauri/licences.txt is not up to date: run node notices.mjs");

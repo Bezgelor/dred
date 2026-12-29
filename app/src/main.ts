@@ -3,6 +3,7 @@
 
 import { activityText, loadActivity, recentEntries, saveActivity, type Entry } from "./activity.js";
 
+import { renderOverview } from "./overview.js";
 import * as data from "./client-data.js";
 import * as plugins from "./plugins.js";
 export { $, el, button, chip, call, busy, log, show, openPage, refresh, checkApp, state, pickCategory, size, newest, channelFor, type Details, type Project, type Child };
@@ -848,18 +849,40 @@ function shelf(title: string, sort: string, list: Project[]): HTMLElement {
 
 // A slim banner of popular addons the player does not have, one at a time.
 function banner(list: Project[]): HTMLElement {
-  slide = (slide + list.length) % list.length;
-  const p = list[slide]!;
-  const turn = (to: number): void => {
-    slide = to;
-    renderDiscover();
-  };
-  const marks = el("div", "marks", ...list.map((x, n) => {
-    const d = arrow("", `Show ${x.name}`, () => turn(n));
-    d.className = n === slide ? "mark on" : "mark";
-    return d;
+  const title = el("div", "nm big");
+  const summary = el("div", "desc");
+  const marks = el("div", "marks", ...list.map((p, n) => {
+    const dot = arrow("", `Show ${p.name}`, () => turn(n));
+    dot.className = "mark";
+    return dot;
   }));
-  return el("div", "hero", arrow("‹", "Previous addon", () => turn(slide - 1)), tile(p.id, p.name, p.icon, "mid"), el("div", "about", el("div", "nm big", named(p.id, p.name), projectMark(p)), el("div", "by", "Popular on DRED"), el("div", "desc", p.summary), marks), button("View", "btn ghost", () => openPage(p.id)), action(p, "btn"), arrow("›", "Next addon", () => turn(slide + 1)));
+  const about = el("div", "about", title, el("div", "by", "Popular on DRED"), summary, marks);
+  const view = button("View", "btn ghost", () => openPage(list[slide]!.id));
+  let art = el("div"), installAction = el("div");
+  const hero = el("div", "hero", arrow("‹", "Previous addon", () => turn(slide - 1)),
+    art, about, view, installAction, arrow("›", "Next addon", () => turn(slide + 1)));
+
+  // Keep the controls focused and both scrolling shelves mounted.
+  function turn(to: number): void {
+    slide = (to + list.length) % list.length;
+    const p = list[slide]!;
+    const picture = tile(p.id, p.name, p.icon, "mid");
+    const control = action(p, "btn");
+    art.replaceWith(picture);
+    installAction.replaceWith(control);
+    art = picture;
+    installAction = control;
+    title.replaceChildren(named(p.id, p.name));
+    const mark = projectMark(p);
+    if (mark) title.append(mark);
+    summary.textContent = p.summary;
+    [...marks.children].forEach((dot, n) => {
+      dot.classList.toggle("on", n === slide);
+      dot.setAttribute("aria-current", String(n === slide));
+    });
+  }
+  turn(slide);
+  return hero;
 }
 
 function renderDiscover(): void {
@@ -969,7 +992,10 @@ function overview(p: Project): Child[] {
     b.title = url;
     return b;
   });
-  return [links.length > 0 && el("div", "links", ...links), el("p", "text", p.description || p.summary || "No description.")];
+  const description = p.description
+    ? renderOverview(p.description, (url) => button("", "name", () => openLink(url)))
+    : el("p", "text", p.summary || "No description.");
+  return [links.length > 0 && el("div", "links", ...links), description];
 }
 
 function changelog(releases: Release[]): Child[] {

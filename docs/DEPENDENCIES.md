@@ -67,3 +67,10 @@ Kaihanga approved both Rust libraries for the first local table recipe.
 
 * `lzma-rust2` 0.15 reads a size-limited LZMA stream from the player's WildStar archive. Only the standard library feature is enabled.
 * `sha1` 0.10 computes the record keys required by WildStar's index format. DRED checks the original against pinned SHA-256 digests, verifies the signed recipe and reads back the result byte for byte.
+
+## Desktop project descriptions
+
+The desktop app uses Marked 18.4.5 to parse Markdown in project Overviews.
+DRED builds the display from tokens, omits embedded HTML blocks, shows image
+captions and sends HTTP and HTTPS links to the system browser on click.
+Approved by the owner on 2026-12-28.

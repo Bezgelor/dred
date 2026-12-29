@@ -8,6 +8,7 @@
     "noUnusedParameters": true,
     "noImplicitReturns": true,
     "rootDir": "src",
+    "rootDirs": ["src", "node_modules/marked/lib"],
     "outDir": "ui/js"
   },
   "include": ["src"]

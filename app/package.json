@@ -4,12 +4,15 @@
   "version": "0.2.6",
   "license": "BSD-3-Clause",
   "scripts": {
-    "build": "tsc -p .",
+    "build": "tsc -p . && node -e \"require('node:fs').copyFileSync('node_modules/marked/lib/marked.esm.js', 'ui/js/marked.js')\"",
     "check": "tsc -p . --noEmit",
     "tauri": "tauri"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1",
     "typescript": "^5"
+  },
+  "dependencies": {
+    "marked": "18.4.5"
   }
 }
