@@ -616,6 +616,7 @@ type editData struct {
 	ShotError string
 	IconError string // the project's picture (icon.go)
 	// A built native mod's build settings, for moderators (native.go).
+	Builds  []catalog.Build
 	Native  *nativeForm
 	Recipes []nativeRecipe
 }

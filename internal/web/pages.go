@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"html/template"
-	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -515,19 +514,11 @@ func (s *Server) buildLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b, built := s.releaseBuild(r.Context(), rel)
-	if !ok || !built || b.LogSHA256 == "" {
+	if !ok || !built {
 		http.NotFound(w, r)
 		return
 	}
-	f, err := s.blobs.Open(b.LogSHA256, ".log")
-	if err != nil {
-		s.log.Error("build log missing", "build", b.ID, "err", err)
-		http.Error(w, "log unavailable", http.StatusInternalServerError)
-		return
-	}
-	defer f.Close()
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	io.Copy(w, f)
+	s.serveBuildLog(w, r, b)
 }
 
 // download serves a published release's file and counts it (a number per

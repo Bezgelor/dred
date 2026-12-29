@@ -295,7 +295,7 @@ func (s *Server) queueBuild(ctx context.Context, p catalog.Project, tag, commit 
 	if !external && !s.buildsOn() {
 		return catalog.Build{}, http.StatusConflict, byHand
 	}
-	b, workflow, inputs, status, msg := s.recordBuild(ctx, p, tag, commit, v, actorID, false)
+	b, workflow, inputs, status, msg := s.recordBuild(ctx, p, tag, commit, v, actorID, false, 0)
 	if msg != "" {
 		return b, status, msg
 	}
@@ -328,7 +328,7 @@ func (s *Server) queueBuild(ctx context.Context, p catalog.Project, tag, commit 
 // recordBuild records a build of a checked tag: the workflow that makes it and
 // that workflow's inputs, its one-time token among them. With again set, a tag
 // whose build did not succeed is built anew.
-func (s *Server) recordBuild(ctx context.Context, p catalog.Project, tag, commit string, v catalog.Version, actorID int64, again bool) (catalog.Build, string, map[string]string, int, string) {
+func (s *Server) recordBuild(ctx context.Context, p catalog.Project, tag, commit string, v catalog.Version, actorID int64, again bool, failedID int64) (catalog.Build, string, map[string]string, int, string) {
 	_, repo, _ := strings.Cut(p.ForgeRepo, "/")
 	workflow, inputs := forge.BuildWorkflow, map[string]string{}
 	if p.Kind == catalog.KindNative {
@@ -353,8 +353,13 @@ func (s *Server) recordBuild(ctx context.Context, p catalog.Project, tag, commit
 	}
 	raw := auth.RandomToken(32)
 	nb := catalog.Build{ProjectID: p.ID, Tag: tag, CommitSHA: commit, Version: v.String(), ActorID: actorID, State: catalog.BuildQueued, CreatedAt: s.now()}
-	b, err := s.store.CreateBuild(ctx, nb, auth.HashToken(raw))
-	if again && errors.Is(err, catalog.ErrConflict) {
+	var b catalog.Build
+	var err error
+	if failedID == 0 {
+		b, err = s.store.CreateBuild(ctx, nb, auth.HashToken(raw))
+	}
+	if failedID != 0 || (again && errors.Is(err, catalog.ErrConflict)) {
+		nb.ID = failedID
 		b, err = s.store.RestartBuild(ctx, nb, auth.HashToken(raw))
 	}
 	if errors.Is(err, catalog.ErrConflict) {
@@ -473,7 +478,7 @@ func (s *Server) buildResult(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if r.FormValue("failed") != "" {
-		finish(catalog.BuildFailed, "the build failed; its log says why")
+		finish(catalog.BuildFailed, "The runner reported a failure.")
 		writeBuildReply(w, http.StatusOK, buildReply{Build: b.ID, State: string(b.State)})
 		return
 	}

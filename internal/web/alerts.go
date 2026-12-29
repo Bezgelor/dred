@@ -91,6 +91,9 @@ func (s *Server) deliverAlerts(ctx context.Context) error {
 			link += "#native"
 		}
 		msg := fmt.Sprintf("**Build failed** · %s %s\n%s\nReview project <%s>", alertText(p.Name), b.Version, alertText(reason), link)
+		if b.LogSHA256 != "" {
+			msg += "\nBuild log <" + s.cfg.BaseURL + buildLogPath(b) + ">"
+		}
 		if v, err := catalog.ParseVersion(b.Version); err == nil {
 			msg += alertSource(s.reviewBuild(ctx, p, b, v))
 		}

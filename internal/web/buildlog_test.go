@@ -88,7 +88,7 @@ func TestFailedBuildLog(t *testing.T) {
 	if _, body := owner.get("/p/shadows/edit"); !strings.Contains(body, logURL) || strings.Contains(body, "native-form") {
 		t.Error("owner must see build log without staff settings")
 	}
-	if _, body := mod.get("/staff/queue"); !strings.Contains(body, logURL) || !strings.Contains(body, "&lt;script&gt;") || strings.Contains(body, hostile) || strings.Contains(body, "hidden-first-line") || strings.Count(body, "visible line") != 39 || !strings.Contains(body, "<details") || strings.Contains(body, retry) {
+	if resp, body := mod.get("/staff/queue"); resp.Header.Get("Cache-Control") != "no-store" || !strings.Contains(body, logURL) || !strings.Contains(body, "&lt;script&gt;") || strings.Contains(body, hostile) || strings.Contains(body, "hidden-first-line") || strings.Count(body, "visible line") != 39 || !strings.Contains(body, "<details") || strings.Contains(body, retry) {
 		t.Error("expected escaped, folded last 40 lines and link without retry")
 	}
 	a.srvr.cfg.Forge.CircleCI = &config.CircleCI{}
@@ -97,6 +97,10 @@ func TestFailedBuildLog(t *testing.T) {
 		t.Error("retry without second step")
 	}
 	admin.enrol("staff-1")
+	createFieldKit(t, admin, "listed")
+	if resp, _ := admin.get(strings.Replace(logURL, "shadows", "bezgelor-field-kit", 1)); resp.StatusCode != 404 {
+		t.Error("log exposed under another real project")
+	}
 	if _, body := admin.get("/staff/queue"); !strings.Contains(body, retry) {
 		t.Error("missing retry")
 	}

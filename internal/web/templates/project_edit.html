@@ -100,6 +100,15 @@
   {{end}}
 </form>
 {{end}}
+{{with .D.Builds}}<h2 id="builds">Recent native builds</h2>
+<div class="card">
+  {{range .}}<div class="build-actions">
+    <b>#{{.ID}} · {{.Tag}}</b> <span>{{.State}}</span>
+    {{if .LogSHA256}}<a href="{{buildLogPath .}}">Build log</a>{{else if eq .State "failed"}}<span class="by">No log was recorded.</span>{{end}}
+    <span class="by">{{datetime .CreatedAt}}</span>
+  </div>{{end}}
+</div>{{end}}
+
 {{with .D.Native}}<h2 id="native">Native build</h2>
 {{with .Error}}<p class="banner bad">{{.}}</p>{{end}}
 <p class="by">For moderators. {{if .Mirrored}}A mirror of <a href="{{.Mirrored}}" rel="noopener">{{.Mirrored}}</a>: a release published there (with the webhook below), or a tag built here, is built{{else if .OnForge}}A signed tag on the project's forge repository is built{{else}}This is a discovery listing. Give its source repository and DRED mirrors it onto the forge; its tags are then built{{end}} with this recipe, and the files listed are what the release installs in the client folder. Every release waits for a person, who reads the source changes before approving it.{{if not .Saved}} Nothing is set yet, so nothing is built.{{end}}</p>

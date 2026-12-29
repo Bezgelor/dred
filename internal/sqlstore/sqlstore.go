@@ -1620,11 +1620,14 @@ func (s *Store) CreateBuild(ctx context.Context, b catalog.Build, tokenHash stri
 	return b, err
 }
 
+// A nonzero ID pins a web retry to the same failed row and source. Check
+// atomically so a double submit cannot supersede a running build.
 func (s *Store) RestartBuild(ctx context.Context, b catalog.Build, tokenHash string) (catalog.Build, error) {
 	out, err := scanBuild(s.db.QueryRowContext(ctx, `UPDATE builds SET commit_sha = ?, version = ?, actor_id = ?, token_hash = ?, state = ?, message = '', run_id = 0,
 		source_sha256 = '', log_sha256 = '', failure_alert_at = 0, created_at = ?, finished_at = 0
-		WHERE project_id = ? AND tag = ? AND state <> 'succeeded' RETURNING `+buildCols,
-		b.CommitSHA, b.Version, b.ActorID, tokenHash, string(b.State), unix(b.CreatedAt), b.ProjectID, b.Tag))
+		WHERE project_id = ? AND tag = ? AND state <> 'succeeded'
+		AND (? OR (id = ? AND state = 'failed' AND commit_sha = ?)) RETURNING `+buildCols,
+		b.CommitSHA, b.Version, b.ActorID, tokenHash, string(b.State), unix(b.CreatedAt), b.ProjectID, b.Tag, b.ID == 0, b.ID, b.CommitSHA))
 	if errors.Is(err, catalog.ErrNotFound) {
 		return catalog.Build{}, catalog.ErrConflict
 	}

@@ -128,10 +128,13 @@ func (s *Server) checkUpstream(ctx context.Context, p catalog.Project, repo gith
 }
 
 type upstreamItem struct {
-	Project catalog.Project
-	Check   catalog.UpstreamCheck
-	Pending bool
-	Status  string
+	Project  catalog.Project
+	Check    catalog.UpstreamCheck
+	Pending  bool
+	Status   string
+	Failed   *catalog.Build
+	LogTail  string
+	CanRetry bool
 }
 
 func (s *Server) upstreamStatus(ctx context.Context, p catalog.Project, c catalog.UpstreamCheck) (upstreamItem, error) {
@@ -163,7 +166,11 @@ func (s *Server) upstreamStatus(ctx context.Context, p catalog.Project, c catalo
 		}
 		switch {
 		case b.State == catalog.BuildFailed:
-			item.Status = "Build failed. " + b.Message
+			item.Failed = &b
+			item.Status = fmt.Sprintf("Build #%d failed.", b.ID)
+			if b.Message != "" && b.Message != "the build failed; its log says why" {
+				item.Status += " " + b.Message
+			}
 		case b.State == catalog.BuildSucceeded:
 			return item, nil
 		case s.now().After(b.CreatedAt.Add(buildTTL)):

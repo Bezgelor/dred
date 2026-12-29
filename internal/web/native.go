@@ -452,6 +452,14 @@ func (s *Server) reviewBuild(ctx context.Context, p catalog.Project, b catalog.B
 // renderEdit shows the edit page, with the build settings for staff when the
 // project is a built native mod.
 func (s *Server) renderEdit(w http.ResponseWriter, r *http.Request, status int, d editData) {
+	if builtNative(d.P) {
+		builds, err := s.store.Builds(r.Context(), d.P.ID, 10)
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		d.Builds = builds
+	}
 	if v := viewerFrom(r); v != nil && v.Staff && d.Native == nil {
 		d.Native = s.loadNativeForm(r.Context(), d.P)
 	}

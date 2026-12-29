@@ -130,7 +130,8 @@ func parseID(s string) (int64, error) { return strconv.ParseInt(s, 10, 64) }
 
 const queueLimit = 50
 
-func (s *Server) queueItems(ctx context.Context, project, version string) (queueData, error) {
+func (s *Server) queueItems(r *http.Request, project, version string) (queueData, error) {
+	ctx := r.Context()
 	rels, total, err := s.store.ReleasesInState(ctx, catalog.ReleaseHeld, queueLimit, 0)
 	if err != nil {
 		return queueData{}, err
@@ -162,6 +163,12 @@ func (s *Server) queueItems(ctx context.Context, project, version string) (queue
 			return queueData{}, err
 		}
 		if item.Status != "" || c.Problem != "" {
+			if b := item.Failed; b != nil {
+				item.CanRetry = s.canRetry(viewerFrom(r), p)
+				if b.LogSHA256 != "" {
+					item.LogTail = s.buildLogTail(*b)
+				}
+			}
 			d.Upstream = append(d.Upstream, item)
 		}
 	}
@@ -193,7 +200,7 @@ func (s *Server) queueItems(ctx context.Context, project, version string) (queue
 
 // queue lists the releases waiting for a moderator, oldest first.
 func (s *Server) queue(w http.ResponseWriter, r *http.Request) {
-	d, err := s.queueItems(r.Context(), r.URL.Query().Get("project"), r.URL.Query().Get("version"))
+	d, err := s.queueItems(r, r.URL.Query().Get("project"), r.URL.Query().Get("version"))
 	if err != nil {
 		s.serverError(w, r, err)
 		return
@@ -313,7 +320,7 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 	case "reject":
 		reason, msg := reasonFrom(r)
 		if msg != "" {
-			d, derr := s.queueItems(r.Context(), "", "")
+			d, derr := s.queueItems(r, "", "")
 			if derr != nil {
 				s.serverError(w, r, derr)
 				return
