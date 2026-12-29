@@ -99,7 +99,10 @@ func TestModerationAlerts(t *testing.T) {
 	}
 	poll()
 	poll()
-	if len(messages) != 1 || !strings.Contains(<-messages, "runner did not start") {
+	if len(messages) != 1 {
+		t.Fatal("expected one failure alert")
+	}
+	if msg := <-messages; !strings.Contains(msg, "runner did not start") || strings.Contains(msg, "Build log") {
 		t.Fatal("missing or duplicate failure alert")
 	}
 	b.State = catalog.BuildQueued
@@ -113,5 +116,27 @@ func TestModerationAlerts(t *testing.T) {
 	poll()
 	if len(messages) != 1 || !strings.Contains(<-messages, "timed out") {
 		t.Fatal("expected one timeout for new attempt")
+	}
+
+	sum, _, err := a.blobs.Put(strings.NewReader("private output"), ".log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A failure with a recorded log links to it without copying any output.
+	b.Tag, b.Version, b.State, b.CreatedAt = "v1.2.0", "1.2.0", catalog.BuildQueued, a.now()
+	n, err := a.store.CreateBuild(ctx, b, "next")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.State, n.LogSHA256 = catalog.BuildFailed, sum
+	if err := a.store.UpdateBuild(ctx, n); err != nil {
+		t.Fatal(err)
+	}
+	poll()
+	if len(messages) != 1 {
+		t.Fatal("missing alert with log")
+	}
+	if msg := <-messages; !strings.Contains(msg, fmt.Sprintf("Build log <%s/p/%s/builds/%d/log>", a.srv.URL, n.ProjectID, n.ID)) || strings.Contains(msg, "private output") {
+		t.Error("expected only a private log link")
 	}
 }
