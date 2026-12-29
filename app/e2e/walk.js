@@ -130,6 +130,7 @@ async function browse() {
   await picture("browse");
   set(byId("search-kind"), "client-data", "change");
   await until("unconfigured client", () => button("#browse-rows tr[data-kind=client-data]", "Choose game folder"));
+  check(browsed("Expanded Race & Class Choices")?.querySelector(".t-nat")?.textContent === "Client Data", "Client Data needs the native mod badge style and its own label");
   set(byId("search-kind"), "", "change");
   await until("all kinds", () => browsed("Treasure Ledger"));
   const fits = byId("search-fits");
