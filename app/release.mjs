@@ -10,6 +10,7 @@
 // written to OUT_DIR, so a wrong key is found here and not by every player's app.
 
 import { installerName } from "./installer-name.mjs";
+import { checkReleaseSet } from "./release-files.mjs";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
@@ -56,6 +57,12 @@ const version = fs.readFileSync(path.join(here, "Cargo.toml"), "utf8").match(/^v
 // What each system's app updates from, by the name Tauri gives the file.
 const systems = { [`DRED_${version}_amd64.AppImage`]: "linux-x86_64", [`DRED_${version}_x64-setup.exe`]: "windows-x86_64" };
 for (const f of files) if (!systems[path.basename(f)]) stop(`${path.basename(f)} is not an AppImage or a Windows installer of version ${version}, which this checkout is`);
+
+try {
+  checkReleaseSet(files.map((f) => systems[path.basename(f)]));
+} catch (err) {
+  stop(err.message);
+}
 
 const notes = fs.readFileSync(notesFile, "utf8").trim();
 const platforms = {};
