@@ -140,6 +140,16 @@ func TestReleaseNotes(t *testing.T) {
 	if !strings.Contains(body, `id="desktop-0.2.5"`) || !strings.Contains(body, "Expanded Race &amp; Class Choices") {
 		t.Error("missing archive compatibility notes")
 	}
+	if strings.Contains(body, `id="desktop-0.2.6"`) {
+		t.Error("game folder notes appeared before the update")
+	}
+	put("DRED_0.2.6_windows_x64-setup.exe", "windows")
+	put("DRED_0.2.6_linux_amd64.AppImage", "linux")
+	put("downloads.json", `{"version":"0.2.6","platforms":{"windows-x86_64":{"url":"/app/DRED_0.2.6_windows_x64-setup.exe"},"linux-x86_64":{"url":"/app/DRED_0.2.6_linux_amd64.AppImage"}}}`)
+	_, body = b.get("/release-notes?product=desktop")
+	if !strings.Contains(body, `id="desktop-0.2.6"`) || !strings.Contains(body, "game folder") {
+		t.Error("missing game folder notes")
+	}
 }
 
 func TestReleaseHistory(t *testing.T) {

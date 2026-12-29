@@ -58,6 +58,11 @@ var websiteNotes = []releaseNote{
 }
 
 var desktopNotes = []releaseNote{
+	{"Desktop", "0.2.6", "2026-12-29", "Clearer project labels and folder setup", []string{
+		"Client Data and Native mod badges now share the same orange style and keep their own labels.",
+		"Settings explains which features use your WildStar game folder. Activity confirms the folder you chose.",
+		"If an addon requires a DRED plugin or a Client Data mod, DRED identifies it correctly and points you to its own page for review.",
+	}},
 	{"Desktop", "0.2.5", "2026-12-29", "Client Data on more WildStar installations", []string{
 		"DRED now recognises more ways that WildStar build 16042 stores its game data. If Expanded Race & Class Choices failed the file check, close WildStar and its launcher and try installing the mod again.",
 		"Leave your game files and DRED backups in place. There’s no need to resize or replace the archive.",
