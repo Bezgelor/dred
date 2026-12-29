@@ -2511,12 +2511,12 @@ func TestEditProject(t *testing.T) {
 	if resp, _ := mk(other, "theirs", "listed"); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("create: %d", resp.StatusCode)
 	}
-	for i := 1; i < maxProjectsPerAuthor; i++ {
+	for i := 1; i < maxUnpublished; i++ {
 		if resp, _ := mk(player, "p"+strconv.Itoa(i), "draft"); resp.StatusCode != http.StatusSeeOther {
 			t.Fatalf("project %d: %d", i, resp.StatusCode)
 		}
 	}
-	if resp, body := mk(player, "toomany", "listed"); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "the most an account can create") {
+	if resp, body := mk(player, "toomany", "listed"); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "10 unpublished projects") {
 		t.Errorf("past the cap: %d", resp.StatusCode)
 	}
 	if resp, _ := mk(staff, "staffs-1", "listed"); resp.StatusCode != http.StatusSeeOther {
@@ -2707,6 +2707,71 @@ func TestNoticesToAuthors(t *testing.T) {
 }
 
 // --- What only an admin may do ------------------------------------------------------
+
+func TestUnpublishedProjectLimit(t *testing.T) {
+	ctx := context.Background()
+	a := newApp(t, func(c *config.Config) { c.OpenUploads = true })
+	admin, mod, author := a.browser(), a.browser(), a.browser()
+	admin.signInStaff()
+	author.signIn("stub", a.stub, "player-7")
+	author.enrol("player-7")
+	mod.signIn("other", a.other, "o-1")
+	mod.enrol("o-1")
+	if err := a.store.GrantRole(ctx, mod.viewer().User.ID, catalog.RoleModerate, admin.viewer().User.ID); err != nil {
+		t.Fatal(err)
+	}
+	uid := author.viewer().User.ID
+	id := strconv.FormatInt(uid, 10)
+	path := "/staff/users/" + id + "/draft-limit"
+	for _, b := range []*browser{mod, author} {
+		if _, body := b.get("/u/" + id); strings.Contains(body, path) {
+			t.Error("non-admin saw override")
+		}
+		if r, _ := b.post(path, url.Values{"action": {"lift"}, "reason": {"test"}}); r.StatusCode != http.StatusForbidden {
+			t.Errorf("non-admin override: %d", r.StatusCode)
+		}
+	}
+	if r, _ := admin.post(path, url.Values{"action": {"lift"}}); r.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("missing reason: %d", r.StatusCode)
+	}
+	create := func(name string, want int) {
+		t.Helper()
+		r, body := author.post("/projects", url.Values{"id": {name}, "name": {name}, "kind": {"addon"}, "license": {"MIT"}, "state": {"listed"}})
+		if r.StatusCode != want {
+			t.Fatalf("create %s: %d", name, r.StatusCode)
+		}
+		if want == 422 && !strings.Contains(body, "10 unpublished projects") {
+			t.Error("missing limit guidance")
+		}
+	}
+	for i := 0; i < 10; i++ {
+		create("draft-"+strconv.Itoa(i), 303)
+	}
+	create("overflow", 422)
+	change := func(action string) {
+		t.Helper()
+		if _, body := admin.get("/u/" + id); !strings.Contains(body, path) || !strings.Contains(body, `value="`+action+`"`) {
+			t.Fatalf("missing admin control for %s", action)
+		}
+		if r, _ := admin.post(path, url.Values{"action": {action}, "reason": {"reviewed work"}}); r.StatusCode != http.StatusSeeOther {
+			t.Fatalf("%s: %d", action, r.StatusCode)
+		}
+		log, err := a.store.AuditLog(ctx, 1, 0)
+		if err != nil || len(log) != 1 || log[0].Action != "user.draft-limit."+action || log[0].Target != "user:"+id || log[0].Detail != "reviewed work" {
+			t.Fatalf("audit: %v %v", log, err)
+		}
+	}
+	change("lift")
+	create("overflow", 303)
+	if p, err := a.store.Project(ctx, "overflow"); err != nil || p.State != catalog.StateDraft || author.viewer().Staff {
+		t.Fatal("limit exemption bypassed first review or granted staff access")
+	}
+	change("restore")
+	create("another", 422)
+	if _, err := a.store.Project(ctx, "overflow"); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestAdminBansAndOwners(t *testing.T) {
 	ctx := context.Background()

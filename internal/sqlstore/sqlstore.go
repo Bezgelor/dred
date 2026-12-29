@@ -609,12 +609,48 @@ func (s *Store) TakeLoginState(ctx context.Context, state string, notBefore time
 
 // --- Catalogue --------------------------------------------------------------
 
+// Use the same publication history as EverPublished. Returning an approved
+// project to drafts or withdrawing a release does not use up a slot.
+const countUnpublished = `SELECT COUNT(*) FROM project_owners o WHERE o.user_id = ?
+	AND NOT EXISTS (SELECT 1 FROM releases r WHERE r.project_id = o.project_id AND r.published_at > 0)`
+
+func (s *Store) UnpublishedCount(ctx context.Context, ownerID int64) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, countUnpublished, ownerID).Scan(&n)
+	return n, err
+}
+
+func (s *Store) CreateLimitedDraft(ctx context.Context, p catalog.Project, ownerID int64, limit int) error {
+	if p.State != catalog.StateDraft || limit <= 0 {
+		return catalog.ErrDraftLimit
+	}
+	return s.createProject(ctx, p, []int64{ownerID}, limit)
+}
+
 func (s *Store) CreateProject(ctx context.Context, p catalog.Project, ownerIDs []int64) error {
+	return s.createProject(ctx, p, ownerIDs, 0)
+}
+
+func (s *Store) createProject(ctx context.Context, p catalog.Project, ownerIDs []int64, limit int) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if limit > 0 {
+		// Serialize simultaneous submissions for the last slot. This takes a row
+		// lock on PostgreSQL and a write lock on SQLite before reading the count.
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET created_at = created_at WHERE id = ?`, ownerIDs[0]); err != nil {
+			return err
+		}
+		var n int
+		if err := tx.QueryRowContext(ctx, countUnpublished, ownerIDs[0]).Scan(&n); err != nil {
+			return err
+		}
+		if n >= limit {
+			return catalog.ErrDraftLimit
+		}
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO projects (id, kind, name, name_key, author, summary, description, license, source_url, issues_url, discord_url, repo, forge_repo, discovery, external_url, state, archive_reason, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		p.ID, string(p.Kind), p.Name, catalog.NameKey(p.Name), p.Author, p.Summary, p.Description, p.License, p.SourceURL, p.IssuesURL, p.DiscordURL, p.Repo, p.ForgeRepo,

@@ -14,9 +14,10 @@ import (
 
 // Errors a Store returns; callers compare with errors.Is.
 var (
-	ErrNotFound = errors.New("not found")
-	ErrConflict = errors.New("already exists")
-	ErrArchived = errors.New("addon is archived")
+	ErrNotFound   = errors.New("not found")
+	ErrConflict   = errors.New("already exists")
+	ErrDraftLimit = errors.New("unpublished project limit reached")
+	ErrArchived   = errors.New("addon is archived")
 	// ErrNameTaken: another project already has this name, ignoring case and spacing.
 	ErrNameTaken = errors.New("name already used")
 )
@@ -200,12 +201,15 @@ func (d DepType) Valid() bool {
 type Role string
 
 const (
-	RolePublish  Role = "dred.publish"
-	RoleModerate Role = "dred.moderate"
-	RoleAdmin    Role = "dred.admin"
+	RoleUnlimitedDrafts Role = "dred.unlimited_drafts"
+	RolePublish         Role = "dred.publish"
+	RoleModerate        Role = "dred.moderate"
+	RoleAdmin           Role = "dred.admin"
 )
 
-func (r Role) Valid() bool { return r == RolePublish || r == RoleModerate || r == RoleAdmin }
+func (r Role) Valid() bool {
+	return r == RoleUnlimitedDrafts || r == RolePublish || r == RoleModerate || r == RoleAdmin
+}
 
 // IsStaff reports whether the roles include moderation or administration. In
 // phase 1a only staff create projects and upload releases.
@@ -610,6 +614,11 @@ type Store interface {
 	// Catalogue.
 	// CreateProject returns ErrConflict for a taken id, ErrNameTaken for a taken name.
 	CreateProject(ctx context.Context, p Project, ownerIDs []int64) error
+	// UnpublishedCount counts owned projects without a first publication, regardless of visibility.
+	UnpublishedCount(ctx context.Context, ownerID int64) (int, error)
+	// CreateLimitedDraft checks the owner's limit and inserts in one transaction.
+	// Returns ErrDraftLimit if no slots remain.
+	CreateLimitedDraft(ctx context.Context, p Project, ownerID int64, limit int) error
 	// ProjectAvailable reports whether an id and a name are free, counting every
 	// project whatever its state. An empty id or name counts as free.
 	ProjectAvailable(ctx context.Context, id, name string) (idFree, nameFree bool, err error)

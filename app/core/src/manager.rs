@@ -391,10 +391,13 @@ impl Manager {
             return Err(Error::Refused(format!("{} is only listed on DRED; get it from its own page", p.name)));
         }
         if p.kind != "addon" {
-            return Err(Error::Refused(format!(
-                "{} is a native mod; install it from its own page, where you can see what it places",
-                p.name
-            )));
+            let reason = match p.kind.as_str() {
+                "plugin" => "is a DRED plugin. Open its page in DRED to review permissions and install it separately.",
+                "native" => "is a native mod. Open its page in DRED to review the files before installing it.",
+                "client-data" => "is a Client Data mod. Open its page in DRED to review the game file changes.",
+                _ => "cannot be installed as a WildStar addon.",
+            };
+            return Err(Error::Refused(format!("{} {reason}", p.name)));
         }
         // An addon another one needs comes from the steadiest channel that has it.
         let channel = match best(&p, channel) {

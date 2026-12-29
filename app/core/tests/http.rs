@@ -305,7 +305,7 @@ async fn adopt_install_update_and_refuse() {
     r.signed = None;
     assert!(keys.check(&r).is_err());
 
-    // An addon that says it cannot run beside an installed one, and a native mod.
+    // An addon that says it cannot run beside an installed one.
     let rival = zip_of(&[("Rival/toc.xml", "r")]);
     d.project("rival", "addon", &[("release", "1.0.0")]);
     d.release(
@@ -316,8 +316,23 @@ async fn adopt_install_update_and_refuse() {
         serde_json::json!([{ "id": "kit", "version": "", "type": "incompatible" }]),
     );
     assert!(mgr.install("rival", "release").await.unwrap_err().to_string().contains("does not work with"));
-    d.project("light", "native", &[("release", "1.0.0")]);
-    assert!(mgr.install("light", "release").await.unwrap_err().to_string().contains("native mod"));
+
+    // The addon installer must refuse other project types, including required dependencies.
+    for (kind, label) in [("native", "native mod"), ("plugin", "DRED plugin"), ("client-data", "Client Data")] {
+        d.project("other", kind, &[("release", "1.0.0")]);
+        let error = mgr.install("other", "release").await.unwrap_err().to_string();
+        assert!(error.contains(label), "{error}");
+    }
+    d.project("server", "plugin", &[("beta", "1.0.0")]);
+    d.release(
+        "rival",
+        "1.0.0",
+        &rival,
+        &rival,
+        serde_json::json!([{ "id": "server", "version": "", "type": "required" }]),
+    );
+    let error = mgr.install("rival", "release").await.unwrap_err().to_string();
+    assert!(error.contains("SERVER") && error.contains("DRED plugin") && !error.contains("native mod"), "{error}");
     assert!(!addons.join("Rival").exists());
 
     // Gone by hand: the next scan forgets it.

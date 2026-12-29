@@ -137,13 +137,19 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		err = s.store.CreateProject(r.Context(), p, []int64{v.User.ID})
+		if v.Staff || catalog.HasRole(v.Roles, catalog.RoleUnlimitedDrafts) {
+			err = s.store.CreateProject(r.Context(), p, []int64{v.User.ID})
+		} else {
+			err = s.store.CreateLimitedDraft(r.Context(), p, v.User.ID, maxUnpublished)
+		}
 		if err != nil && onForge {
 			if derr := s.forge.DeleteRepo(r.Context(), p.ID); derr != nil {
 				s.log.Error("removing the repository of a project that was refused", "project", p.ID, "err", derr)
 			}
 		}
-		if errors.Is(err, catalog.ErrConflict) {
+		if errors.Is(err, catalog.ErrDraftLimit) {
+			err = draftLimitError()
+		} else if errors.Is(err, catalog.ErrConflict) {
 			err = errors.New(idTakenMsg)
 		} else if errors.Is(err, catalog.ErrNameTaken) {
 			err = errors.New(nameTakenMsg)
@@ -161,11 +167,14 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 	s.renderNew(w, r, http.StatusUnprocessableEntity, f)
 }
 
-// Drafts count toward the cap so a single account cannot reserve unlimited names.
-const maxProjectsPerAuthor = 10
+const maxUnpublished = 10
+
+func draftLimitError() error {
+	return fmt.Errorf("You’ve reached the limit of %d unpublished projects. Each first release that passes review frees a slot. An administrator can lift this limit.", maxUnpublished)
+}
 
 // checkNewProject holds a non-staff author to the rules for creating a project:
-// listed or draft only (hiding is for moderators), and no more than a few.
+// listed or draft only. Check capacity before creating a repository on the forge.
 func (s *Server) checkNewProject(r *http.Request, p catalog.Project) error {
 	v := viewerFrom(r)
 	if p.ArchivedAddon() {
@@ -177,12 +186,15 @@ func (s *Server) checkNewProject(r *http.Request, p catalog.Project) error {
 	if p.State != catalog.StateListed && p.State != catalog.StateDraft {
 		return errors.New("State: listed or draft. A moderator hides a project.")
 	}
-	_, n, err := s.store.SearchProjects(r.Context(), catalog.SearchQuery{OwnerID: v.User.ID, IncludeHidden: true, Limit: 1})
+	if s.forge == nil || r.PostFormValue("host") != "forge" || catalog.HasRole(v.Roles, catalog.RoleUnlimitedDrafts) {
+		return nil
+	}
+	n, err := s.store.UnpublishedCount(r.Context(), v.User.ID)
 	if err != nil {
 		return err
 	}
-	if n >= maxProjectsPerAuthor {
-		return fmt.Errorf("You already own %d projects, the most an account can create. Ask a moderator for more.", maxProjectsPerAuthor)
+	if n >= maxUnpublished {
+		return draftLimitError()
 	}
 	return nil
 }

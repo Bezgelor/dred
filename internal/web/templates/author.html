@@ -5,6 +5,15 @@
 {{if and .Viewer .Viewer.Admin}}<form method="post" action="/staff/users/{{.D.U.ID}}/ban" class="card" id="ban-form"><input type="hidden" name="csrf" value="{{.CSRF}}">
   <label for="reason">Reason <small>kept in the audit log</small></label><input id="reason" name="reason" maxlength="500" required>
   <p style="margin-top:8px">{{if .D.U.Banned}}<button class="btn ghost" name="action" value="unban" type="submit">Lift the ban</button>{{else}}<button class="btn ghost" name="action" value="ban" type="submit">Ban</button>{{end}}</p></form>{{end}}
+{{if and .Viewer .Viewer.Admin (not .D.Staff)}}
+<form method="post" action="/staff/users/{{.D.U.ID}}/draft-limit" class="card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <h2>Unpublished projects</h2>
+  <p>{{if .D.Unlimited}}This author has no limit. Restoring the limit leaves existing projects in place.{{else}}This author can have {{.D.Limit}} projects awaiting first publication.{{end}} Releases still go through the usual checks.</p>
+  <label for="limit-reason">Reason <small>kept in the audit log</small></label><input id="limit-reason" name="reason" maxlength="500" required>
+  <p><button class="btn ghost" name="action" type="submit" value="{{if .D.Unlimited}}restore{{else}}lift{{end}}">{{if .D.Unlimited}}Restore limit of {{.D.Limit}}{{else}}Lift project limit{{end}}</button></p>
+</form>
+{{end}}
 <h2>Projects</h2>
 {{if .D.Projects}}<div class="rows">{{range .D.Projects}}{{template "row" .}}{{end}}</div>{{else}}<p class="empty">No public projects.</p>{{end}}
 {{end}}
