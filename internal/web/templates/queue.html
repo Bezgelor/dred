@@ -19,6 +19,16 @@
 {{range .}}<div class="card">
   <div class="nm"><a href="/p/{{.Project.ID}}/{{if eq .Project.Kind "addon"}}import{{else}}edit#native{{end}}">{{.Project.Name}}</a> {{.Check.Tag}}</div>
   <p>{{.Status}}</p>{{with .Check.Problem}}<p class="banner bad">{{.}}</p>{{end}}
+  {{if .Failed}}
+  <div class="build-actions">
+    {{if .Failed.LogSHA256}}<a href="{{buildLogPath .Failed}}">Build log</a>{{else}}<span class="by">No log was recorded.</span>{{end}}
+    {{if .CanRetry}}<form method="post" action="/p/{{.Project.ID}}/builds/{{.Failed.ID}}/retry">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <button type="submit" class="btn ghost">Try again</button>
+    </form>{{end}}
+  </div>
+  {{with .LogTail}}<details class="build-tail"><summary>Last 40 lines</summary><pre tabindex="0">{{.}}</pre></details>{{end}}
+  {{end}}
   <div class="by">Checked {{datetime .Check.CheckedAt}}</div>
 </div>{{end}}{{end}}
 <h2 id="reports">Reports and claims</h2>

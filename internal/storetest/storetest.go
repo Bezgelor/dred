@@ -1152,6 +1152,26 @@ func testBuilds(t *testing.T, s catalog.Store) {
 			t.Errorf("by token %q: %v", h, err)
 		}
 	}
+	// A retry from the queue is pinned to the failed build and its commit.
+	if _, err := s.RestartBuild(ctx, b, "duplicate"); !errors.Is(err, catalog.ErrConflict) {
+		t.Errorf("restarted a queued build: %v", err)
+	}
+	b.State = catalog.BuildFailed
+	if err := s.UpdateBuild(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	moved := b
+	moved.State, moved.CommitSHA = catalog.BuildQueued, "different"
+	if _, err := s.RestartBuild(ctx, moved, "moved"); !errors.Is(err, catalog.ErrConflict) {
+		t.Errorf("restarted a changed tag: %v", err)
+	}
+	b.State = catalog.BuildQueued
+	if _, err := s.RestartBuild(ctx, b, "pinned"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RestartBuild(ctx, b, "duplicate"); !errors.Is(err, catalog.ErrConflict) {
+		t.Errorf("superseded a retry: %v", err)
+	}
 	again, err := s.RestartBuild(ctx, catalog.Build{ProjectID: "gemini-lib", Tag: "v1.2.0", CommitSHA: "abd", Version: "1.2.0", ActorID: owner.ID, State: catalog.BuildQueued, CreatedAt: now}, "hash-3")
 	if err != nil || again.ID != b.ID || again.CommitSHA != "abd" {
 		t.Fatalf("restart: %+v %v", again, err)

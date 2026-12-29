@@ -133,6 +133,7 @@ func (s *Server) parseTemplates() error {
 		"date":           func(t time.Time) string { return t.UTC().Format("2006-01-02") },
 		"datetime":       func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") },
 		"overview":       overview,
+		"buildLogPath":   buildLogPath,
 		"assets":         assetsVersion,
 		"websiteVersion": func() string { return websiteNotes[0].Version },
 		"bytes":          humanBytes,
@@ -191,6 +192,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /p/{id}/v/{version}", s.release)
 	mux.HandleFunc("GET /p/{id}/v/{version}/download", s.limited(s.download))
 	mux.HandleFunc("GET /p/{id}/v/{version}/build.log", s.limited(s.buildLog))
+	mux.HandleFunc("GET /p/{id}/builds/{build}/log", s.limited(s.privateBuildLog))
+	mux.HandleFunc("POST /p/{id}/builds/{build}/retry", s.admin(s.retryBuild))
 	mux.HandleFunc("GET /u/{uid}", s.author)
 
 	mux.HandleFunc("GET /signin", s.signinPage)
@@ -517,7 +520,11 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 		p.PendingReviews = n
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
+	if name == "queue" {
+		w.Header().Set("Cache-Control", "no-store")
+	} else {
+		w.Header().Set("Cache-Control", "no-cache")
+	}
 	w.WriteHeader(status)
 	if err := t.ExecuteTemplate(w, "layout", p); err != nil {
 		s.log.Error("render", "template", name, "err", err)
