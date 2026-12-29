@@ -39,6 +39,10 @@ func TestFailedBuildLog(t *testing.T) {
 	if err := a.store.AddProjectOwner(ctx, l.ID, owner.viewer().User.ID); err != nil {
 		t.Fatal(err)
 	}
+	// Hand the listing to its author. The administrator still operates the runner.
+	if err := a.store.RemoveProjectOwner(ctx, l.ID, admin.viewer().User.ID); err != nil {
+		t.Fatal(err)
+	}
 	p, err := a.store.Project(ctx, l.ID)
 	if err != nil {
 		t.Fatal(err)

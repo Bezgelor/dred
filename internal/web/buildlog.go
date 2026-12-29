@@ -88,7 +88,7 @@ func (s *Server) buildLogTail(b catalog.Build) string {
 }
 
 func (s *Server) canRetry(v *viewer, p catalog.Project) bool {
-	return v.Admin && mirrored(p) && ownsProject(p, v.User.ID) && s.cfg.Forge.Actions != nil && len(s.cfg.Forge.NativeCommand) > 0
+	return v.Admin && mirrored(p) && s.cfg.Forge.Actions != nil && len(s.cfg.Forge.NativeCommand) > 0
 }
 
 func (s *Server) retryBuild(w http.ResponseWriter, r *http.Request) {

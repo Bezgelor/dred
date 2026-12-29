@@ -16,6 +16,9 @@ type releaseNote struct {
 // Keep each list newest first. The website ships with the server. Desktop
 // releases appear only once the corresponding downloads are available.
 var websiteNotes = []releaseNote{
+	{"Website", "0.2.12", "2026-12-29", "Native mod ownership", []string{
+		"Authors can manage their listing without receiving write access to the source mirror. Administrators can retry failed builds without owning the listing.",
+	}},
 	{"Website", "0.2.11", "2026-12-29", "Markdown in release changelogs", []string{
 		"“What changed” now displays Markdown lists, emphasis, code and web links, including on existing releases.",
 		"Releases awaiting approval show when they were submitted. The publication date appears after approval.",

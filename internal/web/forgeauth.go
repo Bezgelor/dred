@@ -313,7 +313,7 @@ func (s *Server) forgeAccount(u catalog.User) forge.Account {
 }
 
 // ensureForgeAccount makes the account's forge account, signed in only through
-// DRED, and gives it its projects' repositories.
+// DRED, and grants access to hosted repositories. Mirrors stay read-only.
 func (s *Server) ensureForgeAccount(ctx context.Context, u catalog.User) error {
 	if s.forge == nil || !s.forgeSignIn() || u.Handle == "" {
 		return nil
@@ -327,6 +327,9 @@ func (s *Server) ensureForgeAccount(ctx context.Context, u catalog.User) error {
 		return err
 	}
 	for _, p := range ps {
+		if mirrored(p) {
+			continue
+		}
 		if _, name, ok := strings.Cut(p.ForgeRepo, "/"); ok {
 			if err := s.forge.AddCollaborator(ctx, name, u.Handle); err != nil {
 				return err
@@ -339,7 +342,8 @@ func (s *Server) ensureForgeAccount(ctx context.Context, u catalog.User) error {
 // syncCollaborator gives (or takes away) an owner's access to a forge repository.
 func (s *Server) syncCollaborator(ctx context.Context, p catalog.Project, u catalog.User, owner bool) {
 	_, name, ok := strings.Cut(p.ForgeRepo, "/")
-	if s.forge == nil || !ok || u.Handle == "" {
+	// Still revoke any legacy grant when a mirror owner is removed.
+	if s.forge == nil || !ok || u.Handle == "" || (owner && mirrored(p)) {
 		return
 	}
 	var err error

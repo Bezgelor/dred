@@ -43,6 +43,16 @@ func TestUpstreamCheck(t *testing.T) {
 	if _, err := a.srvr.ImportListing(ctx, owner, l, nil, false); err != nil {
 		t.Fatal(err)
 	}
+	// Automatic builds still run as the administrator who saved the recipe
+	// after the original author takes over the listing.
+	author := a.browser()
+	author.signIn("stub", a.stub, "player-7")
+	if err := a.store.AddProjectOwner(ctx, l.ID, author.viewer().User.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.store.RemoveProjectOwner(ctx, l.ID, owner.ID); err != nil {
+		t.Fatal(err)
+	}
 	a.srvr.checkUpstreams(ctx)
 	if _, body := staff.get("/staff/queue"); !strings.Contains(body, "v1.0.0") || !strings.Contains(body, "build-native") {
 		t.Fatal("missing queued build")
@@ -56,7 +66,7 @@ func TestUpstreamCheck(t *testing.T) {
 	a.srvr.checkUpstreams(ctx)
 	a.srvr.checkUpstreams(ctx)
 	bs, err := a.store.Builds(ctx, "shadows", 5)
-	if err != nil || len(bs) != 1 || bs[0].Tag != "v1.0.0" || downloads != 1 {
+	if err != nil || len(bs) != 1 || bs[0].ActorID != owner.ID || bs[0].Tag != "v1.0.0" || downloads != 1 {
 		t.Fatalf("builds %+v, downloads %d: %v", bs, downloads, err)
 	}
 	bs[0].State = "failed"

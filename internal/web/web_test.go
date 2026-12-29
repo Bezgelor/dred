@@ -3244,6 +3244,25 @@ func TestForgeSignIn(t *testing.T) {
 		t.Errorf("the owner is not a collaborator")
 	}
 	adminUser, _ := a.store.UserByIdentity(ctx, "stub", "staff-1")
+	// A native mirror belongs to its upstream. Neither a handover nor a later
+	// sign-in should give the listing owner write access to the mirror.
+	mirror := catalog.Project{ID: "mirror", Name: "Mirror", Kind: catalog.KindNative, State: catalog.StateListed,
+		Repo: "https://github.com/Maker/mirror", ForgeRepo: "projects/mirror", CreatedAt: a.now(), UpdatedAt: a.now()}
+	if err := a.store.CreateProject(ctx, mirror, []int64{adminUser.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if resp, _ := admin.post("/p/mirror/owners", url.Values{"action": {"add"}, "user": {strconv.FormatInt(pu.ID, 10)}, "reason": {"handover"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("add mirror owner: %d", resp.StatusCode)
+	}
+	if collab("mirror/player-seven") {
+		t.Error("mirror owner was given write access")
+	}
+	if err := a.srvr.ensureForgeAccount(ctx, pu); err != nil {
+		t.Fatal(err)
+	}
+	if collab("mirror/player-seven") || !collab("forged/player-seven") {
+		t.Error("forge sign-in should grant write access only to hosted repositories")
+	}
 	if resp, _ := admin.post("/p/forged/owners", url.Values{"action": {"add"}, "user": {strconv.FormatInt(adminUser.ID, 10)}, "reason": {"help"}}); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("add owner: %d", resp.StatusCode)
 	}

@@ -245,8 +245,9 @@ existing import page. A webhook can still import an addon immediately.
 
 For mirrored native mods the check queues the latest stable tag. A configured runner starts the build as the
 account that saved the build settings, subject to the same permissions and two-step check as a webhook.
-A build already recorded for that tag stays put. An administrator can retry failed builds with
-`dred build-native`. The resulting release still waits for a person to read the changes and approve it.
+A build already recorded for that tag stays put. Administrators can retry a failed GitHub Actions build
+from the staff queue without owning the listing. Listing ownership grants no write access to a mirror.
+The resulting release still waits for a person to read the changes and approve it.
 
 DRED can also identify a manually installed GitHub DLL. For a single-DLL recipe and one release zip with a
 GitHub SHA-256 digest, it checks the archive in memory and stores the DLL checksum and size. It downloads at
@@ -326,7 +327,8 @@ new paths in DRED before installation.
 ### Building a native mod by hand
 
 An administrator can start or retry a build with
-`dred build-native -owner PROVIDER:SUBJECT PROJECT TAG`. This syncs the mirror and checks the tag.
+`dred build-native -owner PROVIDER:SUBJECT PROJECT TAG`. Name a project owner or administrator
+as the account responsible for the build. This syncs the mirror and checks the tag.
 With GitHub Actions configured, run it with access to the same dispatcher credentials as the service.
 It submits the job and reports the build ID. Without it, the command prints private runner inputs,
 including the build token. Keep those inputs private. The token expires after six hours or when

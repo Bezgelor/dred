@@ -90,11 +90,11 @@ func (s *Server) buildMirrored(ctx context.Context, p catalog.Project, tag strin
 // BuildByHand retries a mirrored tag for an administrator. With GitHub Actions it
 // dispatches the new run directly. Otherwise it returns private runner inputs
 // including the one-time build token.
-func (s *Server) BuildByHand(ctx context.Context, owner catalog.User, id, tag string) (map[string]string, error) {
-	return s.buildByHand(ctx, owner, id, tag, 0)
+func (s *Server) BuildByHand(ctx context.Context, actor catalog.User, id, tag string) (map[string]string, error) {
+	return s.buildByHand(ctx, actor, id, tag, 0)
 }
 
-func (s *Server) buildByHand(ctx context.Context, owner catalog.User, id, tag string, failedID int64) (map[string]string, error) {
+func (s *Server) buildByHand(ctx context.Context, actor catalog.User, id, tag string, failedID int64) (map[string]string, error) {
 	if s.forge == nil {
 		return nil, errors.New("this DRED has no forge configured")
 	}
@@ -102,14 +102,21 @@ func (s *Server) buildByHand(ctx context.Context, owner catalog.User, id, tag st
 	if err != nil {
 		return nil, err
 	}
-	if !mirrored(p) || !ownsProject(p, owner.ID) {
-		return nil, errors.New(p.ID + " is not a mirrored native mod of that account")
+	if !mirrored(p) {
+		return nil, errors.New(p.ID + " is not a mirrored native mod")
+	}
+	// The operator CLI can name an owner. A queue retry always needs
+	// an administrator, even after ownership of the listing changes.
+	if failedID != 0 || !ownsProject(p, actor.ID) {
+		if v := s.actorFor(ctx, actor.ID); v == nil || !v.Admin {
+			return nil, errors.New("this account cannot start a build for " + p.ID)
+		}
 	}
 	v, commit, _, msg := s.mirroredTag(ctx, p, tag)
 	if msg != "" {
 		return nil, errors.New(msg)
 	}
-	b, workflow, in, _, msg := s.recordBuild(ctx, p, tag, commit, v, owner.ID, true, failedID)
+	b, workflow, in, _, msg := s.recordBuild(ctx, p, tag, commit, v, actor.ID, true, failedID)
 	if msg != "" {
 		return nil, errors.New(msg)
 	}
@@ -132,7 +139,7 @@ func (s *Server) buildByHand(ctx context.Context, owner catalog.User, id, tag st
 	if failedID != 0 {
 		origin = "staff queue"
 	}
-	s.store.Audit(ctx, catalog.AuditEntry{At: s.now(), ActorID: owner.ID, Action: "build.start", Target: "project:" + p.ID + "@" + v.String(),
+	s.store.Audit(ctx, catalog.AuditEntry{At: s.now(), ActorID: actor.ID, Action: "build.start", Target: "project:" + p.ID + "@" + v.String(),
 		Detail: fmt.Sprintf("tag %s commit %s, build %d, by %s", tag, commit, b.ID, origin)})
 	return in, nil
 }
