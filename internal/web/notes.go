@@ -58,6 +58,10 @@ var websiteNotes = []releaseNote{
 }
 
 var desktopNotes = []releaseNote{
+	{"Desktop", "0.2.5", "2026-12-29", "Client Data on more WildStar installations", []string{
+		"DRED now recognises more ways that WildStar build 16042 stores its game data. If Expanded Race & Class Choices failed the file check, close WildStar and its launcher and try installing the mod again.",
+		"Leave your game files and DRED backups in place. There’s no need to resize or replace the archive.",
+	}},
 	{"Desktop", "0.2.4", "2026-12-28", "Client Data and server plugins", []string{
 		"Open Browse and set Show to Client Data to find mods for WildStar build 16042. Close WildStar and its launcher before installing. Changes affect every launch from that game folder.",
 		"DRED backs up the original data and checks for conflicts. Use My Addons → Client Data to update, disable or remove a mod. You can restore the original files offline.",
