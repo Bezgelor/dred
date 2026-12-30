@@ -552,3 +552,30 @@ fn reordered_hashes_and_torn_header_can_be_recovered() {
         assert_eq!(snapshot(dir), original);
     });
 }
+
+#[test]
+fn client_data_lock_lasts_exactly_as_long_as_the_owner() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("WildStar64.exe");
+    fs::write(&path, b"stub").unwrap();
+    let owner = lock(&path, false).unwrap();
+    // On Unix a child between fork and exec can retain a duplicate of
+    // the locked descriptor. Model that window without a timing race.
+    #[cfg(unix)]
+    let _inherited = owner.try_clone().unwrap();
+    assert!(lock(&path, false).is_err());
+    drop(owner);
+    lock(&path, false).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn client_data_lock_reports_the_system_error_unless_busy() {
+    use std::fs::TryLockError;
+    let path = Path::new("Patch/ClientData.index");
+    let busy = lock_error(path, TryLockError::WouldBlock).to_string();
+    assert!(busy.contains("ClientData.index is in use"));
+    let other = lock_error(path, TryLockError::Error(std::io::Error::other("test filesystem error"))).to_string();
+    assert!(other.contains("ClientData.index") && other.contains("test filesystem error"));
+    assert!(!other.contains("in use"));
+}

@@ -157,7 +157,41 @@ fn redirect(m: &fs::Metadata) -> bool {
     m.is_symlink()
 }
 
-fn lock(path: &Path, writable: bool) -> Result<File> {
+struct LockedFile(File);
+
+impl std::ops::Deref for LockedFile {
+    type Target = File;
+    fn deref(&self) -> &File {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for LockedFile {
+    fn deref_mut(&mut self) -> &mut File {
+        &mut self.0
+    }
+}
+
+#[cfg(unix)]
+impl Drop for LockedFile {
+    fn drop(&mut self) {
+        // A concurrent fork can keep the descriptor alive until exec.
+        // Release our lock at the end of the operation, even in that window.
+        let _ = self.0.unlock();
+    }
+}
+
+#[cfg(unix)]
+fn lock_error(path: &Path, error: std::fs::TryLockError) -> Error {
+    use std::fs::TryLockError;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    Error::Refused(match error {
+        TryLockError::WouldBlock => format!("{name} is in use. Close WildStar and its launcher and try again."),
+        TryLockError::Error(e) => format!("DRED couldn't lock {name} for exclusive access. {e}"),
+    })
+}
+
+fn lock(path: &Path, writable: bool) -> Result<LockedFile> {
     let meta = path.symlink_metadata()?;
     check(meta.is_file() && !redirect(&meta))?;
     let mut options = OpenOptions::new();
@@ -186,10 +220,9 @@ fn lock(path: &Path, writable: bool) -> Result<File> {
         use std::os::unix::fs::MetadataExt;
         let opened = file.metadata()?;
         check(opened.nlink() == 1 && opened.ino() == meta.ino() && opened.dev() == meta.dev())?;
-        file.try_lock()
-            .map_err(|_| Error::Refused("WildStar files are in use. Close the game and launcher first.".into()))?;
+        file.try_lock().map_err(|e| lock_error(path, e))?;
     }
-    Ok(file)
+    Ok(LockedFile(file))
 }
 
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
@@ -303,6 +336,9 @@ fn change_with(
     let _game = lock(&client.join("WildStar64.exe"), false)?;
     let open = |name: &str| {
         lock(&dir.join(name), true).map_err(|e| {
+            if matches!(e, Error::Refused(_)) {
+                return e;
+            }
             Error::Refused(format!(
                 "Can’t open {name} in {}. Close WildStar and the launcher, and check that you can edit the game folder. {e}",
                 dir.display()

@@ -68,7 +68,7 @@ impl Layout<'_> {
         Err(Error::Refused(format!("{name} is not in the build 16042 DB directory.")))
     }
 
-    pub fn plan(&self, files: &mut [File; 3], bundle: &Bundle, keys: &Keys) -> Result<Plan> {
+    pub fn plan(&self, files: &mut [LockedFile; 3], bundle: &Bundle, keys: &Keys) -> Result<Plan> {
         use std::collections::{BTreeMap, BTreeSet};
         check((1..=16).contains(&bundle.items.len()))?;
         let mut projects = BTreeSet::new();
