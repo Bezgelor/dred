@@ -406,7 +406,7 @@ statuses, audited transitions).
 to its own; staff publish at once. A release is held for the queue when it is a project's first, when its author has
 fewer than three approved releases, or (for an established author) from a new address. The queue (`/staff/queue`)
 approves or rejects, a rejection needing a reason the author sees; a release rejected before it was published is
-never public. Moderators can withdraw a published release with a public reason. Authors accept the upload terms
+never public. Project owners and moderators can withdraw a published release with a public reason. Authors accept the upload terms
 (`/terms`) once before their first release. Project-scoped upload tokens (shown once, kept as a hash, revocable, ten
 working per project) publish through `POST /api/v1/projects/:id/releases` with the same checks and hold rule, as the account that made
 them. Reports and copyright claims (3.7) are built: a report or claim form on every project, reports in the

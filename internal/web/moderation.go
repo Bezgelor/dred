@@ -216,12 +216,12 @@ func (s *Server) queue(w http.ResponseWriter, r *http.Request) {
 
 const maxReason = 500
 
-// reasonFrom reads the moderator's reason, required for rejecting and withdrawing.
+// reasonFrom validates the reason for a release decision.
 func reasonFrom(r *http.Request) (string, string) {
 	reason := strings.TrimSpace(r.PostFormValue("reason"))
 	switch {
 	case reason == "":
-		return "", "Give a reason: the author sees it."
+		return "", "Give a reason for this decision."
 	case utf8.RuneCountInString(reason) > maxReason:
 		return "", "The reason is at most 500 characters."
 	}
@@ -369,9 +369,13 @@ func (s *Server) withdrawRelease(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
+	if !s.privileged(r, p) {
+		s.errorPage(w, r, http.StatusForbidden, "Cannot withdraw release", "Only project owners and DRED staff can withdraw a release.")
+		return
+	}
 	reason, msg := reasonFrom(r)
 	if msg != "" {
-		s.errorPage(w, r, http.StatusUnprocessableEntity, "Reason needed", msg)
+		s.errorPage(w, r, http.StatusUnprocessableEntity, "Public reason needed", msg)
 		return
 	}
 	if err := s.store.SetReleaseState(r.Context(), rel.ID, catalog.ReleasePublished, catalog.ReleaseWithdrawn, reason, s.now()); errors.Is(err, catalog.ErrNotFound) {

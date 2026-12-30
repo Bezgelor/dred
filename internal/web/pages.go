@@ -300,21 +300,22 @@ type channelLatest struct {
 }
 
 type projectData struct {
-	OwnDraft   bool
-	P          catalog.Project
-	Releases   []catalog.Release
-	Latest     []channelLatest
-	Current    *catalog.Release
-	Install    template.URL // opens it in the desktop app; empty if this DRED offers none
-	Dependents []string
-	CanUpload  bool
-	CanEdit    bool
-	ConnectGit bool
-	RepoName   string // owner/name of a linked GitHub repository
-	Issues     string // the issues link: the project's, else the linked repository's
-	Shots      []catalog.Screenshot
-	Team       []maker
-	Relations  bool // needs something, or something needs it
+	OwnDraft    bool
+	P           catalog.Project
+	Releases    []catalog.Release
+	Latest      []channelLatest
+	Current     *catalog.Release
+	Install     template.URL // opens it in the desktop app; empty if this DRED offers none
+	Dependents  []string
+	CanWithdraw bool
+	CanUpload   bool
+	CanEdit     bool
+	ConnectGit  bool
+	RepoName    string // owner/name of a linked GitHub repository
+	Issues      string // the issues link: the project's, else the linked repository's
+	Shots       []catalog.Screenshot
+	Team        []maker
+	Relations   bool // needs something, or something needs it
 }
 
 // maker is one person (or team) in the box about who made a project.
@@ -405,7 +406,7 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	d := projectData{P: p, Releases: rs, Dependents: deps, Issues: p.IssuesURL}
+	d := projectData{P: p, Releases: rs, Dependents: deps, Issues: p.IssuesURL, CanWithdraw: priv}
 	if !p.ArchivedAddon() {
 		d.Latest = latestByChannel(rs)
 	}
@@ -496,7 +497,8 @@ func (s *Server) release(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	d := map[string]any{"P": p, "R": rel, "Sig": base64.StdEncoding.EncodeToString(rel.Signature)}
+	d := map[string]any{"P": p, "R": rel, "Sig": base64.StdEncoding.EncodeToString(rel.Signature),
+		"CanWithdraw": rel.State == catalog.ReleasePublished && s.privileged(r, p)}
 	if b, ok := s.releaseBuild(r.Context(), rel); ok {
 		d["B"], d["CommitURL"] = b, s.commitURL(p.ID, b.CommitSHA)
 	}

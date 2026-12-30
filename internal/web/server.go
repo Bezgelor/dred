@@ -245,7 +245,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /p/{id}/hook", s.publisher(s.hookSetup))
 	mux.HandleFunc("GET /p/{id}/tokens", s.publisher(s.tokensPage))
 	mux.HandleFunc("POST /p/{id}/tokens", s.publisher(s.tokensPost))
-	mux.HandleFunc("POST /p/{id}/v/{version}/withdraw", s.staff(s.withdrawRelease))
+	mux.HandleFunc("POST /p/{id}/v/{version}/withdraw", s.verified(s.withdrawRelease))
 	mux.HandleFunc("POST /p/{id}/v/{version}/delete", s.admin(s.deleteRelease))
 	mux.HandleFunc("POST /staff/users/{id}/draft-limit", s.admin(s.draftLimit))
 	mux.HandleFunc("POST /staff/users/{id}/ban", s.admin(s.banUser))
@@ -373,14 +373,23 @@ func (s *Server) publisher(h http.HandlerFunc) http.HandlerFunc {
 }
 
 func (s *Server) gate(allow func(*viewer) bool, heading, msg string, h http.HandlerFunc) http.HandlerFunc {
+	verified := s.verified(h)
+	return func(w http.ResponseWriter, r *http.Request) {
+		if v := viewerFrom(r); v != nil && !allow(v) {
+			s.errorPage(w, r, http.StatusForbidden, heading, msg)
+			return
+		}
+		verified(w, r)
+	}
+}
+
+// verified requires sign-in and two-step verification. Withdrawal checks project
+// ownership in the handler so owners can pull a bad release even with uploads closed.
+func (s *Server) verified(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		v := viewerFrom(r)
 		if v == nil {
 			http.Redirect(w, r, "/signin?return="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
-			return
-		}
-		if !allow(v) {
-			s.errorPage(w, r, http.StatusForbidden, heading, msg)
 			return
 		}
 		on, err := s.twoStepOn(r.Context(), v.User.ID)

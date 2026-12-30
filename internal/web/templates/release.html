@@ -52,10 +52,11 @@
       {{template "installed_files" $r.Files}}
     </details>{{end}}
   </div>
-  {{if and .Viewer .Viewer.Staff (eq $r.State "published")}}<h3>Moderate</h3>
+  {{if .D.CanWithdraw}}<h3>Withdraw release</h3>
   <form method="post" action="/p/{{$p.ID}}/v/{{$r.Version}}/withdraw" class="card" id="withdraw"><input type="hidden" name="csrf" value="{{.CSRF}}">
-    <label for="reason">Reason <small>shown to everyone</small></label><input id="reason" name="reason" maxlength="500" required>
-    <p style="margin-top:8px"><button class="btn ghost" type="submit">Withdraw</button></p></form>{{end}}
+    <p class="by">DRED will stop offering version {{$r.Version}} for download or update. Existing installs stay in place. Everyone can still see the version and your reason. You’ll need a new version number to publish a fix.</p>
+    <label for="reason">Public reason</label><input id="reason" name="reason" maxlength="500" required>
+    <p style="margin-top:8px"><button class="btn ghost" type="submit">Withdraw {{$r.Version}}</button></p></form>{{end}}
   {{if and .Viewer .Viewer.Admin (ne $r.State "deleted")}}<h3>Delete</h3>
   <form method="post" action="/p/{{$p.ID}}/v/{{$r.Version}}/delete" class="card" id="delete">
     <input type="hidden" name="csrf" value="{{.CSRF}}">

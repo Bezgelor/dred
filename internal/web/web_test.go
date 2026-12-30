@@ -1731,6 +1731,9 @@ func TestOpenUploadsAndQueue(t *testing.T) {
 
 	// An account signs in, and needs 2-step verification before it may publish.
 	player.signIn("stub", a.stub, "player-7")
+	if resp, _ := player.post("/p/bezgelor-field-kit/v/1.7.0/withdraw", url.Values{"reason": {"test"}}); resp.StatusCode != http.StatusSeeOther || !strings.Contains(resp.Header.Get("Location"), "/account/2fa") {
+		t.Fatalf("withdraw without 2-step: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
 	if resp, _ := player.get("/projects/new"); resp.StatusCode != http.StatusSeeOther || !strings.Contains(resp.Header.Get("Location"), "/account/2fa") {
 		t.Fatalf("new project without 2-step: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
@@ -1946,26 +1949,62 @@ func TestOpenUploadsAndQueue(t *testing.T) {
 		t.Errorf("an executable: %d", resp.StatusCode)
 	}
 
-	// Withdrawing a published release: staff only, with a reason everyone sees.
-	if resp, _ := player.post("/p/bezgelor-field-kit/v/1.7.0/withdraw", url.Values{"reason": {"x"}}); resp.StatusCode != http.StatusForbidden {
-		t.Errorf("owner withdrawing: %d", resp.StatusCode)
+	// Owners and staff can withdraw a published version. Never expose the
+	// controls to other publishers, or let owners bypass the review queue.
+	const projectPage = "/p/bezgelor-field-kit"
+	const versionPage = projectPage + "/v/1.7.0"
+	const withdraw = versionPage + "/withdraw"
+	for _, b := range []*browser{player, staff, other, anon} {
+		allowed := b == player || b == staff
+		_, page := b.get(projectPage)
+		if strings.Contains(page, versionPage+"#withdraw") != allowed || strings.Contains(page, "/v/1.8.0#withdraw") {
+			t.Errorf("wrong withdrawal links for viewer (allowed %t)", allowed)
+		}
+		_, page = b.get(versionPage)
+		if strings.Contains(page, `id="withdraw"`) != allowed {
+			t.Errorf("wrong withdrawal form visibility (allowed %t)", allowed)
+		}
 	}
-	if resp, _ := staff.post("/p/bezgelor-field-kit/v/1.7.0/withdraw", url.Values{"reason": {""}}); resp.StatusCode != http.StatusUnprocessableEntity {
-		t.Errorf("withdraw without a reason: %d", resp.StatusCode)
+	if resp, _ := other.post(withdraw, url.Values{"reason": {"crashes on load"}}); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("another publisher withdrawing: %d", resp.StatusCode)
 	}
-	if resp, _ := staff.post("/p/bezgelor-field-kit/v/1.7.0/withdraw", url.Values{"reason": {"crashes on load"}}); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("withdraw: %d", resp.StatusCode)
+	if resp, _ := player.post(withdraw, url.Values{"reason": {"oops"}, "csrf": {"bad"}}); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("withdraw with bad CSRF: %d", resp.StatusCode)
 	}
-	if _, body := anon.get("/p/bezgelor-field-kit/v/1.7.0"); !strings.Contains(body, "Withdrawn: crashes on load") {
+	if resp, _ := player.post(projectPage+"/v/1.8.0/withdraw", url.Values{"reason": {"held"}}); resp.StatusCode != http.StatusConflict {
+		t.Errorf("withdraw held release: %d", resp.StatusCode)
+	}
+	for _, invalid := range []string{"  ", strings.Repeat("x", 501)} {
+		if resp, _ := player.post(withdraw, url.Values{"reason": {invalid}}); resp.StatusCode != http.StatusUnprocessableEntity {
+			t.Errorf("withdraw with invalid reason: %d", resp.StatusCode)
+		}
+	}
+	if resp, _ := player.post(withdraw, url.Values{"reason": {"crashes on load"}}); resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != versionPage {
+		t.Fatalf("owner withdrawal: %d", resp.StatusCode)
+	}
+	if resp, _ := staff.post(withdraw, url.Values{"reason": {"overwrite"}}); resp.StatusCode != http.StatusConflict {
+		t.Errorf("repeat withdrawal: %d", resp.StatusCode)
+	}
+	if _, body := anon.get(versionPage); !strings.Contains(body, "Withdrawn: crashes on load") {
 		t.Errorf("withdrawn release page:\n%s", body)
 	}
-	if resp, _ := anon.get("/p/bezgelor-field-kit/v/1.7.0/download"); resp.StatusCode != http.StatusGone {
+	if _, body := player.get(versionPage); strings.Contains(body, `id="withdraw"`) {
+		t.Error("withdrawn release still offers withdrawal")
+	}
+	if resp, _ := anon.get(versionPage + "/download"); resp.StatusCode != http.StatusGone {
 		t.Errorf("download of a withdrawn release: %d", resp.StatusCode)
+	}
+	var api apiProject
+	if resp, body := anon.get("/api/v1/projects/bezgelor-field-kit"); resp.StatusCode != http.StatusOK || json.Unmarshal([]byte(body), &api) != nil || api.Latest["release"] != "1.6.0" {
+		t.Errorf("expected fallback to the last published version, got %v", api.Latest)
 	}
 	log, _ := a.store.AuditLog(ctx, 100, 0)
 	seen := map[string]bool{}
 	for _, e := range log {
 		seen[e.Action] = true
+		if e.Action == "release.withdraw" && (e.ActorID != player.viewer().User.ID || e.Detail != "crashes on load") {
+			t.Errorf("wrong withdrawal audit record: %+v", e)
+		}
 	}
 	for _, want := range []string{"terms.accept", "release.hold", "release.approve", "release.reject", "release.publish", "release.withdraw"} {
 		if !seen[want] {

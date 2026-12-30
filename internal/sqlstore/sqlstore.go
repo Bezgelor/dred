@@ -1392,28 +1392,16 @@ func (s *Store) FinishCheck(ctx context.Context, id int64, to catalog.ReleaseSta
 }
 
 func (s *Store) SetReleaseState(ctx context.Context, id int64, from, to catalog.ReleaseState, reason string, at time.Time) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	var project string
-	if err := tx.QueryRowContext(ctx, `SELECT project_id FROM releases WHERE id = ? AND state = ?`, id, string(from)).Scan(&project); err != nil {
-		return notFound(err)
-	}
+	// Compare and change in one statement. Concurrent withdrawals must not
+	// replace the first public reason or notify dependent projects twice.
 	switch to {
 	case catalog.ReleasePublished:
 		return errors.New("a release is published with ApproveRelease, which signs it")
 	case catalog.ReleaseWithdrawn:
-		if _, err := tx.ExecContext(ctx, `UPDATE releases SET state = ?, withdrawn_reason = ? WHERE id = ?`, string(to), reason, id); err != nil {
-			return err
-		}
+		return oneRow(s.db.ExecContext(ctx, `UPDATE releases SET state = ?, withdrawn_reason = ? WHERE id = ? AND state = ?`, string(to), reason, id, string(from)))
 	default:
-		if _, err := tx.ExecContext(ctx, `UPDATE releases SET state = ? WHERE id = ?`, string(to), id); err != nil {
-			return err
-		}
+		return oneRow(s.db.ExecContext(ctx, `UPDATE releases SET state = ? WHERE id = ? AND state = ?`, string(to), id, string(from)))
 	}
-	return tx.Commit()
 }
 
 func (s *Store) DependentReleases(ctx context.Context, projectID string, v catalog.Version) ([]catalog.Release, error) {
