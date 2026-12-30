@@ -123,6 +123,10 @@ try {
       assert(!fs.existsSync(exe));
     }
   }
+  if (mac) {
+    const { openUpgrade } = await import("./mac-open.mjs");
+    await openUpgrade({ base, publicKey: fs.readFileSync(key + ".pub", "utf8").trim(), tmp, cli, expected, hash });
+  }
 } finally {
   server.close();
   fs.rmSync(tmp, { recursive: true, force: true });
