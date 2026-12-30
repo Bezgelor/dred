@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -40,6 +41,10 @@ func TestReleaseNotes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	_, empty := b.get("/release-notes?product=desktop")
+	if !strings.Contains(empty, "There are no releases") || strings.Contains(empty, `href="#full-history"`) {
+		t.Error("empty desktop history should not show page controls")
+	}
 	put("DRED_0.1.1_x64-setup.exe", "old")
 	_, body := b.get("/release-notes")
 	if !strings.Contains(body, "Desktop 0.1.1") || strings.Contains(body, "Desktop 0.1.2") {
@@ -70,6 +75,9 @@ func TestReleaseNotes(t *testing.T) {
 	}
 
 	_, desktop := b.get("/release-notes?product=desktop")
+	if strings.Contains(desktop, `href="#full-history"`) || strings.Contains(desktop, `href="#page-`) {
+		t.Error("one page should not show page controls")
+	}
 	_, after, found := strings.Cut(desktop, `<article id="desktop-0.1.2">`)
 	entry, _, closed := strings.Cut(after, "</article>")
 	if !found || !closed || !strings.Contains(entry, `<time datetime="2026-12-26">2026-12-26</time>`) ||
@@ -149,6 +157,28 @@ func TestReleaseNotes(t *testing.T) {
 	_, body = b.get("/release-notes?product=desktop")
 	if !strings.Contains(body, `id="desktop-0.2.6"`) || !strings.Contains(body, "game folder") {
 		t.Error("missing game folder notes")
+	}
+
+	// The fragment stays in the browser. Keep older permalinks in the document
+	// and split each filtered list independently, after sorting.
+	for _, filter := range []string{"", "website", "desktop"} {
+		_, body := b.get("/release-notes?product=" + filter)
+		pages := strings.Split(body, `<section class="notes-page" id="page-`)[1:]
+		if len(pages) < 2 || !strings.Contains(body, `href="#full-history"`) {
+			t.Errorf("%q missing release navigation", filter)
+			continue
+		}
+		for i, page := range pages {
+			n := strings.Count(page, `<article id="`)
+			if n < 1 || n > 6 || (n != 6 && i < len(pages)-1) {
+				t.Errorf("%q page %d has %d notes", filter, i+1, n)
+			}
+			if !strings.HasPrefix(page, fmt.Sprintf(`%d"`, i+1)) ||
+				strings.Contains(page, fmt.Sprintf(`href="#page-%d"`, i)) != (i > 0) ||
+				strings.Contains(page, fmt.Sprintf(`href="#page-%d"`, i+2)) != (i+1 < len(pages)) {
+				t.Errorf("%q wrong neighbours on page %d", filter, i+1)
+			}
+		}
 	}
 }
 

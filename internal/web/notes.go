@@ -16,6 +16,9 @@ type releaseNote struct {
 // Keep each list newest first. The website ships with the server. Desktop
 // releases appear only once the corresponding downloads are available.
 var websiteNotes = []releaseNote{
+	{"Website", "0.2.15", "2026-12-29", "Shorter release notes pages", []string{
+		"Browse six releases at a time or choose Show full history to search all releases in the current tab. Shared links still open the right release.",
+	}},
 	{"Website", "0.2.14", "2026-12-29", "Authenticator setup and review confirmations", []string{
 		"Setup keys are easier to read in groups of four. Copy key puts the key on your clipboard without spaces.",
 		"Moderators now get a confirmation with a link to the release after approval.",
@@ -151,6 +154,6 @@ func (s *Server) releaseNotes(w http.ResponseWriter, r *http.Request) {
 	})
 	s.render(w, r, http.StatusOK, "release_notes", "Release notes", struct {
 		Filter string
-		Notes  []releaseNote
-	}{filter, notes})
+		Pages  [][]releaseNote
+	}{filter, slices.Collect(slices.Chunk(notes, 6))})
 }

@@ -397,6 +397,22 @@ button:disabled{opacity:.5;cursor:default}
 .site-version{display:inline-flex;align-items:baseline;gap:10px;white-space:nowrap}
 .site-version span,.note-meta time{color:var(--steel2);font-variant-numeric:tabular-nums}
 .release-notes{max-width:760px;margin:0 auto}
+.notes-heading{display:flex;align-items:baseline;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.notes-heading a,.notes-page .pager{display:none}
+.notes-page{scroll-margin-top:120px}
+/* Fragments stay in the browser. Keep every permalink reachable even without scripts.
+   Older browsers and print get the full list. */
+@supports selector(:has(:target)){
+  @media screen{
+    .release-notes:not(:target) .notes-page{display:none}
+    .release-notes:not(:has(:target)) .notes-page:first-of-type,
+    .release-notes .notes-page:is(:target,:has(:target)){display:block}
+    .release-notes:not(:target) .notes-heading a:first-of-type,
+    .release-notes:target .notes-heading a:last-of-type{display:inline;font-size:14px}
+    .release-notes:not(:target) .pager{display:flex;justify-content:center;flex-wrap:wrap}
+    .notes-page .btn{padding:7px 12px}
+  }
+}
 .release-notes .tabs [aria-current]{box-shadow:inset 0 -3px var(--orange);color:var(--text)}
 .release-notes article{border-bottom:1px solid var(--line);padding:24px 0;scroll-margin-top:18px}
 .release-notes article:target .note-meta a{background:var(--orange2);color:var(--black);padding:1px 6px}
