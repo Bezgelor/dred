@@ -564,6 +564,12 @@ type SearchQuery struct {
 
 // Store is DRED's persistence. Implementations must be safe for concurrent use.
 type Store interface {
+	StartSync(ctx context.Context, userID int64, pairing string, expires int64) error
+	PairSync(ctx context.Context, pairing, device string, now int64) error
+	ForgetSync(ctx context.Context, userID int64) error
+	ReadSync(ctx context.Context, device string) (int64, string, error)
+	WriteSync(ctx context.Context, device string, revision int64, addons string) error
+
 	Close() error
 
 	// Accounts.

@@ -1,0 +1,18 @@
+{{define "content"}}<div class="narrow">
+<p><a href="/account">Account</a></p>
+<h1>Addon sync</h1>
+<p>Connect each computer once in DRED under <strong>Settings → Addon sync</strong>. The first sync combines your lists. After that, adding or removing a managed addon on one computer changes the others automatically while DRED is open.</p>
+<p>Only addon IDs and release channels are shared. Game settings, hand installations, mods and plugins stay on this computer. Each computer keeps its own update preferences.</p>
+{{if .D.Code}}<h2>One-time code</h2>
+<p>Paste this into DRED within 10 minutes. Keep it private. Anyone with this code could change your addon list.</p>
+<code class="mono" data-code="{{.D.Code}}">{{.D.Code}}</code>
+{{else if .D.Forgot}}<p>All computers disconnected. Your online list was erased. Installed files are unchanged.</p>{{end}}
+<form method="post">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<button class="btn" name="action" value="pair">Get a new code</button>
+</form>
+<h2>Stop syncing everywhere</h2>
+<p>This disconnects all computers, cancels unused codes and deletes your list from DRED. Local addons stay installed.</p>
+<form method="post"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<button class="btn ghost" name="action" value="forget">Disconnect all and erase list</button></form>
+</div>{{end}}
