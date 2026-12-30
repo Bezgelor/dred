@@ -16,6 +16,10 @@ type releaseNote struct {
 // Keep each list newest first. The website ships with the server. Desktop
 // releases appear only once the corresponding downloads are available.
 var websiteNotes = []releaseNote{
+	{"Website", "0.2.14", "2026-12-29", "Authenticator setup and review confirmations", []string{
+		"Setup keys are easier to read in groups of four. Copy key puts the key on your clipboard without spaces.",
+		"Moderators now get a confirmation with a link to the release after approval.",
+	}},
 	{"Website", "0.2.13", "2026-12-29", "GitHub release checks", []string{
 		"The review queue now names missing or private GitHub repositories and explains how to correct an addon's link. Temporary failures still show when DRED will retry.",
 	}},

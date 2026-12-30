@@ -865,6 +865,9 @@ func testModeration(t *testing.T, s catalog.Store) {
 	if batch, err := s.ModerationAlerts(ctx, now); err != nil || len(batch.Reviews) != 1 || batch.Reviews[0].ID != b.ID || !batch.OldestAlert.Equal(now.Add(time.Hour)) {
 		t.Fatalf("pending alerts: %+v %v", batch, err)
 	}
+	if batch, err := s.ModerationAlerts(ctx, now); err != nil || len(batch.Approvals) != 0 {
+		t.Fatal("ordinary publication or a pending review generated an approval notice", err)
+	}
 	// A held release is not public and has not touched the project.
 	if n, _ := s.PublishedBy(ctx, owner.ID); n != 3 {
 		t.Errorf("held counted as published: %d", n)
@@ -888,6 +891,15 @@ func testModeration(t *testing.T, s catalog.Store) {
 	}
 	if err := s.SetReleaseState(ctx, b.ID, catalog.ReleaseHeld, catalog.ReleaseWithdrawn, "contains a binary", later); err != nil {
 		t.Fatal(err)
+	}
+	if batch, err := s.ModerationAlerts(ctx, later); err != nil || len(batch.Approvals) != 1 || batch.Approvals[0].ID != a.ID {
+		t.Fatal("only the approved release should have a pending confirmation", err)
+	}
+	if err := s.MarkApprovalAlert(ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if batch, err := s.ModerationAlerts(ctx, later); err != nil || len(batch.Approvals) != 0 {
+		t.Fatal("replayed a delivered approval", err)
 	}
 	if got, _ := s.Release(ctx, "gemini-lib", b.Version); got.State != catalog.ReleaseWithdrawn || got.WithdrawnReason != "contains a binary" || !got.PublishedAt.IsZero() {
 		t.Errorf("rejected: %+v", got)

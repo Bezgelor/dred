@@ -26,7 +26,7 @@ func TestModerationAlerts(t *testing.T) {
 			t.Errorf("invalid private post: %v %v", m, err)
 		}
 		messages <- m.Content
-		if len(messages) == 1 && strings.Contains(m.Content, "first release") && !strings.Contains(m.Content, "reminder") {
+		if len(messages) == 1 && (strings.Contains(m.Content, "first release") || strings.Contains(m.Content, "**Approved**")) {
 			w.WriteHeader(503)
 			return
 		}
@@ -84,6 +84,14 @@ func TestModerationAlerts(t *testing.T) {
 	}
 	if err := a.store.ApproveRelease(ctx, rel.ID, a.now(), "", nil); err != nil {
 		t.Fatal(err)
+	}
+	// A failed approval notice survives a restart. A successful one stays delivered.
+	poll()
+	restarted.sendModerationAlerts(ctx)
+	poll()
+	want := "**Approved** · Bezgelor Field Kit 1.0.0\nRelease <" + a.srv.URL + "/p/bezgelor-field-kit/v/1.0.0>"
+	if len(messages) != 2 || <-messages != want || <-messages != want {
+		t.Fatal("want one approval followed by one retry, both with the release link")
 	}
 	a.skew.Add(int64(25 * time.Hour))
 	poll()

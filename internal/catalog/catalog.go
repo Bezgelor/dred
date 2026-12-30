@@ -505,6 +505,7 @@ type Build struct {
 // ModerationAlerts is one batch for the private staff webhook.
 type ModerationAlerts struct {
 	Reviews     []Release
+	Approvals   []Release
 	Failures    []Build
 	OldestAlert time.Time
 }
@@ -667,9 +668,10 @@ type Store interface {
 
 	// Moderation (spec 3.4, 3.7).
 	PendingReviews(ctx context.Context) (int, error)
-	// ModerationAlerts returns undelivered holds, failures and expired jobs.
+	// ModerationAlerts returns undelivered holds, approvals, failures and expired jobs.
 	ModerationAlerts(ctx context.Context, expiredBefore time.Time) (ModerationAlerts, error)
 	MarkReviewAlert(ctx context.Context, id int64, at time.Time) error
+	MarkApprovalAlert(ctx context.Context, id int64) error
 	MarkBuildAlert(ctx context.Context, b Build, at time.Time) error
 	MarkReviewReminder(ctx context.Context, at time.Time) error
 	// ReleasesInState lists releases in a state, oldest first, with the total.

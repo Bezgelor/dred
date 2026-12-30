@@ -1341,7 +1341,9 @@ func (s *Store) ApproveRelease(ctx context.Context, id int64, at time.Time, keyI
 	if err := tx.QueryRowContext(ctx, `SELECT project_id FROM releases WHERE id = ? AND state = 'held'`, id).Scan(&project); err != nil {
 		return notFound(err)
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE releases SET state = 'published', published_at = ?, key_id = ?, signature = ? WHERE id = ?`, unix(at), keyID, hex.EncodeToString(sig), id); err != nil {
+	// Queue the private confirmation only if this decision actually publishes the release.
+	if err := oneRow(tx.ExecContext(ctx, `UPDATE releases SET state = 'published', published_at = ?, key_id = ?, signature = ?,
+		approval_alert_pending = 1 WHERE id = ? AND state = 'held'`, unix(at), keyID, hex.EncodeToString(sig), id)); err != nil {
 		return err
 	}
 	if err := touchRelease(ctx, tx, project, at); err != nil {

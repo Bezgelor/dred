@@ -77,6 +77,20 @@ func (s *Server) deliverAlerts(ctx context.Context) error {
 			return err
 		}
 	}
+	for _, rel := range batch.Approvals {
+		p, err := s.store.Project(ctx, rel.ProjectID)
+		if err != nil {
+			return err
+		}
+		link := fmt.Sprintf("%s/p/%s/v/%s", s.cfg.BaseURL, p.ID, rel.Version)
+		msg := fmt.Sprintf("**Approved** · %s %s\nRelease <%s>", alertText(p.Name), rel.Version, link)
+		if err := s.postAlert(ctx, msg); err != nil {
+			return err
+		}
+		if err := s.store.MarkApprovalAlert(ctx, rel.ID); err != nil {
+			return err
+		}
+	}
 	for _, b := range batch.Failures {
 		p, err := s.store.Project(ctx, b.ProjectID)
 		if err != nil {

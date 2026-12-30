@@ -146,7 +146,9 @@ role changes, project creation and releases.
 The **Queue** badge counts releases waiting for staff review. Every native build that becomes a release needs a
 moderator's approval. With `DRED_MODERATION_WEBHOOK` configured, DRED checks the queue once a minute and at
 startup. It sends the project, version, reason, review link and available source comparison to a private Discord
-channel. Failed builds and six-hour timeouts also trigger an alert. While releases are waiting, staff get one
+channel. After a moderator approves a release, DRED posts the project, version and release link to the same
+channel. Automatic publication and rejection do not send approval notices. Failed builds and six-hour timeouts
+also trigger an alert. While releases are waiting, staff get one
 daily reminder. DRED records successful posts in the database and retries failed requests on the next check.
 Use a separate channel and webhook for public announcements. Keep both webhook URLs private.
 

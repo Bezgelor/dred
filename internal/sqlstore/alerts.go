@@ -24,6 +24,10 @@ func (s *Store) ModerationAlerts(ctx context.Context, expiredBefore time.Time) (
 	if err != nil {
 		return a, err
 	}
+	a.Approvals, err = s.releasesWhere(ctx, `r.state='published' AND r.approval_alert_pending=1 ORDER BY r.published_at, r.id LIMIT 5`)
+	if err != nil {
+		return a, err
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT `+buildCols+` FROM builds WHERE failure_alert_at=0 AND
  (state='failed' OR (state IN ('queued','running') AND created_at<?)) ORDER BY created_at,id LIMIT 5`, unix(expiredBefore))
 	if err != nil {
@@ -42,6 +46,11 @@ func (s *Store) ModerationAlerts(ctx context.Context, expiredBefore time.Time) (
 
 func (s *Store) MarkReviewAlert(ctx context.Context, id int64, at time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE releases SET review_alert_at=? WHERE id=? AND state='held'`, unix(at), id)
+	return err
+}
+
+func (s *Store) MarkApprovalAlert(ctx context.Context, id int64) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE releases SET approval_alert_pending=0 WHERE id=? AND state='published'`, id)
 	return err
 }
 
