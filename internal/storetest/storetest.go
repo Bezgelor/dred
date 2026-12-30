@@ -26,6 +26,7 @@ func Run(t *testing.T, open func(t *testing.T) catalog.Store) {
 		{"IdentitiesAreKeyedOnProviderAndSubject", testIdentitiesAreKeyedOnProviderAndSubject},
 		{"LinkUnfinishedIdentity", testLinkUnfinishedIdentity},
 		{"Roles", testRoles},
+		{"AddonSync", testAddonSync},
 		{"SessionsAndLoginStates", testSessionsAndLoginStates},
 		{"ProjectsAndReleases", testProjectsAndReleases},
 		{"DraftLimit", testDraftLimit},
@@ -1589,5 +1590,42 @@ func testArchive(t *testing.T, s catalog.Store) {
 	}
 	if err := s.ApproveRelease(ctx, held.ID, now, "", nil); err != nil {
 		t.Errorf("approval after restore: %v", err)
+	}
+}
+
+func testAddonSync(t *testing.T, s catalog.Store) {
+	for _, name := range []string{"first", "second"} {
+		now := time.Unix(1800000000, 0)
+		u, err := s.CreateUserWithIdentity(ctx, catalog.User{DisplayName: name, CreatedAt: now}, catalog.Identity{Provider: "local", Subject: name, CreatedAt: now})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = s.StartSync(ctx, u.ID, name, 11); err != nil {
+			t.Fatal(err)
+		}
+		if err = s.PairSync(ctx, name, "expired", 11); !errors.Is(err, catalog.ErrNotFound) {
+			t.Fatal("expired", err)
+		}
+		if err = s.StartSync(ctx, u.ID, "new-"+name, 21); err != nil {
+			t.Fatal(err)
+		}
+		if err = s.PairSync(ctx, name, "old", 10); !errors.Is(err, catalog.ErrNotFound) {
+			t.Fatal("replaced", err)
+		}
+		if err = s.PairSync(ctx, "new-"+name, "device-"+name, 20); err != nil {
+			t.Fatal(err)
+		}
+		if err = s.PairSync(ctx, "new-"+name, "reused", 20); !errors.Is(err, catalog.ErrNotFound) {
+			t.Fatal("reused", err)
+		}
+	}
+	if err := s.WriteSync(ctx, "device-first", 0, `{"kit":"beta"}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.WriteSync(ctx, "device-first", 0, "{}"); !errors.Is(err, catalog.ErrConflict) {
+		t.Fatal("stale", err)
+	}
+	if rev, list, err := s.ReadSync(ctx, "device-second"); err != nil || rev != 0 || list != "{}" {
+		t.Fatal("other account", rev, list, err)
 	}
 }

@@ -201,6 +201,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /auth/{provider}/callback", s.authCallback)
 	mux.HandleFunc("POST /signout", s.signout)
 	mux.HandleFunc("GET /account", s.account)
+	mux.HandleFunc("GET /account/sync", s.syncPage)
+	mux.HandleFunc("POST /account/sync", s.syncPage)
+	mux.HandleFunc("POST /api/v1/sync/pair", s.limited(s.syncAPI))
+	mux.HandleFunc("GET /api/v1/sync", s.limited(s.syncAPI))
+	mux.HandleFunc("PUT /api/v1/sync", s.limited(s.syncAPI))
 	mux.HandleFunc("GET /account/name", s.namePage)
 	mux.HandleFunc("POST /account/name", s.nameSave)
 	mux.HandleFunc("POST /account/name/check", s.limited(s.nameCheck))
@@ -520,7 +525,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 		p.PendingReviews = n
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if name == "queue" {
+	if name == "queue" || name == "sync" {
 		w.Header().Set("Cache-Control", "no-store")
 	} else {
 		w.Header().Set("Cache-Control", "no-cache")
