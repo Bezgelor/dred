@@ -382,6 +382,7 @@ func (s *Server) uploadRelease(w http.ResponseWriter, r *http.Request) {
 			fail(http.StatusUnprocessableEntity, err.Error())
 			return
 		}
+		rel.Checks = catalog.CheckedRecipe
 		rel, refused, err = s.storeRelease(r.Context(), p, viewerFrom(r).User.ID, s.clientAddr(r), in, rel, nil, review)
 	} else {
 		var m addonzip.Manifest
@@ -494,6 +495,10 @@ func (s *Server) publishInspected(ctx context.Context, p catalog.Project, actor 
 		}
 		return catalog.Release{}, &refusal{http.StatusUnprocessableEntity, fmt.Sprintf("%s version %s but toc.xml says %s.", who, in.WantVersion, m.Version)}, nil
 	}
+	rel.Checks = catalog.CheckedAddon
+	if len(m.Flags) > 0 {
+		rel.Checks |= catalog.LuaReviewFlag
+	}
 	return s.storeRelease(ctx, p, actor, addr, in, rel, m.Flags, nil)
 }
 
@@ -522,11 +527,35 @@ func (s *Server) storeRelease(ctx context.Context, p catalog.Project, actor int6
 	} else if gone {
 		return catalog.Release{}, &refusal{http.StatusUnprocessableEntity, "This file was removed from DRED for legal reasons or as malware, so it is not accepted again."}, nil
 	}
+	if p.Kind == catalog.KindAddon && s.cfg.CheckLua {
+		select {
+		case s.luaSlots <- struct{}{}:
+		case <-ctx.Done():
+			return catalog.Release{}, nil, ctx.Err()
+		}
+		count, err := addonzip.CheckLua(ctx, in.Data)
+		<-s.luaSlots
+		if errors.Is(err, addonzip.ErrChecker) {
+			s.log.Error("checking Lua syntax", "project", p.ID, "err", err)
+			return catalog.Release{}, &refusal{http.StatusServiceUnavailable, "DRED could not check Lua syntax. Try again shortly. This version is still available."}, nil
+		}
+		if err != nil {
+			return catalog.Release{}, &refusal{http.StatusUnprocessableEntity, "Lua 5.1 check failed in " + err.Error() + " Rebuild the ZIP and submit the same version again."}, nil
+		}
+		if count > 0 {
+			rel.Checks |= catalog.CheckedLua
+		} else {
+			rel.Checks |= catalog.NoLuaFiles
+		}
+	}
 	reasons, err := s.holdReasons(ctx, p, actor, addr, staff, flags)
 	if err != nil {
 		return catalog.Release{}, nil, err
 	}
 	reasons = append(reasons, requiredReview...)
+	if s.scanner == nil {
+		rel.Checks |= catalog.ScanDisabled
+	}
 	sum, size, err := s.blobs.Put(bytes.NewReader(in.Data), ".zip")
 	if err != nil {
 		return catalog.Release{}, nil, err

@@ -74,3 +74,11 @@ The desktop app uses Marked 18.4.5 to parse Markdown in project Overviews.
 DRED builds the display from tokens, omits embedded HTML blocks, shows image
 captions and sends HTTP and HTTPS links to the system browser on click.
 Approved by the owner on 2026-12-28.
+
+## Lua syntax checks
+
+The website uses the system Lua 5.1 compiler (Debian package `lua5.1`).
+Install it on the web host and enable `check_lua` or `DRED_CHECK_LUA=true`.
+DRED sends each source file to `luac5.1 -p -` on standard input. It does
+not run addon code. A missing compiler or timeout holds up submission until
+the check can run. Other installations can leave the setting off.

@@ -129,6 +129,7 @@ type Config struct {
 	MaxUploadMB    int        `json:"max_upload_mb"`
 	GitHub         GitHub     `json:"github"`
 	Announce       Announce   `json:"announce"`
+	CheckLua       bool       `json:"check_lua,omitempty"`    // require luac5.1 syntax checks before accepting addons
 	ScanCommand    []string   `json:"scan_command,omitempty"` // the antivirus command, the file on standard input (spec 3.4); empty: no scan
 	Mail           Mail       `json:"mail"`
 	SignerSocket   string     `json:"signer_socket,omitempty"` // unix socket of the signing service (spec 3.5); empty: releases are not signed
@@ -230,7 +231,7 @@ func (c *Config) applyEnv(getenv func(string) string) error {
 		}
 		c.Forge.SourceID = n
 	}
-	bools := map[string]*bool{"DRED_LOCAL_PASSWORDS": &c.LocalPasswords, "DRED_TRUST_PROXY": &c.TrustProxy, "DRED_OPEN_UPLOADS": &c.OpenUploads, "DRED_BEZGELOR": &c.Bezgelor.Enabled}
+	bools := map[string]*bool{"DRED_CHECK_LUA": &c.CheckLua, "DRED_LOCAL_PASSWORDS": &c.LocalPasswords, "DRED_TRUST_PROXY": &c.TrustProxy, "DRED_OPEN_UPLOADS": &c.OpenUploads, "DRED_BEZGELOR": &c.Bezgelor.Enabled}
 	for k, p := range bools {
 		if v := getenv(k); v != "" {
 			b, err := strconv.ParseBool(v)

@@ -16,6 +16,10 @@ type releaseNote struct {
 // Keep each list newest first. The website ships with the server. Desktop
 // releases appear only once the corresponding downloads are available.
 var websiteNotes = []releaseNote{
+	{"Website", "0.2.18", "2026-12-30", "Release reviews and Lua checks", []string{
+		"DRED checks Lua syntax before accepting an addon. Fix the reported file and line, then upload the same version again.",
+		"Moderators can preview projects and releases in the queue and see which checks passed. Submitted decisions keep processing when you open another release or leave the page.",
+	}},
 	{"Website", "0.2.17", "2026-12-30", "Withdraw a release", []string{
 		"Project owners can now choose Withdraw under Versions and give a public reason. DRED stops offering that version for downloads and updates. Its release page stays up so players can see why.",
 	}},

@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"dred/internal/catalog"
@@ -109,6 +110,7 @@ type queueItem struct {
 	P        catalog.Project
 	R        catalog.Release
 	Uploader string
+	Checks   []reviewCheck
 	Review   *nativeReview // a native release's source diff (native.go)
 }
 
@@ -189,7 +191,7 @@ func (s *Server) queueItems(r *http.Request, project, version string) (queueData
 		if err != nil {
 			return queueData{}, err
 		}
-		it := queueItem{P: p, R: rel, Review: s.reviewOf(ctx, p, rel)}
+		it := queueItem{P: p, R: rel, Checks: reviewChecks(rel.Checks), Review: s.reviewOf(ctx, p, rel)}
 		if u, err := s.store.User(ctx, rel.UploadedBy); err == nil {
 			it.Uploader = u.DisplayName
 		}
@@ -240,6 +242,11 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
+	// The authenticated form is complete. A moderator may leave the queue
+	// while this release waits for a scanner slot or the signing service.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 4*time.Minute)
+	defer cancel()
+	r = r.WithContext(ctx)
 	held, _, err := s.store.ReleasesInState(r.Context(), catalog.ReleaseHeld, 100000, 0)
 	if err != nil {
 		s.serverError(w, r, err)
@@ -452,4 +459,50 @@ func (s *Server) deleteRelease(w http.ResponseWriter, r *http.Request) {
 		s.mailDependents(r.Context(), p, rel, "deleted", full)
 	}
 	http.Redirect(w, r, "/p/"+p.ID+"/v/"+rel.Version.String(), http.StatusSeeOther)
+}
+
+// Describe the checks performed on this submission. Current settings alone
+// cannot tell us whether a particular upload was scanned.
+type reviewCheck struct{ Name, Status string }
+
+func reviewChecks(c catalog.UploadChecks) []reviewCheck {
+	var rows []reviewCheck
+	add := func(name, status string) { rows = append(rows, reviewCheck{name, status}) }
+	switch {
+	case c&catalog.CheckedAddon != 0:
+		add("ZIP paths, sizes and file types", "Passed")
+		add("Known executable headers", "Passed")
+		add("Addon manifests", "Passed")
+		if c&catalog.NoLuaFiles != 0 {
+			add("Lua 5.1 syntax", "No scripts")
+		} else if c&catalog.CheckedLua != 0 {
+			add("Lua 5.1 syntax", "Passed")
+		} else {
+			add("Lua 5.1 syntax", "Not run")
+		}
+		if c&catalog.LuaReviewFlag != 0 {
+			add("Lua review flags", "Review")
+		} else {
+			add("Lua review flags", "None")
+		}
+	case c&catalog.CheckedNative != 0:
+		add("Native build file list", "Passed")
+		add("Native source changes", "Review")
+	case c&catalog.CheckedRecipe != 0:
+		add("Client Data patch format", "Passed")
+		add("Proposed changes", "Review")
+	default:
+		add("Package checks", "Not recorded")
+	}
+	switch {
+	case c&catalog.ScanUnavailable != 0:
+		add("Virus scan", "Unavailable")
+	case c&catalog.ScanClean != 0:
+		add("Virus scan", "Passed")
+	case c&catalog.ScanDisabled != 0:
+		add("Virus scan", "Not run")
+	default:
+		add("Virus scan", "Not recorded")
+	}
+	return rows
 }

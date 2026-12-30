@@ -1,13 +1,20 @@
 {{define "content"}}
 <h1>Review queue</h1>
 <p class="by"><a href="#reports">{{.D.NReport}} open report{{if ne .D.NReport 1}}s{{end}}</a> below the releases.</p>
-<p class="by" style="margin-top:4px">Releases held for a person to look at (every native release, a project's first release, a new author or upload address, or an unavailable scanner), oldest first. Open the file's page, then approve it or reject it with a reason the author sees. <span data-waiting>{{.D.Total}} waiting</span>.</p>
+<p class="by" style="margin-top:4px">Releases held for a person to look at (every native release, a project's first release, a new author or upload address, or an unavailable scanner), oldest first. Select a project or version to preview it. Give a reason if you reject a release. <span data-waiting>{{.D.Total}} waiting</span>.</p>
 {{with .D.Approved}}<p class="banner ok" style="margin-top:14px" id="approved"><a href="/p/{{.ProjectID}}/v/{{.Version}}">{{.ProjectID}} {{.Version}}</a> is approved and public.</p>{{end}}
 {{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
 {{range $it := .D.Items}}<div class="card" style="margin-top:14px" id="held-{{.R.ID}}">
-  <div class="nm"><a href="/p/{{.P.ID}}">{{.P.Name}}</a> <a href="/p/{{.P.ID}}/v/{{.R.Version}}">{{.R.Version}}</a> <span class="chip">{{.R.Channel}}</span></div>
-  <div class="by">by {{.Uploader}} · {{datetime .R.CreatedAt}} · {{bytes .R.FileSize}} · <span class="mono">{{.R.FileSHA256}}</span></div>
-  <p style="margin-top:6px">Held for: {{.R.HoldReason}}.</p>
+  <div class="review-summary">
+    <div>
+      <div class="nm"><a href="/p/{{.P.ID}}">{{.P.Name}}</a> <a href="/p/{{.P.ID}}/v/{{.R.Version}}">{{.R.Version}}</a> <span class="chip">{{.R.Channel}}</span></div>
+      <div class="by">by {{.Uploader}} · {{datetime .R.CreatedAt}} · {{bytes .R.FileSize}} · <span class="mono">{{.R.FileSHA256}}</span></div>
+      <p style="margin-top:6px">Held for: {{.R.HoldReason}}.</p>
+    </div>
+    <ul class="review-checks" aria-label="Submission checks">{{range .Checks}}
+        <li>{{.Name}} <strong class="{{if or (eq .Status "Passed") (eq .Status "None")}}t-ok{{else}}t-warn{{end}}">{{.Status}}</strong></li>{{end}}
+    </ul>
+  </div>
   {{with .Review}}<p class="native-review">{{if .Compare}}Read the source changes since {{.Since}}: <a href="{{.Compare}}" rel="noopener">{{.Since}}...{{.Tag}}</a>{{else}}A first release: read the whole source at <a href="{{.Source}}" rel="noopener">{{.Tag}}</a>{{end}}. It installs:</p>
   <table><tr><th>File in the client folder</th><th>Size</th><th>SHA-256</th></tr>{{range $it.R.Files}}<tr><td class="mono">{{.Name}}</td><td>{{bytes .Size}}</td><td class="mono">{{.SHA256}}</td></tr>{{end}}</table>{{end}}
   <form method="post" action="/staff/queue/{{.R.ID}}" class="inline decide"{{if $.D.Scans}} data-scans="1"{{end}}><input type="hidden" name="csrf" value="{{$.CSRF}}">
@@ -40,5 +47,13 @@
     <input name="reason" maxlength="500" placeholder="What was decided" aria-label="Note" required>
     <button class="btn" type="submit">Close</button></form>
 </div>{{else}}<p class="empty">No open reports.</p>{{end}}
-<script src="/static/queue.js?v=3" defer></script>
+<dialog class="review-preview" aria-label="Review preview">
+  <div class="review-bar">
+    <button type="button" class="btn ghost" autofocus>← Back to queue</button>
+    <a target="_blank" rel="noopener">Open in new tab ↗</a>
+    <button type="button" class="btn ghost" aria-label="Close preview">×</button>
+  </div>
+  <div class="review-content"></div>
+</dialog>
+<script src="/static/queue.js?v=4" defer></script>
 {{end}}

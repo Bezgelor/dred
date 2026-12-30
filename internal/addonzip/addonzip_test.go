@@ -178,7 +178,7 @@ func TestAllowlistAndPrograms(t *testing.T) {
 		}
 	}
 	for name, body := range map[string]string{
-		"a.png": "\x7fELF\x02\x01", "b.tga": "MZ\x90\x00\x03", "c.lua": "#!/bin/sh\nrm -rf", "d.dds": "\xcf\xfa\xed\xfe\x07", "e.txt": "\xca\xfe\xba\xbe",
+		"bytecode.lua": "\x1bLua", "jit.txt": "\x1bLJ", "a.png": "\x7fELF\x02\x01", "b.tga": "MZ\x90\x00\x03", "c.lua": "#!/bin/sh\nrm -rf", "d.dds": "\xcf\xfa\xed\xfe\x07", "e.txt": "\xca\xfe\xba\xbe",
 	} {
 		if _, err := Inspect(good(entry{name: "BezgelorFieldKit/" + name, body: body})); err == nil || !strings.Contains(err.Error(), "begins like a program") {
 			t.Errorf("%s: %v", name, err)

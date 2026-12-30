@@ -396,7 +396,7 @@ func allowedFile(name string) bool {
 // scripts (a Windows program is told by its "MZ" and a non-text byte after it): a file with an allowed name that begins like one is not
 // what its name says.
 var programMagic = [][]byte{[]byte("\x7fELF"), []byte("\xcf\xfa\xed\xfe"), []byte("\xfe\xed\xfa\xcf"), []byte("\xce\xfa\xed\xfe"),
-	[]byte("\xfe\xed\xfa\xce"), []byte("\xca\xfe\xba\xbe"), []byte("#!")}
+	[]byte("\xfe\xed\xfa\xce"), []byte("\xca\xfe\xba\xbe"), []byte("#!"), []byte("\x1bLua"), []byte("\x1bLJ")}
 
 func checkContents(files map[string]*zip.File) error {
 	names := make([]string, 0, len(files))

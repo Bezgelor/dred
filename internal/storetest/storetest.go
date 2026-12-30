@@ -1388,7 +1388,7 @@ func testScanQueue(t *testing.T, s catalog.Store) {
 	mk := func(v, reason string) catalog.Release {
 		ver, _ := catalog.ParseVersion(v)
 		r, err := s.CreateRelease(ctx, catalog.Release{ProjectID: "gemini-lib", Version: ver, Channel: catalog.ChannelRelease, FileSHA256: "22", FileSize: 1, FileName: "g.zip",
-			State: catalog.ReleaseChecking, HoldReason: reason, UploadedBy: owner.ID, UploadAddr: "203.0.113.9", CreatedAt: now})
+			State: catalog.ReleaseChecking, Checks: catalog.CheckedAddon, HoldReason: reason, UploadedBy: owner.ID, UploadAddr: "203.0.113.9", CreatedAt: now})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1396,31 +1396,31 @@ func testScanQueue(t *testing.T, s catalog.Store) {
 	}
 	a, b := mk("3.0.0", ""), mk("3.1.0", "a new author")
 	q, total, err := s.ReleasesInState(ctx, catalog.ReleaseChecking, 10, 0)
-	if err != nil || total != 2 || q[0].ID != a.ID {
+	if err != nil || total != 2 || q[0].ID != a.ID || q[0].Checks != catalog.CheckedAddon {
 		t.Fatalf("scan queue: %+v %d %v", q, total, err)
 	}
 	before, _ := s.PublishedBy(ctx, owner.ID)
-	if err := s.FinishCheck(ctx, a.ID, catalog.ReleasePublished, "", now, "k1", []byte{1, 2}); err != nil {
+	if err := s.FinishCheck(ctx, a.ID, catalog.ReleasePublished, "", a.Checks|catalog.ScanClean, now, "k1", []byte{1, 2}); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := s.Release(ctx, "gemini-lib", a.Version)
-	if got.State != catalog.ReleasePublished || got.KeyID != "k1" || got.PublishedAt.IsZero() {
+	if got.State != catalog.ReleasePublished || got.Checks != catalog.CheckedAddon|catalog.ScanClean || got.KeyID != "k1" || got.PublishedAt.IsZero() {
 		t.Errorf("published from the queue: %+v", got)
 	}
 	if n, _ := s.PublishedBy(ctx, owner.ID); n != before+1 {
 		t.Errorf("published count %d, want %d", n, before+1)
 	}
-	if err := s.FinishCheck(ctx, a.ID, catalog.ReleasePublished, "", now, "k1", nil); !errors.Is(err, catalog.ErrNotFound) {
+	if err := s.FinishCheck(ctx, a.ID, catalog.ReleasePublished, "", 0, now, "k1", nil); !errors.Is(err, catalog.ErrNotFound) {
 		t.Errorf("finishing twice: %v", err)
 	}
-	if err := s.FinishCheck(ctx, b.ID, catalog.ReleaseHeld, "a new author; the virus scanner could not check it", now, "", nil); err != nil {
+	if err := s.FinishCheck(ctx, b.ID, catalog.ReleaseHeld, "a new author; the virus scanner could not check it", b.Checks|catalog.ScanUnavailable, now, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = s.Release(ctx, "gemini-lib", b.Version)
-	if got.State != catalog.ReleaseHeld || !strings.Contains(got.HoldReason, "could not check") {
+	if got.State != catalog.ReleaseHeld || got.Checks != catalog.CheckedAddon|catalog.ScanUnavailable || !strings.Contains(got.HoldReason, "could not check") {
 		t.Errorf("held from the queue: %+v", got)
 	}
-	if err := s.FinishCheck(ctx, b.ID, catalog.ReleaseWithdrawn, "", now, "", nil); err == nil {
+	if err := s.FinishCheck(ctx, b.ID, catalog.ReleaseWithdrawn, "", 0, now, "", nil); err == nil {
 		t.Error("a checked release cannot go to withdrawn")
 	}
 }
@@ -1579,10 +1579,10 @@ func testArchive(t *testing.T, s catalog.Store) {
 	if err := s.ApproveRelease(ctx, held.ID, now, "", nil); err == nil {
 		t.Error("held version approved")
 	}
-	if err := s.FinishCheck(ctx, checking.ID, catalog.ReleasePublished, "", now, "", nil); err == nil {
+	if err := s.FinishCheck(ctx, checking.ID, catalog.ReleasePublished, "", 0, now, "", nil); err == nil {
 		t.Error("scan published")
 	}
-	if err := s.FinishCheck(ctx, checking.ID, catalog.ReleaseHeld, "archived", now, "", nil); err != nil {
+	if err := s.FinishCheck(ctx, checking.ID, catalog.ReleaseHeld, "archived", 0, now, "", nil); err != nil {
 		t.Errorf("hold after archive: %v", err)
 	}
 	if err := s.SetProjectState(ctx, id, catalog.StateListed); err != nil {

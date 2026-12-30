@@ -382,11 +382,13 @@ func (s *Server) publishNative(ctx context.Context, p catalog.Project, b catalog
 	if err != nil {
 		return catalog.Release{}, nil, err
 	}
-	rel := catalog.Release{ProjectID: p.ID, Version: v, Channel: catalog.ChannelRelease, ClientBuild: nb.ClientBuild, Files: files,
+	rel := catalog.Release{Checks: catalog.CheckedNative, ProjectID: p.ID, Version: v, Channel: catalog.ChannelRelease, ClientBuild: nb.ClientBuild, Files: files,
 		FileSHA256: sum, FileSize: size, FileName: p.ID + "-" + v.String() + "-win64.zip", State: catalog.ReleaseHeld, HoldReason: nativeHold,
 		UploadedBy: b.ActorID, UploadAddr: "forge-build", SourceURL: s.commitURL(p.ID, b.CommitSHA), CreatedAt: s.now()}
 	if s.scanner != nil {
 		rel.State = catalog.ReleaseChecking
+	} else {
+		rel.Checks |= catalog.ScanDisabled
 	}
 	if rel, err = s.store.CreateRelease(ctx, rel); errors.Is(err, catalog.ErrConflict) {
 		return catalog.Release{}, &refusal{http.StatusConflict, "Version " + v.String() + " already exists. Versions are never replaced: raise the version."}, nil

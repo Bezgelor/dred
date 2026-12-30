@@ -69,6 +69,7 @@ type Server struct {
 	appSums     fileSums // the desktop app's installers
 
 	mailer     mail.Sender    // notices to authors (spec 3.1); nil when no SMTP server is configured
+	luaSlots   chan struct{}  // bounds simultaneous compiler processes
 	scanner    *scan.Scanner  // antivirus (spec 3.4); nil when none is configured
 	signer     signing.Signer // signs release records (spec 3.5); nil on a DRED without one
 	gh         *github.Client // linked GitHub repositories (decision 13)
@@ -118,6 +119,9 @@ func New(cfg config.Config, store catalog.Store, blobs *blob.Store, providers []
 			s.idp = newIDProvider(key)
 		}
 	}
+	if cfg.CheckLua {
+		s.luaSlots = make(chan struct{}, 2)
+	}
 	if len(cfg.ScanCommand) > 0 {
 		s.scanner = scan.New(cfg.ScanCommand, time.Minute, 2)
 		s.scanKick, s.scanning = make(chan struct{}, 1), map[int64]bool{}
@@ -130,6 +134,7 @@ func New(cfg config.Config, store catalog.Store, blobs *blob.Store, providers []
 
 func (s *Server) parseTemplates() error {
 	funcs := template.FuncMap{
+		"checkLua":       func() bool { return s.cfg.CheckLua },
 		"date":           func(t time.Time) string { return t.UTC().Format("2006-01-02") },
 		"datetime":       func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") },
 		"markdown":       renderMarkdown,

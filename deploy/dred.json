@@ -5,6 +5,7 @@
   "postgres": "postgres:///dred?host=/run/postgresql",
   "trust_proxy": true,
   "signer_socket": "/run/dred-signer/sock",
+  "check_lua": true,
   "scan_command": ["clamscan", "--no-summary", "-"],
   "bezgelor": {"enabled": true},
   "admins": ["bezgelor:YOUR_ACCOUNT_SUBJECT"],

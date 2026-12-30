@@ -1903,7 +1903,7 @@ func TestOpenUploadsAndQueue(t *testing.T) {
 	}
 	for _, state := range []catalog.ReleaseState{catalog.ReleaseChecking, catalog.ReleaseHeld, catalog.ReleaseWithdrawn} {
 		if state == catalog.ReleaseHeld {
-			err = a.store.FinishCheck(ctx, first.ID, state, "first release", a.now(), "", nil)
+			err = a.store.FinishCheck(ctx, first.ID, state, "first release", 0, a.now(), "", nil)
 		} else if state == catalog.ReleaseWithdrawn {
 			err = a.store.SetReleaseState(ctx, first.ID, catalog.ReleaseHeld, state, "rejected", a.now())
 		}
@@ -2504,7 +2504,7 @@ func TestVirusScan(t *testing.T) {
 	}
 	a.srvr.scanPending(ctx)
 	held := rel("1.2.0")
-	if held.State != catalog.ReleaseHeld || !strings.Contains(held.HoldReason, "virus scanner could not check") {
+	if held.State != catalog.ReleaseHeld || held.Checks != catalog.CheckedAddon|catalog.ScanUnavailable || !strings.Contains(held.HoldReason, "virus scanner could not check") {
 		t.Fatalf("release with a broken scanner: %+v", held)
 	}
 	// Approving it scans again: with the scanner still down it cannot be approved.

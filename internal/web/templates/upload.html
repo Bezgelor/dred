@@ -9,6 +9,7 @@
 <details><summary>Character creation changes</summary><p>Clone stock templates and change only raceId. Use new IDs from 700 to 763. Keep existing mappings in updates and check that your server supports these IDs. Format 1 patches still work.</p></details>
 {{else if not .D.Confirm}}
 <p class="by" style="margin-top:4px">Choose a zip up to {{.D.MaxMB}} MB. Each addon folder needs its own toc.xml. DRED reads the version from the main folder. An optional dred.json identifies that folder and can specify the channel and dependencies. First releases and uploads from new authors wait for review.</p>
+{{if checkLua}}<p class="hint">DRED checks every Lua file for Lua 5.1 syntax without running it. If a check fails, fix the reported file and upload the same version again.</p>{{end}}
 <p class="hint">Use three numbers in toc.xml, for example <code>1.1.25</code>. DRED also recognises <code>_Beta</code>, <code>-beta</code>, <code>_Alpha</code> and <code>-alpha</code> in any letter case. You’ll confirm the channel before publishing. Each version number can only be used once across all channels.</p>
 {{end}}
 {{with .D.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}

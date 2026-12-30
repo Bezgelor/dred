@@ -1,0 +1,1 @@
+ALTER TABLE releases ADD COLUMN upload_checks INTEGER NOT NULL DEFAULT 0;

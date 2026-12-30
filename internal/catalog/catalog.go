@@ -350,6 +350,7 @@ type Dependency struct {
 
 // Release is one version of a project.
 type Release struct {
+	Checks          UploadChecks `json:"-"` // evidence recorded at submission, never supplied by the author
 	ID              int64
 	ProjectID       string
 	Version         Version
@@ -377,6 +378,21 @@ type Release struct {
 	PublishedAt     time.Time
 	Downloads       int64
 }
+
+// UploadChecks uses stable, persisted bits. Zero means no evidence was recorded.
+type UploadChecks int
+
+const (
+	CheckedAddon UploadChecks = 1 << iota
+	CheckedNative
+	CheckedRecipe
+	CheckedLua
+	LuaReviewFlag
+	ScanClean
+	ScanUnavailable
+	ScanDisabled
+	NoLuaFiles
+)
 
 // UpstreamCheck records what the hourly GitHub check saw, even without a runner.
 type UpstreamCheck struct {
@@ -701,7 +717,7 @@ type Store interface {
 	// FinishCheck ends a release's wait in the scan queue: to published (signed
 	// as given) or to held, whose reason the release already carries.
 	// ErrNotFound when the release is not checking.
-	FinishCheck(ctx context.Context, id int64, to ReleaseState, holdReason string, at time.Time, keyID string, sig []byte) error
+	FinishCheck(ctx context.Context, id int64, to ReleaseState, holdReason string, checks UploadChecks, at time.Time, keyID string, sig []byte) error
 	// SetReleaseState moves a release from one state to another other than
 	// published (see ApproveRelease): ErrNotFound when it is not in from; a
 	// withdrawal keeps reason.
