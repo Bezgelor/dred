@@ -1,7 +1,7 @@
 // Only the disposable starter trusts the loopback feed and temporary test key.
 // The offer is the unmodified release bundle from the previous build step.
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
