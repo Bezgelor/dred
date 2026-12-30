@@ -24,7 +24,7 @@ fn valid_code(code: &str, len: usize) -> bool {
 }
 
 fn client(server: &str) -> Result<reqwest::Client> {
-    if !server.starts_with("https://") && !(cfg!(test) && server.starts_with("http://127.0.0.1:")) {
+    if !(server.starts_with("https://") || cfg!(test) && server.starts_with("http://127.0.0.1:")) {
         return Err(Error::Refused("Addon sync needs an HTTPS server.".into()));
     }
     Ok(reqwest::Client::builder()
@@ -308,5 +308,88 @@ mod tests {
         assert_eq!(fs::read(dir.join("Kit/toc.xml")).unwrap(), b"one");
         assert!(!f.addons.join("Kit").exists());
         assert!(f.m.state.installed.is_empty());
+    }
+
+    #[tokio::test]
+    async fn two_computers_pair_install_follow_and_remove() {
+        use std::io::{BufRead, BufReader};
+        use std::net::TcpListener;
+        let mut a = fixture();
+        let mut b = fixture();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let zip = make_zip(&[("Kit/toc.xml", b"one")]);
+        let mut r = release(&a.key, "1.0.0", &zip);
+        r.file.as_mut().unwrap().url = format!("{base}/kit.zip");
+        let p = Project { id: "kit".into(), name: "Kit".into(), kind: "addon".into(), ..Default::default() };
+        a.m.install_verified(&p, &r, "release", &zip).unwrap();
+        let worker = std::thread::spawn(move || {
+            let mut snapshot = Snapshot { revision: 0, addons: Addons::new() };
+            for socket in listener.incoming() {
+                let mut socket = socket.unwrap();
+                let mut reader = BufReader::new(&socket);
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let mut length = 0;
+                let mut bearer = false;
+                loop {
+                    let mut h = String::new();
+                    reader.read_line(&mut h).unwrap();
+                    if h.trim().is_empty() {
+                        break;
+                    }
+                    if let Some(n) = h.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = n.trim().parse().unwrap();
+                    }
+                    if h.to_ascii_lowercase().starts_with("authorization: bearer ") {
+                        bearer = true;
+                    }
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                assert_eq!(bearer, line.contains("/api/v1/sync"));
+                let data = match line.split_whitespace().nth(1).unwrap().trim_end_matches('?') {
+                    "/api/v1/sync/pair" => serde_json::json!({"token":"x".repeat(43)}).to_string().into_bytes(),
+                    "/api/v1/sync" => {
+                        if line.starts_with("PUT ") {
+                            let update: Snapshot = serde_json::from_slice(&body).unwrap();
+                            assert_eq!(update.revision, snapshot.revision);
+                            snapshot = update;
+                            snapshot.revision += 1;
+                        }
+                        serde_json::to_vec(&snapshot).unwrap()
+                    }
+                    "/api/v1/projects/kit" => {
+                        br#"{"id":"kit","kind":"addon","name":"Kit","latest":{"release":"1.0.0"}}"#.to_vec()
+                    }
+                    "/api/v1/projects/kit/releases/1.0.0" => serde_json::to_vec(&r).unwrap(),
+                    "/kit.zip" => zip.clone(),
+                    route => panic!("unexpected {route}"),
+                };
+                write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", data.len())
+                    .unwrap();
+                socket.write_all(&data).unwrap();
+                if snapshot.revision == 3 && line.starts_with("GET ") {
+                    break;
+                }
+            }
+        });
+        for f in [&mut a, &mut b] {
+            f.m.api = Client::new(&base).unwrap();
+            f.m.connect_sync(&"c".repeat(32)).await.unwrap();
+            f.m.sync_addons().await.unwrap();
+        }
+        assert_eq!(fs::read(b.addons.join("Kit/toc.xml")).unwrap(), b"one");
+        b.m.set_channel("kit", "beta").unwrap();
+        b.m.sync_addons().await.unwrap();
+        a.m.sync_addons().await.unwrap();
+        assert_eq!(a.m.state.get("kit").unwrap().channel, "beta");
+        a.m.remove("kit").unwrap();
+        a.m.sync_addons().await.unwrap();
+        b.m.sync_addons().await.unwrap();
+        assert!(!b.addons.join("Kit").exists());
+        b.m.disconnect_sync().unwrap();
+        assert!(!b.m.sync_connected());
+        worker.join().unwrap();
     }
 }

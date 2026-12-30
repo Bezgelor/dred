@@ -9,9 +9,10 @@ import { setTimeout as wait } from "node:timers/promises";
 export async function openUpgrade({ base, publicKey, tmp, cli, expected, hash }) {
   assert(process.platform === "darwin" && process.env.GITHUB_ACTIONS === "true");
   assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
-  const app = path.join(tmp, "running", "DRED.app");
+  const app = path.join(fs.realpathSync(tmp), "running", "DRED.app");
   const exe = path.join(app, "Contents/MacOS/dred-app");
-  const api = "src-tauri/src/update.rs", ui = "src/main.ts";
+  const api = "src-tauri/src/update.rs", ui = "src/main.ts", lib = "src-tauri/src/lib.rs";
+  const commands = fs.readFileSync(lib, "utf8");
   const source = fs.readFileSync(api, "utf8"), view = fs.readFileSync(ui, "utf8");
   const starter = source
     .replace("Source::github(REPO).ok()?", `Source::github_with_api_base(REPO, "${base}").ok()?`)
@@ -21,6 +22,10 @@ export async function openUpgrade({ base, publicKey, tmp, cli, expected, hash })
   assert.notEqual(view, auto);
   try {
     fs.writeFileSync(api, starter);
+    fs.writeFileSync(lib, commands
+      .replace("spawn_blocking(update::find)", 'spawn_blocking(|| { let result = update::find(); eprintln!("Test update check: {:?}", result.as_ref().map(|x| x.is_some())); result })')
+      .replace("spawn_blocking(move || update::install(&version))", 'spawn_blocking(move || { let result = update::install(&version); eprintln!("Test install: {:?}", result); result })')
+      .replace("handle.restart()", 'eprintln!("Restarting after update"); handle.restart()'));
     fs.writeFileSync(ui, auto);
     // Reuse compiled dependencies but never repack the release image.
     const env = { ...process.env };
@@ -34,29 +39,36 @@ export async function openUpgrade({ base, publicKey, tmp, cli, expected, hash })
     execFileSync("codesign", ["--force", "--sign", "-", app]);
   } finally {
     fs.writeFileSync(api, source);
+    fs.writeFileSync(lib, commands);
     fs.writeFileSync(ui, view);
     execFileSync("npm", ["run", "build"], { stdio: "inherit" });
   }
   assert.notEqual(hash(fs.readFileSync(exe)), expected);
   const child = spawn(exe, [], { stdio: "inherit" });
+  child.on("exit", (code, signal) => console.log("Starter exited", code, signal));
+  let stage = "waiting for replacement on disk";
   try {
     // Tauri can exec in place. Check the inode of the mapped executable, not just
     // the process name or the bytes at its path, which can change under it.
     for (let i = 0; i < 90; i++) {
       await wait(1000);
       if (hash(fs.readFileSync(exe)) !== expected) continue;
-      const inode = String(fs.statSync(exe).ino);
-      const pids = execFileSync("ps", ["-axo", "pid=,comm="], { encoding: "utf8" })
-        .split("\n").filter(line => line.endsWith("/DRED.app/Contents/MacOS/dred-app")).map(line => line.trim().split(/\s+/)[0]);
+      const inode = String(fs.statSync(exe, { bigint: true }).ino);
+      // macOS ps can shorten the command name. Check the actual executable
+      // mapping of the only DRED process using the native file identifier.
+      const processes = spawnSync("pgrep", ["-x", "dred-app"], { encoding: "utf8" });
+      const pids = processes.stdout.trim().split(/\s+/).filter(Boolean);
+      stage = "waiting for one DRED process, found " + pids.length;
       if (pids.length !== 1) continue;
-      const files = execFileSync("lsof", ["-a", "-p", pids[0], "-d", "txt", "-Fi"], { encoding: "utf8" });
-      if (!files.split("\n").includes("i" + inode)) continue;
+      const files = spawnSync("lsof", ["-a", "-p", pids[0], "-d", "txt", "-Fin"], { encoding: "utf8" });
+      stage = "waiting for mapped inode " + inode + " in PID " + pids[0] + " (lsof status " + files.status + ")";
+      if (files.status !== 0 || !files.stdout.split("\n").includes("i" + inode)) continue;
       execFileSync("codesign", ["--verify", "--deep", "--strict", app]);
       assert.deepEqual(fs.readdirSync(path.dirname(app)), ["DRED.app"]);
       console.log("Update and restart loaded the signed replacement in a single running DRED.");
       return;
     }
-    assert.fail("The running Mac app did not restart into the verified update");
+    assert.fail("The running Mac app did not restart into the verified update: " + stage);
   } finally {
     child.kill();
   }
