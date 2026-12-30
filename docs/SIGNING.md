@@ -128,7 +128,7 @@ To release a version, from the commit it was built from:
 
 ```sh
 npm run tauri build -- --bundles appimage         # can be done on another machine
-npx tauri build --bundles app,dmg && node mac-archive.mjs    # on a Mac
+node mac-sign.mjs                                # on the signing Mac
 (
   export TAURI_SIGNING_PRIVATE_KEY_PATH=~/dred-update-0.1.2.key
   IFS= read -rs TAURI_SIGNING_PRIVATE_KEY_PASSWORD || exit 1
@@ -140,11 +140,19 @@ npx tauri build --bundles app,dmg && node mac-archive.mjs    # on a Mac
 
 Apply Windows code signing before running `release.mjs`, as it changes the installer.
 
-On the Mac, set `APPLE_SIGNING_IDENTITY` to the name of a Developer ID Application certificate before the build. Also set
-`APPLE_ID`, `APPLE_PASSWORD` (an app-specific password) and `APPLE_TEAM_ID`, and Tauri has Apple notarize the app.
-Do this at build time, not afterwards: the disk image and the `.app.tar.gz` each hold a copy of the app. Before
-running `release.mjs`, check it with `spctl --assess --type execute -v target/release/bundle/macos/DRED.app`.
-Without these variables the app is signed ad hoc, as in CI.
+On an Apple silicon Mac, use a fresh checkout of the release commit, native Node 24, Rust and Xcode.
+In Keychain, check for a Developer ID Application identity with its private key. From the checkout run
+`node app/mac-sign.mjs`. Select the identity if prompted. The first run uses Apple's interactive
+`notarytool store-credentials DRED-notary` to save an Apple Account, team ID and app-specific password
+in Keychain. Enter them only in Apple's prompts. To replace expired credentials run
+`xcrun notarytool store-credentials DRED-notary` again.
+
+The script checks the identity, timestamp and hardened runtime, submits the app for notarization and
+staples the ticket before building both downloads. It signs and notarizes the disk image separately.
+On success Finder opens the folder containing the disk image and the verified update archive.
+Try the downloaded image on another Mac with Gatekeeper enabled. Drag DRED to Applications,
+open it, and follow a website Install link. Keep both files together for the release step.
+CI uses ad hoc signatures and never needs Apple credentials.
 
 Give the script all the files together. macOS has two: players download the disk image, and
 an installed app updates from the `.app.tar.gz`, which goes on the GitHub release only. It checks each signature against the embedded key.
