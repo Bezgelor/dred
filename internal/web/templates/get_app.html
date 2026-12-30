@@ -6,7 +6,7 @@
     <p class="lead">Find an addon, press Install, play. The DRED app puts it in the right folder, keeps it up to date, and brings the old version back if an update goes wrong.</p>
     {{if .D.Files}}{{with index .D.Files 0}}<p class="acts"><a class="btn big" id="download" href="{{.URL}}">Download for {{.System}}</a></p>
     <p class="by">Version {{$.D.Version}}{{if $.D.Early}}, an early version{{end}}. {{bytes .Size}}. {{.Needs}}.</p>{{end}}
-    {{if gt (len .D.Files) 1}}<p class="by">Also for {{range $i, $f := .D.Files}}{{if $i}}{{if gt $i 1}}, {{end}}<a href="{{$f.URL}}">{{$f.System}}</a>{{end}}{{end}}. There is no macOS app yet.</p>{{end}}
+    {{if gt (len .D.Files) 1}}<p class="by">Also for {{range $i, $f := .D.Files}}{{if $i}}{{if gt $i 1}}, {{end}}<a href="{{$f.URL}}">{{$f.System}}</a>{{end}}{{end}}.{{if not .D.Mac}} There is no macOS app yet.{{end}}</p>{{end}}
     {{else}}<p class="banner">Not ready yet. Until there is an installer here, download addons from their pages and unpack them into your WildStar Addons folder.</p>{{end}}
     <p class="free">Free. No ads, and no account needed.</p>
   </div>
@@ -28,7 +28,10 @@
     <li>Confirm the WildStar folder DRED finds, and pick an addon.</li>{{else if eq .System "Linux"}}
     <li>Make the file executable: <code>chmod +x {{.Name}}</code>, or in its properties.</li>
     <li>Open it. There is nothing to install.</li>
-    <li>Confirm the WildStar folder DRED finds in your Wine or Proton prefix, and pick an addon.</li>{{else}}
+    <li>Confirm the WildStar folder DRED finds in your Wine or Proton prefix, and pick an addon.</li>{{else if eq .System "macOS"}}
+    <li>Open the file you downloaded and drag DRED into <b>Applications</b>. It can’t update itself from the disk image.</li>
+    <li>Open DRED from Applications. If macOS says it can’t check the app, choose <b>Done</b>, open <b>System Settings → Privacy &amp; Security</b>, scroll down and choose <b>Open Anyway</b>.</li>
+    <li>Confirm the WildStar folder DRED finds in your Wine prefix or CrossOver bottle, and pick an addon.</li>{{else}}
     <li>Open the file you downloaded, and pick an addon.</li>{{end}}
   </ol>
   <p><a class="btn ghost" href="{{.URL}}">Download for {{.System}}</a> <span class="by">{{bytes .Size}}</span></p>

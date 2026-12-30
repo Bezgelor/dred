@@ -1,4 +1,4 @@
-// Writes src-tauri/licences.txt: the licences of every crate in the Windows and Linux apps, which
+// Writes src-tauri/licences.txt: the licences of every crate in the Windows, Linux and Mac apps, which
 // ask that their text goes with the program.
 //   node notices.mjs           after a change to Cargo.lock
 //   node notices.mjs --check   fails if the file is not up to date
@@ -50,7 +50,7 @@ function texts(p, all) {
   throw new Error(`${p.name} ${p.version} (${offered}) has no licence text`);
 }
 
-const all = [...new Map(["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"].flatMap(crates).map((p) => [`${p.name} ${p.version}`, p])).values()];
+const all = [...new Map(["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "aarch64-apple-darwin"].flatMap(crates).map((p) => [`${p.name} ${p.version}`, p])).values()];
 const entries = all.flatMap((p) => texts(p, all).map((text) => [`${p.name} ${p.version} (${p.license})${p.repository ? `, ${p.repository}` : ""}`, text]));
 entries.push(["The Rust standard library (MIT OR Apache-2.0), https://github.com/rust-lang/rust", mit("The Rust Project Contributors")]);
 entries.push(["Microsoft Edge WebView2 loader, in the Windows app, https://aka.ms/webview2", fs.readFileSync(path.join(here, "webview2-licence.txt"), "utf8")]);

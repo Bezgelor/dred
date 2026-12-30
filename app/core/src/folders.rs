@@ -72,7 +72,8 @@ pub fn client_dir(picked: &Path) -> Option<PathBuf> {
 /// Every client folder found on this machine, best first.
 pub fn clients() -> Vec<Candidate> {
     let mut out = standard_clients();
-    if let Some(path) = dirs::desktop_dir() {
+    // macOS asks the player before an app may read the Desktop, so it is left out there.
+    if let Some(path) = dirs::desktop_dir().filter(|_| !cfg!(target_os = "macos")) {
         desktop_clients(&mut out, &path);
     }
     out
@@ -93,7 +94,7 @@ fn standard_clients() -> Vec<Candidate> {
         return out;
     }
     if let Some(home) = dirs::home_dir() {
-        if let Some(p) = bezgelor_config(&home, "CLIENT_DIR") {
+        if let Some(p) = bezgelor_config(&config_dir(&home), "CLIENT_DIR") {
             push_client(&mut out, &p, "Bezgelor install");
         }
         for lib in steam_libraries(&home) {
@@ -127,11 +128,23 @@ fn push_client(out: &mut Vec<Candidate>, install: &Path, source: &str) {
     }
 }
 
-/// A folder named in the configuration bezgelor-linux.sh writes.
-fn bezgelor_config(home: &Path, key: &str) -> Option<PathBuf> {
-    let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
-    let text = fs::read_to_string(config.join("bezgelor").join("linux.conf")).ok()?;
-    config_value(&text, key).filter(|p| !p.is_empty()).map(PathBuf::from)
+fn config_dir(home: &Path) -> PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"))
+}
+
+/// A folder named in the configuration bezgelor-linux.sh or bezgelor-macos.sh writes.
+fn bezgelor_config(config: &Path, key: &str) -> Option<PathBuf> {
+    ["linux.conf", "macos.conf"].iter().find_map(|name| {
+        let text = fs::read_to_string(config.join("bezgelor").join(name)).ok()?;
+        config_value(&text, key).filter(|p| !p.is_empty()).map(PathBuf::from)
+    })
+}
+
+/// The Wine command bezgelor-macos.sh puts beside its prefix, if that prefix holds this Addons folder.
+pub fn bezgelor_wine(addons: &Path) -> Option<PathBuf> {
+    let drive = addons.ancestors().find(|p| p.file_name().is_some_and(|n| n == "drive_c"))?;
+    let wine = drive.parent()?.parent()?.join("bin/wine");
+    wine.is_file().then_some(wine)
 }
 
 /// Steam's library folders, its own first.
@@ -154,11 +167,13 @@ fn prefixes() -> Vec<(PathBuf, String)> {
         return out;
     };
     // The prefix bezgelor-linux.sh makes, or the one its configuration names.
-    if let Some(p) = bezgelor_config(&home, "PREFIX") {
+    if let Some(p) = bezgelor_config(&config_dir(&home), "PREFIX") {
         out.push((p, "Bezgelor prefix".to_string()));
     }
     let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local/share"));
     out.push((data.join("bezgelor").join("prefix"), "Bezgelor prefix".to_string()));
+    // The one bezgelor-macos.sh makes.
+    out.push((data.join("bezgelor/macos/prefix"), "Bezgelor prefix".to_string()));
     // Steam's Proton prefixes, in every Steam library.
     for lib in steam_libraries(&home) {
         let Ok(games) = fs::read_dir(lib.join("steamapps").join("compatdata")) else {
@@ -253,6 +268,23 @@ mod tests {
         assert_eq!(found.len(), 2);
         assert!(found.iter().any(|c| c.path == desktop.path().join("My game/Client64")));
         assert!(found.iter().any(|c| c.path == desktop.path().join("Another copy")));
+    }
+
+    #[test]
+    fn reads_the_bezgelor_install_on_a_mac() {
+        let d = tempfile::tempdir().unwrap();
+        fs::create_dir_all(d.path().join("bezgelor")).unwrap();
+        assert_eq!(bezgelor_config(d.path(), "CLIENT_DIR"), None);
+        fs::write(d.path().join("bezgelor/macos.conf"), "SERVER=x\nCLIENT_DIR=/Users/me/My Games/WildStar\n").unwrap();
+        assert_eq!(bezgelor_config(d.path(), "CLIENT_DIR"), Some("/Users/me/My Games/WildStar".into()));
+
+        let addons = d.path().join("macos/prefix/drive_c/users/crossover/AppData/Roaming/NCSOFT/WildStar/Addons");
+        assert_eq!(bezgelor_wine(&addons), None);
+        let wine = d.path().join("macos/bin/wine");
+        fs::create_dir_all(wine.parent().unwrap()).unwrap();
+        fs::write(&wine, "").unwrap();
+        assert_eq!(bezgelor_wine(&addons), Some(wine));
+        assert_eq!(bezgelor_wine(d.path()), None);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 # Make a Client Data patch
 
 Use `dred-tbl` to compare two extracted WildStar build 16042 tables. It runs
-locally on Windows and Linux. Only the JSON patch belongs on DRED.
+locally on Windows, Linux and macOS. Only the JSON patch belongs on DRED.
 
 ## Create the patch
 
@@ -16,7 +16,7 @@ locally on Windows and Linux. Only the JSON patch belongs on DRED.
    ```
 
 3. Run the program in `target/release`. On Windows, use
-   `.\dred-tbl.exe` in PowerShell. On Linux, use `./dred-tbl`.
+   `.\dred-tbl.exe` in PowerShell. On Linux and macOS, use `./dred-tbl`.
    The following examples assume the program is on your PATH.
 
    ```sh

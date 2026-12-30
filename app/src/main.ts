@@ -28,7 +28,7 @@ interface Mod { upstream: boolean; project: string; name: string; version: strin
 interface Prefs { minimize_to_tray: boolean; check_hours: number; auto_update: boolean; auto_native: boolean; channel: string; keep_backups: number; delete_saves: boolean }
 interface Trouble { project: string; missing: string[]; changed: string[] }
 interface Withdrawn { project: string; name: string; version: string; reason: string }
-interface Overview { client_data: data.Info; runtimes: Record<string, {ready:boolean; offered:boolean}>; plugins: plugins.Installed[]; server: string; addons_dir: string | null; addons_warning: string | null; client_dir: string | null; client_warning: string | null; wsmod_settings: boolean; mods: Mod[]; mod_trouble: Trouble[]; wine: boolean; prefs: Prefs; installed: Installed[]; outdated: Outdated[]; client_api: number; version: string; self_update: boolean }
+interface Overview { client_data: data.Info; runtimes: Record<string, {ready:boolean; offered:boolean}>; plugins: plugins.Installed[]; server: string; addons_dir: string | null; addons_warning: string | null; client_dir: string | null; client_warning: string | null; wsmod_settings: boolean; mods: Mod[]; mod_trouble: Trouble[]; wine: boolean; mac: boolean; bezgelor_wine: string | null; prefs: Prefs; installed: Installed[]; outdated: Outdated[]; client_api: number; version: string; self_update: boolean }
 interface Outdated { folder: string; api: number }
 interface NewApp { version: string; notes: string }
 interface Candidate { path: string; source: string; exists: boolean }
@@ -140,7 +140,7 @@ async function busy(b: HTMLButtonElement | null, run: () => Promise<unknown>, qu
   }
 }
 
-let state: Overview = { client_data: { status: "absent", items: [] }, runtimes: {}, plugins: [], server: "", addons_dir: null, addons_warning: null, client_dir: null, client_warning: null, wsmod_settings: false, mods: [], mod_trouble: [], wine: false, prefs: { minimize_to_tray: false, check_hours: 1, auto_update: false, auto_native: false, channel: "release", keep_backups: 3, delete_saves: false }, installed: [], outdated: [], client_api: 0, version: "", self_update: false };
+let state: Overview = { client_data: { status: "absent", items: [] }, runtimes: {}, plugins: [], server: "", addons_dir: null, addons_warning: null, client_dir: null, client_warning: null, wsmod_settings: false, mods: [], mod_trouble: [], wine: false, mac: false, bezgelor_wine: null, prefs: { minimize_to_tray: false, check_hours: 1, auto_update: false, auto_native: false, channel: "release", keep_backups: 3, delete_saves: false }, installed: [], outdated: [], client_api: 0, version: "", self_update: false };
 let updates: Update[] = [];
 let listings: Listing[] = []; // what the server lists for the installed addons
 let withdrawn: Withdrawn[] = []; // installed native mods whose version DRED pulled
@@ -540,9 +540,15 @@ async function removeMod(m: Mod): Promise<void> {
 }
 
 // The settings a Wine or Proton player needs, or the game loads Wine's own file instead.
-function wineHint(files: ModFile[]): string {
+function wineHint(files: ModFile[]): { why: string; code: string } | null {
   const dlls = files.map((f) => f.name).filter((n) => !n.includes("/") && n.toLowerCase().endsWith(".dll")).map((n) => n.slice(0, -4));
-  return state.wine && dlls.length ? `WINEDLLOVERRIDES="${dlls.join(",")}=n,b"` : "";
+  if (!state.wine || !dlls.length) return null;
+  if (!state.mac) return { why: "The game runs under Wine or Proton here, which needs this setting to load the mod. In Steam, put it in the launch options before %command%.", code: `WINEDLLOVERRIDES="${dlls.join(",")}=n,b"` };
+  // A Mac app does not see variables set in a terminal, so the setting goes in Wine's registry.
+  const quote = (s: string): string => `'${s.replaceAll("'", "'\\''")}'`;
+  const wine = state.bezgelor_wine;
+  if (wine) return { why: "The game runs under Wine here, which needs this setting to load the mod. Paste it into Terminal once.", code: dlls.map((d) => `${quote(wine)} reg add 'HKCU\\Software\\Wine\\AppDefaults\\WildStar64.exe\\DllOverrides' /v ${quote(d)} /d native,builtin /f`).join(" && ") };
+  return { why: "The game runs under Wine here, which needs a setting to load the mod. Open Wine Configuration for the bottle, and under Libraries set these to “native, then builtin”:", code: dlls.join(", ") };
 }
 
 const kv = (name: string, ...value: Child[]): HTMLElement => el("div", "kv", name, el("b", "", ...value));
@@ -628,7 +634,7 @@ async function askMod(id: string, version: string | null, channel: string): Prom
     el("div", "card", el("div", "dim", offer ? "Files to manage in " : "Files it places in ", el("b", "", offer?.client ?? state.client_dir), ":"), ...files.map((f) => kv(f.name, `${had.size && !had.has(f.name) ? "new · " : ""}${size(f.size)}`)), el("div", "dim", github ? "DRED will check its signed release and recheck your DLL without replacing it. Future updates use DRED builds. Removing the mod removes only the listed file." : offer ? "DRED will download the signed release to verify your files. It will keep this version in place. Future updates follow your settings. Removing the mod removes the listed files." : "If a file of that name is already there, DRED stops and changes nothing. Removing the mod takes these files away again.")),
     ...(state.client_warning ? [el("div", "card hot", state.client_warning,
       p.id === "wsmod" && !state.wine ? " You can separately allow your account to create files in Client64\\wsmod." : "")] : []),
-    ...(hint ? [el("div", "card", el("div", "dim", "The game runs under Wine or Proton here, which needs this setting to load the mod. In Steam, put it in the launch options before %command%."), el("code", "", hint))] : []),
+    ...(hint ? [el("div", "card", el("div", "dim", hint.why), el("code", "", hint.code))] : []),
     el("label", "fits", tick, "I understand this runs outside the sandbox, and I trust this mod"),
     el("div", "line end", button("Cancel", "btn ghost", async () => box.close()), go),
   );
@@ -664,7 +670,7 @@ function modRow(m: Mod, l: Omit<Listing, "project"> | undefined): HTMLElement {
   const act = u ? button("Update", "btn", () => update(u)) : t?.missing.length ? button("Put it back", "btn", () => installMod(m.project, m.version, m.channel, null)) : el("span", "", m.held ? "Kept" : "Up to date");
   const hint = wineHint(m.files);
   return row(
-    el("td", "", el("div", "who", tile(m.project, m.name, l?.icon), el("div", "", el("div", "nm", named(m.project, m.name)), el("small", "", m.version), el("div", "chips", ...marks), u && whatChanged(u), hint && !m.disabled && el("div", "by", "Under Wine: ", el("code", "", hint))))),
+    el("td", "", el("div", "who", tile(m.project, m.name, l?.icon), el("div", "", el("div", "nm", named(m.project, m.name)), el("small", "", m.version), el("div", "chips", ...marks), u && whatChanged(u), hint && !m.disabled && el("div", "by", state.mac ? hint.why : "Under Wine:", " ", el("code", "", hint.code))))),
     el("td", "", act),
     el("td", "", u ? u.to : (l?.latest ?? "–")),
     el("td", "", channelPick(m)),
@@ -1097,6 +1103,8 @@ function renderPrefs(): void {
     line("Install addon updates automatically", "DRED keeps the previous version for rollback and skips addons you pinned to a version.", toggle(p.auto_update, (on) => save({ auto_update: on }))),
     line("Native mods too", "Still asks you first when an update adds a file.", toggle(p.auto_update && p.auto_native, (on) => save({ auto_native: on }), !p.auto_update)),
   );
+  // On a Mac the Dock does this.
+  $("group-window").hidden = state.mac;
   $("prefs-window").replaceChildren(
     line("Minimize to tray", "Keep DRED running in the system tray when minimized. Open DRED again to restore it. Closing the window still quits.", toggle(p.minimize_to_tray, (on) => save({ minimize_to_tray: on }))),
   );

@@ -34,6 +34,34 @@ fn program(tail: &str) -> Vec<u8> {
     b
 }
 
+/// What a release holds for this system: the AppImage itself, or the packed application.
+fn package(program: &[u8]) -> Vec<u8> {
+    if cfg!(target_os = "linux") {
+        return program.to_vec();
+    }
+    let dir = tempfile::tempdir().unwrap();
+    app(dir.path(), program);
+    let tar = std::process::Command::new("tar")
+        .env("COPYFILE_DISABLE", "1")
+        .args(["--no-xattrs", "-czf", "-", "-C"])
+        .arg(dir.path())
+        .arg("DRED.app")
+        .output()
+        .unwrap();
+    assert!(tar.status.success());
+    tar.stdout
+}
+
+/// Puts the app in a folder; its executable.
+fn app(dir: &std::path::Path, program: &[u8]) -> PathBuf {
+    let exe = dir.join(if cfg!(target_os = "macos") { "DRED.app/Contents/MacOS/dred-app" } else { "DRED.AppImage" });
+    std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+    std::fs::write(&exe, program).unwrap();
+    #[cfg(unix)]
+    std::fs::set_permissions(&exe, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    exe
+}
+
 /// GitHub's release list, a correct checksum even for the tampered file,
 /// and a separate publisher signature.
 fn serve(version: &str, signature: &str, file: Vec<u8>) -> Source {
@@ -42,7 +70,7 @@ fn serve(version: &str, signature: &str, file: Vec<u8>) -> Source {
     let name = filename(version);
     let mut files = std::collections::HashMap::new();
     files.insert(format!("{name}.sha256"), format!("{:x}", sha2::Sha256::digest(&file)).into_bytes());
-    files.insert(name, file);
+    files.insert(name.clone(), file);
     if !signature.is_empty() {
         files.insert(format!("{}.sig", filename(version)), signature.as_bytes().to_vec());
     }
@@ -71,7 +99,7 @@ fn serve(version: &str, signature: &str, file: Vec<u8>) -> Source {
             let path = first.split_whitespace().nth(1).unwrap();
             let body =
                 files.get(path.rsplit('/').next().unwrap()).cloned().unwrap_or_else(|| feed.to_string().into_bytes());
-            if path.ends_with(".AppImage") {
+            if path.ends_with(&name) {
                 if !cut {
                     cut = true;
                     write!(c, "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n", body.len())
@@ -99,11 +127,12 @@ fn serve(version: &str, signature: &str, file: Vec<u8>) -> Source {
 
 fn update(key: &SigningKey, source: Source) -> (Answer<Option<String>>, Vec<u8>) {
     let dir = tempfile::tempdir().unwrap();
-    let exe = dir.path().join("DRED.AppImage");
-    std::fs::write(&exe, program("old")).unwrap();
+    let exe = app(dir.path(), &program("old"));
     let mut env = Env::from_process();
-    env.appimage = Some(exe.clone());
-    env.appdir = Some(dir.path().into());
+    if cfg!(target_os = "linux") {
+        env.appimage = Some(exe.clone());
+        env.appdir = Some(dir.path().into());
+    }
     let client = Client { source, env, exe: exe.clone(), key: public(key), current: "1.0.0" };
     let done =
         client.find().and_then(|found| found.map(|u| client.install(&u.version).map(|()| u.version)).transpose());
@@ -116,16 +145,16 @@ fn key(n: u8) -> SigningKey {
 
 #[test]
 fn a_signed_newer_version_resumes_and_replaces_the_app() {
-    let new = program("new");
+    let new = package(&program("new"));
     let sig = sign(&key(1), &new, "timestamp:1\tfile:DRED.AppImage\tversion:1.1.0");
-    let (done, file) = update(&key(1), serve("1.1.0", &sig, new.clone()));
+    let (done, file) = update(&key(1), serve("1.1.0", &sig, new));
     assert_eq!(done.unwrap().as_deref(), Some("1.1.0"));
-    assert_eq!(file, new);
+    assert_eq!(file, program("new"));
 }
 
 #[test]
 fn the_same_or_an_older_version_is_not_an_update() {
-    let f = program("new");
+    let f = package(&program("new"));
     for v in ["1.0.0", "0.9.0"] {
         let sig = sign(&key(1), &f, &format!("version:{v}"));
         let (done, file) = update(&key(1), serve(v, &sig, f.clone()));
@@ -136,11 +165,11 @@ fn the_same_or_an_older_version_is_not_an_update() {
 
 #[test]
 fn a_bad_update_leaves_the_app_alone() {
-    let new = program("new");
+    let new = package(&program("new"));
     let good = sign(&key(1), &new, "version:1.1.0");
     for (what, announced, sig, file) in [
         ("another key", "1.1.0", sign(&key(2), &new, "version:1.1.0"), new.clone()),
-        ("a changed file", "1.1.0", good.clone(), program("bad")),
+        ("a changed file", "1.1.0", good.clone(), package(&program("bad"))),
         // An old release that was once signed, announced as a new one.
         ("an old file under a new number", "1.2.0", good, new.clone()),
         ("a signature that names no version", "1.1.0", sign(&key(1), &new, "timestamp:1"), new.clone()),

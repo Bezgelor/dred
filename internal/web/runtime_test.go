@@ -71,7 +71,7 @@ func TestRuntimeServiceIsolation(t *testing.T) {
 func TestPublishedPluginRuntime(t *testing.T) {
 	dir := t.TempDir()
 	b := newApp(t, func(c *config.Config) { c.DataDir = dir }).browser()
-	const target = "linux-x86_64"
+	const target = "macos-aarch64"
 	root := filepath.Join(dir, "runtimes", "published")
 	for _, id := range []string{"third-world", ".private", "NotValid"} {
 		active := filepath.Join(root, id, target, "active")

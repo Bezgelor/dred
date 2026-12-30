@@ -1,5 +1,6 @@
 // Only in a fresh CI machine. Installs the pinned previous public build and
 // upgrades it twice, using the old Tauri client and then the new Praeco client.
+// macOS has no such build, so there a stand-in for the previous version is upgraded once.
 import { installerName } from "../installer-name.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
@@ -12,10 +13,10 @@ import { once } from "node:events";
 import { setTimeout as wait } from "node:timers/promises";
 
 assert.equal(process.env.GITHUB_ACTIONS, "true", "only run on a disposable CI machine");
-const win = process.platform === "win32";
+const win = process.platform === "win32", mac = process.platform === "darwin";
 const version = JSON.parse(fs.readFileSync("package.json")).version;
-const suffix = win ? "x64-setup.exe" : "amd64.AppImage";
-const platform = win ? "windows-x86_64" : "linux-x86_64";
+const suffix = win ? "x64-setup.exe" : mac ? "aarch64.app.tar.gz" : "amd64.AppImage";
+const platform = win ? "windows-x86_64" : mac ? "darwin-aarch64-update" : "linux-x86_64";
 const bundle = `DRED_${version}_${suffix}`;
 const name = installerName(version, platform);
 assert.notEqual(name, bundle, "0.1.1 must not offer a new-key installer");
@@ -25,11 +26,15 @@ const pinned = win ? "ee113f6450b8740679e5cbaa18c42179f28b57132be6745b2f2f20c406
 const hash = data => crypto.createHash("sha256").update(data).digest("hex");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dred-upgrade-"));
 const installer = path.join(tmp, old);
-const file = path.resolve("target/release/bundle", win ? "nsis" : "appimage", bundle);
+const file = path.resolve("target/release/bundle", win ? "nsis" : mac ? "dmg" : "appimage", bundle);
 const bytes = fs.readFileSync(file);
-const expected = win ? fs.readFileSync("target/installed.sha256", "ascii").trim() : hash(bytes);
-execFileSync(win ? "curl.exe" : "curl", ["-fsSL", "--retry", "3", "-o", installer, "https://dred.bezgelor.com/app/" + old]);
-assert.equal(hash(fs.readFileSync(installer)), pinned);
+const program = "DRED.app/Contents/MacOS/dred-app";
+const expected = win ? fs.readFileSync("target/installed.sha256", "ascii").trim() :
+  mac ? hash(fs.readFileSync(path.resolve("target/release/bundle/macos", program))) : hash(bytes);
+if (!mac) {
+  execFileSync(win ? "curl.exe" : "curl", ["-fsSL", "--retry", "3", "-o", installer, "https://dred.bezgelor.com/app/" + old]);
+  assert.equal(hash(fs.readFileSync(installer)), pinned);
+}
 
 // Use Tauri's real signing tool with a throwaway CI key. Nothing signed here
 // leaves the temp directory or uses the production key.
@@ -76,13 +81,17 @@ async function upgrade(engine, exe) {
 }
 
 try {
-  for (const engine of ["tauri", "praeco"]) {
+  for (const engine of mac ? ["praeco"] : ["tauri", "praeco"]) {
     let exe = path.join(tmp, "DRED.AppImage");
     if (win) {
       execFileSync(installer, ["/S"]);
       const dir = ps(String.raw`(Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DRED).InstallLocation.Trim('"')`);
       exe = path.join(dir, fs.readdirSync(dir).find(f => /\.exe$/i.test(f) && !/^uninstall/i.test(f)));
       assert.match(ps(`(Get-Item '${exe}').VersionInfo.ProductVersion`), /^0\.1\.0(?:\.0)?$/);
+    } else if (mac) {
+      execFileSync("tar", ["-xzf", file, "-C", tmp]);
+      exe = path.join(tmp, program);
+      fs.appendFileSync(exe, "previous");
     } else {
       fs.copyFileSync(installer, exe);
       fs.chmodSync(exe, 0o755);
@@ -106,6 +115,7 @@ try {
         throw 'The updated app did not relaunch'`);
     }
     assert.equal(hash(fs.readFileSync(exe)), expected);
+    if (mac) execFileSync("codesign", ["--verify", "--deep", "--strict", path.join(tmp, "DRED.app")]);
     console.log(`${engine} upgraded DRED 0.1.0 to ${version} on ${platform}, verified SHA-256 ${expected}`);
     if (win) {
       execFileSync(path.join(path.dirname(exe), "uninstall.exe"), ["/S"]);

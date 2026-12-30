@@ -230,7 +230,6 @@ impl Manifest {
             || self.project != r.project
             || self.version != r.version
             || self.min_dred != r.min_dred
-            || !self.targets.contains(&target)
             || self.name.trim().is_empty()
             || !valid_icon(&self.icon)
             || self.id.is_empty()
@@ -247,7 +246,10 @@ impl Manifest {
                     && v.body.iter().all(|c| c.valid(self, &v.scope, 0))
             })
         {
-            return Err(refuse("This plugin has an invalid identity, screen, action, host API or platform."));
+            return Err(refuse("This plugin has an invalid identity, screen, action or host API."));
+        }
+        if !self.targets.contains(&target) {
+            return Err(refuse(&format!("{} is not available for this computer yet ({target}).", self.name)));
         }
         let bad_access = || refuse("Unknown service, protocol or access requested.");
         if self.service.is_empty() {
@@ -265,7 +267,10 @@ impl Manifest {
         let server = self.server().ok_or_else(bad_access)?;
         let mut seen = std::collections::HashSet::new();
         if self.protocol != 1
-            || !cfg!(all(any(target_os = "linux", windows), target_arch = "x86_64"))
+            || !cfg!(any(
+                all(any(target_os = "linux", windows), target_arch = "x86_64"),
+                all(target_os = "macos", target_arch = "aarch64")
+            ))
             || !self.permissions.iter().all(|p| {
                 seen.insert(p.as_str())
                     && matches!(
@@ -548,7 +553,12 @@ mod tests {
         }
         signed(m, name)
     }
-    fn signed(m: Manifest, name: &str) -> (Keys, Package) {
+    fn signed(mut m: Manifest, name: &str) -> (Keys, Package) {
+        // The host's own rules are the same on a system the server has no package for.
+        let here = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
+        if !m.targets.contains(&here) {
+            m.targets.push(here);
+        }
         let id = m.project.as_str();
         let version = m.version.as_str();
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
@@ -587,6 +597,17 @@ mod tests {
         assert!(parse_manifest(old).unwrap_err().to_string().contains("retired preview"));
         assert!(parse_manifest(br#"{"hostApi":3}"#).unwrap_err().to_string().contains("DRED update"));
         assert!(parse_manifest(br#"{"hostApi":2,"views":["overview"]}"#).is_err());
+    }
+    #[test]
+    fn a_system_without_a_package_is_named_in_the_refusal() {
+        let (keys, p) = package("bezgelor-server", "plugin.json", "1.0.0");
+        let mut m = p.verify(&keys).unwrap();
+        m.targets = vec!["other-system".into()];
+        let why = m.validate(&p.release).unwrap_err().to_string();
+        assert!(why.contains("Bezgelor Server is not available for this computer yet"), "{why}");
+        // A malformed plugin is still reported as one.
+        m.id.clear();
+        assert!(m.validate(&p.release).unwrap_err().to_string().contains("invalid identity"));
     }
     #[test]
     #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]

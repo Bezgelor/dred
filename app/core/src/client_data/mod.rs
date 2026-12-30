@@ -157,7 +157,41 @@ fn redirect(m: &fs::Metadata) -> bool {
     m.is_symlink()
 }
 
-fn lock(path: &Path, writable: bool) -> Result<File> {
+struct LockedFile(File);
+
+impl std::ops::Deref for LockedFile {
+    type Target = File;
+    fn deref(&self) -> &File {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for LockedFile {
+    fn deref_mut(&mut self) -> &mut File {
+        &mut self.0
+    }
+}
+
+#[cfg(unix)]
+impl Drop for LockedFile {
+    fn drop(&mut self) {
+        // A concurrent fork can keep the descriptor alive until exec.
+        // Release our lock at the end of the operation, even in that window.
+        let _ = self.0.unlock();
+    }
+}
+
+#[cfg(unix)]
+fn lock_error(path: &Path, error: std::fs::TryLockError) -> Error {
+    use std::fs::TryLockError;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    Error::Refused(match error {
+        TryLockError::WouldBlock => format!("{name} is in use. Close WildStar and its launcher and try again."),
+        TryLockError::Error(e) => format!("DRED couldn't lock {name} for exclusive access. {e}"),
+    })
+}
+
+fn lock(path: &Path, writable: bool) -> Result<LockedFile> {
     let meta = path.symlink_metadata()?;
     check(meta.is_file() && !redirect(&meta))?;
     let mut options = OpenOptions::new();
@@ -186,13 +220,12 @@ fn lock(path: &Path, writable: bool) -> Result<File> {
         use std::os::unix::fs::MetadataExt;
         let opened = file.metadata()?;
         check(opened.nlink() == 1 && opened.ino() == meta.ino() && opened.dev() == meta.dev())?;
-        file.try_lock()
-            .map_err(|_| Error::Refused("WildStar files are in use. Close the game and launcher first.".into()))?;
+        file.try_lock().map_err(|e| lock_error(path, e))?;
     }
-    Ok(file)
+    Ok(LockedFile(file))
 }
 
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 fn check_process(name: &str) -> Result<()> {
     if ["wildstar64", "wildstar.exe", "wildstarlaunch", "ws-launcher", "wslauncher", "ncsoftlauncher"]
         .iter()
@@ -227,6 +260,25 @@ fn check_running() -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// One line of `ps`: the program's name, then its command line. Depending on its version,
+/// Wine shows the game as the program or only as a Windows path in the command line.
+#[cfg(target_os = "macos")]
+fn check_listed(line: &str) -> Result<()> {
+    check_process(line)?;
+    line.split(|c: char| c.is_whitespace() || matches!(c, '/' | '\\'))
+        .filter(|word| word.to_ascii_lowercase().ends_with(".exe"))
+        .try_for_each(check_process)
+}
+
+#[cfg(target_os = "macos")]
+fn check_running() -> Result<()> {
+    let ps = std::process::Command::new("/bin/ps").args(["-axww", "-o", "ucomm=,args="]).output()?;
+    if !ps.status.success() {
+        return Err(Error::Refused("Can’t check whether WildStar is running. Nothing was changed.".into()));
+    }
+    String::from_utf8_lossy(&ps.stdout).lines().try_for_each(check_listed)
 }
 
 #[cfg(windows)]
@@ -269,7 +321,7 @@ fn change_with(
     incoming: Option<Package>,
     keys: &Keys,
 ) -> Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     check_running()?;
     let dir = folder(client)?;
     for path in [client, &dir] {
@@ -284,6 +336,9 @@ fn change_with(
     let _game = lock(&client.join("WildStar64.exe"), false)?;
     let open = |name: &str| {
         lock(&dir.join(name), true).map_err(|e| {
+            if matches!(e, Error::Refused(_)) {
+                return e;
+            }
             Error::Refused(format!(
                 "Can’t open {name} in {}. Close WildStar and the launcher, and check that you can edit the game folder. {e}",
                 dir.display()

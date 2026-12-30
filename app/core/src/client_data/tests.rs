@@ -374,7 +374,28 @@ fn wine_can_name_the_client_after_a_launch_argument() {
 }
 
 #[test]
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(target_os = "macos")]
+fn wine_shows_the_client_as_the_program_or_in_its_command_line() {
+    for line in [
+        r"WildStar64.exe   /var/folders/x/T//winetemp-1/WildStar64.exe Z:\Games\Wild Star\Client64\WildStar64.exe /auth 127.0.0.1",
+        r"wine             C:\Program Files (x86)\NCSOFT\WildStar\Client64\WildStar64.exe /auth 127.0.0.1",
+        "wine             WildStar64.exe /auth 127.0.0.1",
+        "wine             /engine/bin/wine /Games/WildStar/WS-Launcher.exe",
+    ] {
+        assert!(check_listed(line).is_err(), "{line}");
+    }
+    for line in [
+        r"wine             C:\windows\system32\services.exe",
+        "wineserver       /Games/WildStar64/engine/bin/wineserver",
+        "dred-app         /Applications/DRED.app/Contents/MacOS/dred-app",
+        "TextEdit         /System/Applications/TextEdit.app/Contents/MacOS/TextEdit /tmp/WildStar64.exe.txt",
+    ] {
+        check_listed(line).unwrap();
+    }
+}
+
+#[test]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 fn refuse_a_running_game_or_launcher() {
     for name in ["WildStar64.exe", "WS-Launcher.exe", "WildStarLauncher.exe"] {
         assert!(check_process(name).is_err());
@@ -530,4 +551,31 @@ fn reordered_hashes_and_torn_header_can_be_recovered() {
         apply(client, Action::Recover, layout).unwrap();
         assert_eq!(snapshot(dir), original);
     });
+}
+
+#[test]
+fn client_data_lock_lasts_exactly_as_long_as_the_owner() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("WildStar64.exe");
+    fs::write(&path, b"stub").unwrap();
+    let owner = lock(&path, false).unwrap();
+    // On Unix a child between fork and exec can retain a duplicate of
+    // the locked descriptor. Model that window without a timing race.
+    #[cfg(unix)]
+    let _inherited = owner.try_clone().unwrap();
+    assert!(lock(&path, false).is_err());
+    drop(owner);
+    lock(&path, false).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn client_data_lock_reports_the_system_error_unless_busy() {
+    use std::fs::TryLockError;
+    let path = Path::new("Patch/ClientData.index");
+    let busy = lock_error(path, TryLockError::WouldBlock).to_string();
+    assert!(busy.contains("ClientData.index is in use"));
+    let other = lock_error(path, TryLockError::Error(std::io::Error::other("test filesystem error"))).to_string();
+    assert!(other.contains("ClientData.index") && other.contains("test filesystem error"));
+    assert!(!other.contains("in use"));
 }

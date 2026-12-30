@@ -12,3 +12,7 @@ rust-version = "1.93"
 lto = true
 codegen-units = 1
 strip = true
+
+# macOS 27 can reject stripped proc macros built with Rust before 1.98.
+[profile.release.build-override]
+strip = false

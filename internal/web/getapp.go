@@ -31,7 +31,7 @@ type appDownload struct {
 var appSystems = []struct{ key, name, needs, suffix string }{
 	{"windows-x86_64", "Windows", "Windows 10 or 11, 64-bit", "_x64-setup.exe"},
 	{"linux-x86_64", "Linux", "AppImage, 64-bit, for systems from 2022 on", "_amd64.AppImage"},
-	{"darwin-aarch64", "macOS", "Apple silicon", ""},
+	{"darwin-aarch64", "macOS", "macOS 13 or later, Apple silicon", ""},
 	{"darwin-x86_64", "macOS", "Intel", ""},
 }
 
@@ -187,6 +187,7 @@ func (s *Server) getApp(w http.ResponseWriter, r *http.Request) {
 		Version string
 		Early   bool // before 1.0
 		Theirs  bool // the first file is for the visitor's system
+		Mac     bool // there is a macOS app
 		Files   []appDownload
-	}{version, strings.HasPrefix(version, "0."), theirs, files})
+	}{version, strings.HasPrefix(version, "0."), theirs, slices.ContainsFunc(files, func(f appDownload) bool { return f.System == "macOS" }), files})
 }

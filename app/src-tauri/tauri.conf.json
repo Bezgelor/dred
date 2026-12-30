@@ -32,6 +32,7 @@
     "active": true,
     "targets": "all",
     "icon": ["icons/icon.png", "icons/icon.ico"],
+    "macOS": { "signingIdentity": "-", "minimumSystemVersion": "13.0" },
     "windows": {
       "nsis": { "installMode": "currentUser" }
     }

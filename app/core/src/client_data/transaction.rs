@@ -30,7 +30,7 @@ fn transition(dir: &Path, from: Status, to: Status) -> Result<()> {
 pub(super) fn read_package(path: &Path) -> Result<Bundle> {
     let file = lock(path, false)?;
     check(file.metadata()?.len() < 140_000_000)?;
-    let mut zip = ZipArchive::new(file)?;
+    let mut zip = ZipArchive::new(&*file)?;
     let mut buf = Vec::new();
     zip.by_name("release.json")?.take(1_048_576).read_to_end(&mut buf)?;
     check(buf.len() < 1_048_576)?;
@@ -60,7 +60,7 @@ impl Plan {
     fn verify_journal(&self, path: &Path) -> Result<Times> {
         let file = lock(path, false)?;
         check(file.metadata()?.len() < 140_000_000)?;
-        let mut zip = ZipArchive::new(file)?;
+        let mut zip = ZipArchive::new(&*file)?;
         let mut entry = |name: &str| -> Result<Vec<u8>> {
             let mut buf = Vec::new();
             zip.by_name(name)?
@@ -78,7 +78,7 @@ impl Plan {
         Ok(serde_json::from_slice(&entry("times.json")?)?)
     }
 
-    fn save(&self, dir: &Path, files: &[File; 3], target: Status) -> Result<Times> {
+    fn save(&self, dir: &Path, files: &[LockedFile; 3], target: Status) -> Result<Times> {
         let times =
             [files[0].metadata()?.modified()?, files[1].metadata()?.modified()?, files[2].metadata()?.modified()?];
         let bytes = self.journal(times)?;
@@ -100,7 +100,7 @@ impl Plan {
         Ok(times)
     }
 
-    fn validate(&self, files: &mut [File; 3], state: Status) -> Result<()> {
+    fn validate(&self, files: &mut [LockedFile; 3], state: Status) -> Result<()> {
         let archive = &mut files[0];
         let len = archive.metadata()?.len();
         check((self.size..=self.size + self.tail.len() as u64).contains(&len))?;
@@ -122,7 +122,7 @@ impl Plan {
         Ok(())
     }
 
-    fn write(&self, files: &mut [File; 3], enable: bool, times: Times) -> Result<()> {
+    fn write(&self, files: &mut [LockedFile; 3], enable: bool, times: Times) -> Result<()> {
         if enable {
             files[0].seek(SeekFrom::Start(self.size))?;
             files[0].write_all(&self.tail)?;
@@ -154,7 +154,7 @@ impl Plan {
 
     // Replace the journal atomically while the files are stock. An interrupted
     // update always leaves one complete backup and never enables a disabled mod.
-    pub(super) fn update(&self, dir: &Path, files: &mut [File; 3], state: Status, next: &Plan) -> Result<()> {
+    pub(super) fn update(&self, dir: &Path, files: &mut [LockedFile; 3], state: Status, next: &Plan) -> Result<()> {
         check(matches!(state, Status::Enabled | Status::Disabled))?;
         self.validate(files, state)?;
         self.verify_journal(&backup(dir, state))?;
@@ -169,7 +169,7 @@ impl Plan {
         Ok(())
     }
 
-    pub(super) fn apply(&self, dir: &Path, files: &mut [File; 3], state: Status, action: Action) -> Result<()> {
+    pub(super) fn apply(&self, dir: &Path, files: &mut [LockedFile; 3], state: Status, action: Action) -> Result<()> {
         use Action::*;
         use Status::*;
         let target = match (state, action) {

@@ -65,6 +65,9 @@ struct Overview {
     mod_trouble: Vec<ModTrouble>,
     /// The game runs under Wine here, which loads a mod only when told to.
     wine: bool,
+    mac: bool,
+    /// The Wine command of the player's Bezgelor install, on macOS.
+    bezgelor_wine: Option<PathBuf>,
     prefs: Prefs,
     client_api: i64,
     version: &'static str,
@@ -103,6 +106,13 @@ async fn overview(app: State<'_, App>) -> Answer<Overview> {
         mods: m.state.mods.clone(),
         mod_trouble: m.mod_trouble(),
         wine: !cfg!(windows),
+        mac: cfg!(target_os = "macos"),
+        bezgelor_wine: m
+            .state
+            .addons_dir
+            .as_deref()
+            .filter(|_| cfg!(target_os = "macos"))
+            .and_then(dred_core::folders::bezgelor_wine),
         prefs: m.state.prefs.clone(),
         client_api: CLIENT_API,
         version: env!("CARGO_PKG_VERSION"),
