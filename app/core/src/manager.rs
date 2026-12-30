@@ -17,6 +17,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 mod native;
+mod sync;
 pub use native::{LocalMod, ModMatch, ModTrouble, CLIENT_BUILD};
 
 /// The most backups the player can have kept per addon. At least one is.
@@ -839,6 +840,9 @@ impl Manager {
         }
         drop(aside);
         let _ = fs::remove_dir_all(backups);
+        if inst.how == "installed" && self.sync_connected() {
+            self.state.sync_removed.insert(project.to_owned());
+        }
         self.state.installed.retain(|i| i.project != project);
         self.save()?;
         if let Some(saves) = settings::save_dir(&addons).filter(|_| self.state.prefs.delete_saves) {

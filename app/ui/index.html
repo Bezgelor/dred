@@ -91,6 +91,20 @@
             <h2>Updates</h2>
             <div class="prefs" id="prefs-updates"></div>
           </section>
+          <section class="group" id="addon-sync">
+            <h2>Addon sync</h2>
+            <p class="note">Combine your DRED-installed addons with your account. While DRED is open, installs, removals and channel changes sync every minute. Removed folders are backed up. Hand installs, game settings, mods and plugins stay local.</p>
+            <div class="bar">
+              <button type="button" class="btn ghost" id="sync-account">Get pairing code…</button>
+              <form class="search" id="sync-pair">
+                <input type="password" autocomplete="off" spellcheck="false" id="sync-code" placeholder="One-time code" aria-label="DRED pairing code" required maxlength="32">
+                <button class="btn" type="submit">Connect</button>
+              </form>
+              <button type="button" class="btn" id="sync-now" hidden>Sync now</button>
+              <button type="button" class="btn ghost" id="sync-stop" hidden>Disconnect this computer</button>
+            </div>
+            <p class="note" id="sync-status" role="status"></p>
+          </section>
         </div>
         <section class="group">
           <h2>Addons</h2>

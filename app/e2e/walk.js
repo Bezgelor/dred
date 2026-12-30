@@ -456,6 +456,12 @@ async function settings() {
   const toggles = () => all("#prefs-updates .toggle");
   document.querySelector("[data-rail=settings]").click();
   check(document.querySelector("#view-settings h1")?.textContent === "Settings", "missing Settings heading");
+  check(!(await call("overview")).sync_connected && !byId("sync-pair").hidden && byId("sync-now").hidden, "addon sync must be opt-in");
+  const code = byId("sync-code");
+  code.value = "invalid";
+  byId("sync-pair").requestSubmit();
+  await dismissError("pairing code");
+  check(!code.value && !(await call("overview")).sync_connected, "failed pairing must clear the code without connecting");
   const tray = () => document.querySelector("#prefs-window .toggle");
   check(!tray().checked, "minimize to tray must start off");
   tray().click();

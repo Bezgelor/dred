@@ -49,6 +49,7 @@ struct RuntimeInfo {
 
 #[derive(Serialize)]
 struct Overview {
+    sync_connected: bool,
     client_data: client_data::Info,
     runtimes: std::collections::HashMap<String, RuntimeInfo>,
     plugins: Vec<dred_core::plugins::Installed>,
@@ -80,6 +81,7 @@ async fn overview(app: State<'_, App>) -> Answer<Overview> {
     let plugins = app.plugins.host.lock().await.list();
     let m = app.manager.lock().await;
     Ok(Overview {
+        sync_connected: m.sync_connected(),
         client_data: client_data::info(m.state.client_dir.as_deref(), &app.keys),
         runtimes: plugins
             .iter()
@@ -273,6 +275,21 @@ async fn set_held(app: State<'_, App>, id: String, held: bool) -> Answer<()> {
 #[tauri::command]
 async fn set_channel(app: State<'_, App>, id: String, channel: String) -> Answer<()> {
     app.manager.lock().await.set_channel(&id, &channel).map_err(text)
+}
+
+#[tauri::command]
+async fn connect_sync(app: State<'_, App>, code: String) -> Answer<()> {
+    app.manager.lock().await.connect_sync(code.trim()).await.map_err(text)
+}
+
+#[tauri::command]
+async fn disconnect_sync(app: State<'_, App>) -> Answer<()> {
+    app.manager.lock().await.disconnect_sync().map_err(text)
+}
+
+#[tauri::command]
+async fn sync_addons(app: State<'_, App>) -> Answer<Vec<String>> {
+    app.manager.lock().await.sync_addons().await.map_err(text)
 }
 
 #[tauri::command]
@@ -503,6 +520,9 @@ pub fn run() {
             plugins::install_runtime,
             plugins::check_server_update,
             plugins::update_server,
+            connect_sync,
+            disconnect_sync,
+            sync_addons,
             export_log,
             find_folders,
             open_link,

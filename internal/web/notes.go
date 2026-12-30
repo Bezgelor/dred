@@ -16,6 +16,9 @@ type releaseNote struct {
 // Keep each list newest first. The website ships with the server. Desktop
 // releases appear only once the corresponding downloads are available.
 var websiteNotes = []releaseNote{
+	{"Website", "0.2.16", "2026-12-30", "Account pairing for addon sync", []string{
+		"Get a one-time code in Account to connect a computer running a version of DRED with Addon sync. You can also disconnect every computer and erase the saved list here.",
+	}},
 	{"Website", "0.2.15", "2026-12-29", "Shorter release notes pages", []string{
 		"Browse six releases at a time or choose Show full history to search all releases in the current tab. Shared links still open the right release.",
 	}},

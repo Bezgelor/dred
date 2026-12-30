@@ -29,7 +29,7 @@ interface Mod { upstream: boolean; project: string; name: string; version: strin
 interface Prefs { minimize_to_tray: boolean; check_hours: number; auto_update: boolean; auto_native: boolean; channel: string; keep_backups: number; delete_saves: boolean }
 interface Trouble { project: string; missing: string[]; changed: string[] }
 interface Withdrawn { project: string; name: string; version: string; reason: string }
-interface Overview { client_data: data.Info; runtimes: Record<string, {ready:boolean; offered:boolean}>; plugins: plugins.Installed[]; server: string; addons_dir: string | null; addons_warning: string | null; client_dir: string | null; client_warning: string | null; wsmod_settings: boolean; mods: Mod[]; mod_trouble: Trouble[]; wine: boolean; mac: boolean; bezgelor_wine: string | null; prefs: Prefs; installed: Installed[]; outdated: Outdated[]; client_api: number; version: string; self_update: boolean }
+interface Overview { sync_connected: boolean; client_data: data.Info; runtimes: Record<string, {ready:boolean; offered:boolean}>; plugins: plugins.Installed[]; server: string; addons_dir: string | null; addons_warning: string | null; client_dir: string | null; client_warning: string | null; wsmod_settings: boolean; mods: Mod[]; mod_trouble: Trouble[]; wine: boolean; mac: boolean; bezgelor_wine: string | null; prefs: Prefs; installed: Installed[]; outdated: Outdated[]; client_api: number; version: string; self_update: boolean }
 interface Outdated { folder: string; api: number }
 interface NewApp { version: string; notes: string }
 interface Candidate { path: string; source: string; exists: boolean }
@@ -141,7 +141,7 @@ async function busy(b: HTMLButtonElement | null, run: () => Promise<unknown>, qu
   }
 }
 
-let state: Overview = { client_data: { status: "absent", items: [] }, runtimes: {}, plugins: [], server: "", addons_dir: null, addons_warning: null, client_dir: null, client_warning: null, wsmod_settings: false, mods: [], mod_trouble: [], wine: false, mac: false, bezgelor_wine: null, prefs: { minimize_to_tray: false, check_hours: 1, auto_update: false, auto_native: false, channel: "release", keep_backups: 3, delete_saves: false }, installed: [], outdated: [], client_api: 0, version: "", self_update: false };
+let state: Overview = { sync_connected: false, client_data: { status: "absent", items: [] }, runtimes: {}, plugins: [], server: "", addons_dir: null, addons_warning: null, client_dir: null, client_warning: null, wsmod_settings: false, mods: [], mod_trouble: [], wine: false, mac: false, bezgelor_wine: null, prefs: { minimize_to_tray: false, check_hours: 1, auto_update: false, auto_native: false, channel: "release", keep_backups: 3, delete_saves: false }, installed: [], outdated: [], client_api: 0, version: "", self_update: false };
 let updates: Update[] = [];
 let listings: Listing[] = []; // what the server lists for the installed addons
 let withdrawn: Withdrawn[] = []; // installed native mods whose version DRED pulled
@@ -170,6 +170,10 @@ async function refresh(): Promise<void> {
     return have?.version === u.from && !have.held;
   });
   withdrawn = withdrawn.filter((w) => modOf(w.project)?.version === w.version);
+  $("sync-pair").hidden = state.sync_connected;
+  $("sync-account").textContent = state.sync_connected ? "Manage sync…" : "Get pairing code…";
+  $("sync-now").hidden = $("sync-stop").hidden = !state.sync_connected;
+  if (!state.sync_connected) $("sync-status").textContent = "Off on this computer";
   $("app-version").textContent = `App ${state.version}`;
   $("server").textContent = state.server;
   $("self-update").hidden = state.self_update;
@@ -1288,10 +1292,47 @@ async function startSession(): Promise<void> {
   void busy(null, openAsked);
   await busy(null, scan, true);
   if (from === "installed") welcome();
+  await busy(null, syncAddons, true);
   await busy(null, checkUpdates, true);
 }
 
+let syncing = false;
+async function syncAddons(): Promise<void> {
+  if (syncing || !state.sync_connected || from === "setup") return;
+  syncing = true;
+  $("sync-status").textContent = "Syncing addons…";
+  try {
+    const changes = await call<string[]>("sync_addons");
+    for (const change of changes) log("Addon sync · " + change);
+    if (changes.length) await refresh();
+    $("sync-status").textContent = "Last synced " + new Date().toLocaleString();
+  } catch (error) {
+    $("sync-status").textContent = "Sync incomplete. See Activity for details.";
+    await refresh();
+    throw error;
+  } finally {
+    syncing = false;
+  }
+}
+
 function wire(): void {
+  $("sync-account").onclick = () => void busy(null, () => openLink(state.server.replace(/\/+$/, "") + "/account/sync"));
+  $("sync-pair").onsubmit = (e) => {
+    e.preventDefault();
+    const field = $("sync-code") as HTMLInputElement;
+    const code = field.value.trim();
+    field.value = "";
+    void busy(e.submitter as HTMLButtonElement, async () => {
+      await call("connect_sync", {code});
+      await refresh();
+      await syncAddons();
+    });
+  };
+  $("sync-now").onclick = (e) => void busy(e.currentTarget as HTMLButtonElement, syncAddons);
+  $("sync-stop").onclick = (e) => void busy(e.currentTarget as HTMLButtonElement, async () => {
+    await call("disconnect_sync");
+    await refresh();
+  });
   $("setup-back").addEventListener("click", () => setup(step - 1));
   $("setup-next").addEventListener("click", () => {
     if (step === 0) localStorage.setItem("setup-pending", "1");
@@ -1389,6 +1430,7 @@ window.addEventListener("DOMContentLoaded", () => {
       saveActivity(activity);
       renderActivity();
     }
+    if (state.addons_dir && !state.addons_warning) void busy(null, syncAddons, true);
     const every = state.prefs.check_hours * 3_600_000;
     if (!every || !state.addons_dir || state.addons_warning || !checked || Date.now() - checked < every) return;
     void busy(null, checkUpdates, true);

@@ -16,6 +16,8 @@ pub struct State {
     pub server: String,
     pub addons_dir: Option<PathBuf>,
     pub installed: Vec<Installed>,
+    /// Explicit removals only. A scan that finds no files is never a deletion request.
+    pub sync_removed: std::collections::BTreeSet<String>,
     /// The folder that holds WildStar64.exe, where native mods go.
     pub client_dir: Option<PathBuf>,
     pub mods: Vec<InstalledMod>,
@@ -62,6 +64,7 @@ impl Default for State {
             server: DEFAULT_SERVER.to_string(),
             addons_dir: None,
             installed: Vec::new(),
+            sync_removed: Default::default(),
             client_dir: None,
             mods: Vec::new(),
             prefs: Prefs::default(),
