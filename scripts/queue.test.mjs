@@ -37,6 +37,7 @@ test("two approvals finish in reverse order and one can retry independently", as
     assert.equal(opts.body.get("csrf"), "token");
     assert.equal(opts.body.get("action"), "approve");
     assert.equal(opts.body.get("inline"), "1");
+    assert.equal(opts.keepalive, true);
   }
   posts[1].resolve({status: 204});
   await second;

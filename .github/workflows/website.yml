@@ -27,6 +27,7 @@ jobs:
           go-version: "1.26.x"
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends lua5.1 && luac5.1 -v
       - run: make lint
+      - run: CHROMIUM="$(command -v google-chrome)" node --test scripts/queue.test.mjs scripts/queue-browser.test.mjs
       - run: make test build
       - run: sh scripts/e2e.sh
       - run: |
