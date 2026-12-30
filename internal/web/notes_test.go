@@ -158,6 +158,18 @@ func TestReleaseNotes(t *testing.T) {
 	if !strings.Contains(body, `id="desktop-0.2.6"`) || !strings.Contains(body, "game folder") {
 		t.Error("missing game folder notes")
 	}
+	if strings.Contains(body, `id="desktop-0.2.7"`) {
+		t.Error("verification notes appeared before the update")
+	}
+	put("DRED_0.2.7_windows_x64-setup.exe", "windows")
+	put("DRED_0.2.7_linux_amd64.AppImage", "linux")
+	put("downloads.json", `{"version":"0.2.7","platforms":{"windows-x86_64":{"url":"/app/DRED_0.2.7_windows_x64-setup.exe"},"linux-x86_64":{"url":"/app/DRED_0.2.7_linux_amd64.AppImage"}}}`)
+	_, body = b.get("/release-notes?product=desktop")
+	for _, want := range []string{`id="desktop-0.2.7"`, "Verify installation", "Copy diagnostics", "optional addon sync"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("desktop 0.2.7 notes missing %q", want)
+		}
+	}
 
 	// The fragment stays in the browser. Keep older permalinks in the document
 	// and split each filtered list independently, after sorting.

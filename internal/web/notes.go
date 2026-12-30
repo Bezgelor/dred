@@ -82,6 +82,12 @@ var websiteNotes = []releaseNote{
 }
 
 var desktopNotes = []releaseNote{
+	{"Desktop", "0.2.7", "2026-12-30", "Client Data checks and optional addon sync", []string{
+		"Close WildStar and its launcher, then use Settings → Client folder → Verify installation. After a failed Client Data change, choose Copy diagnostics to share the checks without PowerShell. DRED leaves out personal paths and sends nothing automatically.",
+		"Pair computers in Settings to sync DRED-managed addons through your account. Sync is off by default. Hand-installed addons, game settings, mods and plugins stay local.",
+		"Project overviews display Markdown. Scrolling featured addons in Discover keeps the other lists steady.",
+		"Fixed a Linux issue that could report a Client Data file as still in use just after DRED finished with it.",
+	}},
 	{"Desktop", "0.2.6", "2026-12-29", "Clearer project labels and folder setup", []string{
 		"Client Data and Native mod badges now share the same orange style and keep their own labels.",
 		"Settings explains which features use your WildStar game folder. Activity confirms the folder you chose.",
