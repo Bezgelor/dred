@@ -144,7 +144,18 @@ On an Apple silicon Mac, use a fresh checkout of the release commit, native Node
 In Keychain, check for a Developer ID Application identity with its private key. From the checkout run
 `node app/mac-sign.mjs`. Select the identity if prompted. The first run uses Apple's interactive
 `notarytool store-credentials DRED-notary` to save an Apple Account, team ID and app-specific password
-in Keychain. Enter them only in Apple's prompts. To replace expired credentials run
+in Keychain. Enter credentials only in Apple's prompts.
+
+1. Press Return at the API key path prompt to sign in with your Apple Account.
+2. Enter the account email and the Team ID under Membership details in your
+   [developer account](https://developer.apple.com/account/).
+3. At [account.apple.com](https://account.apple.com/), open **Sign-In and Security → App-Specific Passwords**.
+   Generate a password named `DRED-notary`. Apple requires two-factor authentication for this option.
+4. Paste the generated password into the waiting Terminal prompt and press Return. Terminal hides
+   the input. Your usual account password won't work here.
+
+If you change your Apple Account password, Apple revokes existing
+[app-specific passwords](https://support.apple.com/en-us/102654). Generate a new one and run
 `xcrun notarytool store-credentials DRED-notary` again.
 
 The script checks the identity, timestamp and hardened runtime, submits the app for notarization and

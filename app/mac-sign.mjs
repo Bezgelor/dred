@@ -52,7 +52,13 @@ async function main() {
   try {
     get("xcrun", "notarytool", "history", "--keychain-profile", profile, "--output-format", "json");
   } catch {
-    console.log("Set up DRED-notary locally with Apple's prompts. Use an app-specific password.");
+    console.log([
+      "Set up DRED-notary in Keychain. For Apple Account sign-in, leave the API key path blank.",
+      "Enter your Apple Account email and the Team ID from Membership details at developer.apple.com/account.",
+      "At https://account.apple.com go to Sign-In and Security → App-Specific Passwords.",
+      "Generate a password named DRED-notary. Paste it only into Apple’s Terminal prompt and press Return.",
+      "It stays hidden as you paste. Your regular Apple Account password won’t work here."
+    ].join("\n"));
     run("xcrun", "notarytool", "store-credentials", profile);
   }
 
