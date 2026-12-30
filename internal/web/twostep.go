@@ -111,7 +111,7 @@ func (s *Server) twoStepSignin(w http.ResponseWriter, r *http.Request) {
 type twoStepData struct {
 	On           bool
 	Secret       string
-	Grouped      string       // the secret in groups of four, for typing
+	Groups       []string     // the secret in groups of four, for typing
 	URI          template.URL // otpauth://, which html/template would refuse; built here from our own values
 	Since        string
 	RecoveryLeft int
@@ -132,11 +132,9 @@ func (s *Server) twoStepData(r *http.Request, v *viewer) (twoStepData, error) {
 		return d, nil
 	}
 	d.Secret = ts.Secret
-	var g []string
 	for i := 0; i < len(ts.Secret); i += 4 {
-		g = append(g, ts.Secret[i:min(i+4, len(ts.Secret))])
+		d.Groups = append(d.Groups, ts.Secret[i:min(i+4, len(ts.Secret))])
 	}
-	d.Grouped = strings.Join(g, " ")
 	d.URI = template.URL(totp.URI(s.cfg.SiteName, v.User.DisplayName, ts.Secret))
 	return d, nil
 }

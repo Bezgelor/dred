@@ -21,7 +21,14 @@
 <h2>1. Add {{.Site}} to your authenticator app</h2>
 <p>Open an authenticator app on your phone or computer. The DRED desktop app doesn’t take setup keys.</p>
 <p>Choose <strong>Enter a setup key</strong> or <strong>Manual entry</strong>. Name the account <strong>{{.Site}}</strong> and enter the key below without spaces. If asked, choose <strong>Time based (TOTP)</strong>.</p>
-<p class="mono secret" id="secret" data-secret="{{.D.Secret}}">{{.D.Grouped}}</p>
+<div class="setup-key">
+  <p class="secret" id="secret" translate="no" dir="ltr" data-secret="{{.D.Secret}}">{{range .D.Groups}}<span>{{.}}</span>{{end}}</p>
+  <div class="key-help">
+    <p><strong>O</strong> and <strong>I</strong> are letters. This key never uses 0 or 1.</p>
+    <button type="button" class="btn ghost" id="copy-key" aria-live="polite" hidden>Copy key</button>
+  </div>
+</div>
+<script src="/static/setup-key.js?v={{assets}}" defer></script>
 <p>Already have an authenticator on this device? <a href="{{.D.URI}}">Open {{.Site}} setup in your authenticator app</a>.</p>
 <h2>2. Enter your six-digit code here</h2>
 <p>Use the current code for {{.Site}} in your authenticator app. Keep the setup key and codes private.</p>

@@ -1167,6 +1167,15 @@ func TestTwoStep(t *testing.T) {
 		t.Fatalf("enrolment page: %s", body)
 	}
 	key := m[1]
+	groups := regexp.MustCompile(`<span>([A-Z2-7]{4})</span>`).FindAllStringSubmatch(body, -1)
+	var displayed strings.Builder
+	for _, g := range groups {
+		displayed.WriteString(g[1])
+	}
+	if displayed.String() != key || !strings.Contains(body, "never uses 0 or 1") ||
+		!strings.Contains(body, "/static/setup-key.js") {
+		t.Fatal("show the setup key in groups of four with a character hint and copy control")
+	}
 	if _, again := staff.get("/account/2fa"); !strings.Contains(again, key) {
 		t.Fatal("reloading the enrolment page changed the key")
 	}
@@ -1188,7 +1197,7 @@ func TestTwoStep(t *testing.T) {
 	if resp, _ := staff.get("/projects/new"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("staff page with 2-step on: %d", resp.StatusCode)
 	}
-	if _, body := staff.get("/account/2fa"); !strings.Contains(body, "10 recovery codes left") || strings.Contains(body, key) {
+	if _, body := staff.get("/account/2fa"); !strings.Contains(body, "10 recovery codes left") || strings.Contains(body, key) || strings.Contains(body, "setup-key.js") {
 		t.Fatal("the key is still shown once 2-step is on, or the count is wrong")
 	}
 
