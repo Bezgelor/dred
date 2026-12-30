@@ -105,7 +105,14 @@ fn new_install_leaves_an_unrecognized_game_alone() {
     for name in FILES {
         fs::write(patch.join(name), b"unsupported").unwrap();
     }
-    assert!(apply(&client, Action::Install, &BUILD).is_err());
+    let message = apply(&client, Action::Install, &BUILD).unwrap_err().to_string();
+    assert!(message.contains("ClientData.index (11 bytes), index length, expected 12435112 bytes"), "{message}");
+    assert!(message.contains(&format!(
+        "actual SHA-256 {}, expected SHA-256 {}",
+        sha256_hex(b"unsupported"),
+        BUILD.index_digest
+    )));
+    assert!(!message.contains(home.path().to_str().unwrap()));
     assert_eq!(status(&client).unwrap(), Status::Absent);
     for name in FILES {
         assert_eq!(fs::read(patch.join(name)).unwrap(), b"unsupported");
@@ -312,7 +319,17 @@ fn conflicts_are_preserved() {
                 }
             }
             let before = guard.is_none().then(|| snapshot(dir));
-            assert!(apply(client, op, layout).is_err(), "{conflict}");
+            let message = apply(client, op, layout).unwrap_err().to_string();
+            if conflict == "backup" {
+                let view = info(Some(client), &keys());
+                assert_eq!(view.status, Status::Blocked);
+                assert_eq!(view.problem.as_deref(), Some(message.as_str()));
+                assert!(
+                    message.contains(".dred-client-data-v2.enabled.zip (3 bytes), backup ZIP directory"),
+                    "{message}"
+                );
+            }
+            assert!(!message.contains(dir.to_str().unwrap()), "{conflict}: {message}");
             if let Some(s) = before {
                 assert_eq!(snapshot(dir), s);
             }
@@ -523,9 +540,26 @@ fn relocated_directories_must_be_safe_before_any_write() {
                 "extra tail" => a.extend([0; 16]),
                 _ => unreachable!(),
             }
-            fs::write(path, a).unwrap();
+            fs::write(path, &a).unwrap();
             let before = snapshot(dir);
-            assert!(apply(client, Action::Install, layout).is_err(), "{fault}");
+            let message = apply(client, Action::Install, layout).unwrap_err().to_string();
+            assert!(message.contains(&format!("ClientData.archive ({} bytes)", a.len())), "{fault}: {message}");
+            assert!(!message.contains(dir.to_str().unwrap()));
+            match fault {
+                "digest" => {
+                    let actual = archive::catalog_digest(&a[hashes..hashes + 96]);
+                    assert!(message.contains(&format!("blocks at {blocks}, hashes at {hashes}")));
+                    assert!(message
+                        .contains(&format!("actual SHA-256 {actual}, expected SHA-256 {}", layout.catalog_digest)));
+                }
+                "spare block" | "spare hash" | "header size" | "count" => {
+                    assert!(message.contains("record at") && message.contains("expected SHA-256"), "{message}");
+                }
+                "payload" => {
+                    assert!(message.contains("expected SHA-1") && message.contains("packed CharacterCreation.tbl"))
+                }
+                _ => {}
+            }
             assert_eq!(snapshot(dir), before, "{fault}");
             assert_eq!(fs::read_dir(dir).unwrap().count(), 3, "{fault}");
         });
@@ -578,4 +612,47 @@ fn client_data_lock_reports_the_system_error_unless_busy() {
     let other = lock_error(path, TryLockError::Error(std::io::Error::other("test filesystem error"))).to_string();
     assert!(other.contains("ClientData.index") && other.contains("test filesystem error"));
     assert!(!other.contains("in use"));
+}
+
+#[test]
+fn file_checks_report_what_was_verified_without_paths() {
+    for which in [1, 2] {
+        fixture(tempdir().unwrap().path(), |client, dir, layout| {
+            let path = dir.join(FILES[which]);
+            let mut bytes = fs::read(&path).unwrap();
+            let expected = sha256_hex(&bytes);
+            bytes[0] ^= 1;
+            fs::write(&path, &bytes).unwrap();
+            let before = snapshot(dir);
+            let message = apply(client, Action::Install, layout).unwrap_err().to_string();
+            assert!(message.contains(FILES[which]), "{message}");
+            assert!(message.contains(&format!("{} bytes", bytes.len())));
+            assert!(message.contains(&format!("actual SHA-256 {}", sha256_hex(&bytes))));
+            assert!(message.contains(&format!("expected SHA-256 {expected}")));
+            assert!(!message.contains(dir.to_str().unwrap()));
+            assert_eq!(snapshot(dir), before);
+            assert_eq!(status(client).unwrap(), Status::Absent);
+        });
+    }
+}
+
+#[test]
+fn signed_table_digest_error_identifies_uncompressed_contents() {
+    fixture(tempdir().unwrap().path(), |client, dir, layout| {
+        let stock = patch_tests::colors();
+        let mut edited = stock.clone();
+        edited[196] = 5;
+        let data = generate_patch(&stock, &edited).unwrap();
+        let mut recipe: serde_json::Value = serde_json::from_slice(&data).unwrap();
+        let expected = "1".repeat(64);
+        recipe["sha256"] = serde_json::json!(expected);
+        let pkg = named("colors", "1.0.0", recipe);
+        let before = snapshot(dir);
+        let message = change_with(client, Action::Install, layout, ("colors", "1.0.0"), Some(pkg), &keys())
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains("original Colors.tbl"), "{message}");
+        assert!(message.contains(&format!("actual SHA-256 {}, expected SHA-256 {expected}", sha256_hex(&stock))));
+        assert_eq!(snapshot(dir), before);
+    });
 }

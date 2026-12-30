@@ -363,6 +363,9 @@ async function clientData() {
   button(data, "Install").click();
   (await confirm()).click();
   await dismissError("16042");
+  const failure = loadActivity().at(-1);
+  const folder = byId("client-dir").textContent.replace(/[\\/]Client64$/, "");
+  check(folder && failure?.text.includes("16042") && !failure.text.includes(folder), "Client Data error exposed the game folder");
   check((await call("overview")).client_data.status === "absent", "incomplete game accepted");
   set(byId("search-kind"), "", "change");
   await until("all kinds", () => browsed("Treasure Ledger"));
@@ -429,12 +432,15 @@ function checkExport() {
   const entry = (at, text) => ({ at, text, kind: "err" });
   const rows = [entry(cutoff - 1, "expired"), entry(cutoff, "boundary"), entry(cutoff + 10000, "restart")];
   for (let i = 0; i < 50; i++) rows.push(entry(now - 100 + i, "attempt " + i));
+  const detail = `Client Data check: ClientData.index (12435112 bytes), stock index, actual SHA-256 ${"a".repeat(64)}, expected SHA-256 ${"b".repeat(64)}`;
+  rows.push(entry(now, "See Activity for details.\n" + detail));
   const report = activityText(rows, now);
   check(!report.includes("expired") && report.includes("boundary"), "24-hour cutoff");
   check(report.includes("[ERROR] attempt 0") && report.includes("attempt 49"), "log truncated at screen limit");
   try {
     saveActivity(rows);
     const restored = loadActivity();
+    check(restored.at(-1)?.text.endsWith(detail) && activityText(restored, now).includes("\n    " + detail), "lost Client Data checksums");
     check(!restored.some((r) => r.text === "expired") && restored.some((r) => r.text === "restart"), "activity across launches");
   } finally {
     saveActivity(actual);

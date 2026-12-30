@@ -226,7 +226,7 @@ code{font:12px ui-monospace,Consolas,monospace;color:var(--warn);user-select:all
 .log>div{display:table-row}
 .log time,.log>div>span{display:table-cell;padding:10px 14px;vertical-align:top}
 .log time{color:var(--steel2);font-variant-numeric:tabular-nums;white-space:nowrap;width:1%}
-.log>div>span{overflow-wrap:anywhere}
+.log>div>span{overflow-wrap:anywhere;white-space:pre-wrap}
 .log>.dim{display:block;padding:12px}
 #withdrawn:empty{display:none}
 #mods-count{background:var(--bad);color:white}

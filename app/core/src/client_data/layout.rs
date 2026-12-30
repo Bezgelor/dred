@@ -34,6 +34,28 @@ pub(super) fn read(file: &mut File, at: u64, len: usize) -> Result<Vec<u8>> {
     Ok(data)
 }
 
+// A repacked stock index can have a different length. Record its fingerprint
+// when bounded. An edited index is only comparable after reconstruction.
+fn check_index(
+    file: &mut File,
+    name: &'static str,
+    size: usize,
+    digest: &str,
+    stock: bool,
+) -> Result<FileCheck<'static>> {
+    let check = FileCheck { name, len: file.metadata()?.len() };
+    if check.len != size as u64 {
+        let reason = format!("index length, expected {size} bytes");
+        if stock && check.len <= BUILD.index_len as u64 * 2 {
+            let bytes = read(file, 0, check.len as usize)?;
+            return Err(check
+                .failed(format_args!("{reason}, actual SHA-256 {}, expected SHA-256 {digest}", sha256_hex(&bytes))));
+        }
+        return Err(check.failed(reason));
+    }
+    Ok(check)
+}
+
 pub(super) struct Edit {
     pub file: usize,
     pub at: u64,
@@ -55,7 +77,7 @@ impl Layout<'_> {
     // after its fixed-width file entries. No user-supplied path is opened.
     fn entry(&self, index: &[u8], name: &str) -> Result<usize> {
         let dir = &index[self.db..];
-        check(dir[..4] == [0; 4])?;
+        FileCheck { name: FILES[1], len: index.len() as u64 }.require(dir[..4] == [0; 4], "DB directory header")?;
         let count = u32::from_le_bytes(dir[4..8].try_into().unwrap()) as usize;
         let names = &dir[8 + count * 56..];
         for i in 0..count {
@@ -91,16 +113,20 @@ impl Layout<'_> {
             groups.entry(patch.table.clone()).or_default().push((item.enabled, patch));
         }
         let [archive, index, parent] = files;
-        check(index.metadata()?.len() == self.index_len as u64 && parent.metadata()?.len() == self.parent_len as u64)?;
+        let stock = bundle.records.is_empty();
+        let index_check = check_index(index, FILES[1], self.index_len, self.index_digest, stock)?;
+        let parent_check = check_index(parent, FILES[2], self.parent_len, self.parent_digest, stock)?;
+        let archive_check = FileCheck { name: FILES[0], len: archive.metadata()?.len() };
         let archive::Directory { size: original_size, blocks_at, hashes_at, count_at, blocks, hashes } =
             archive::Directory::load(archive, self.count, self.catalog_digest)?;
         let block_count = (blocks.len() / 16) as u64;
         let mut data = read(index, 0, self.index_len)?;
         for (at, bytes) in &bundle.records {
-            check(bytes.len() == 48 && *at <= data.len() - 48)?;
+            index_check.require(bytes.len() == 48 && *at <= data.len() - 48, format_args!("backup record at {at}"))?;
             data[*at..*at + 48].copy_from_slice(bytes);
         }
-        check(sha256_hex(&data) == self.index_digest)?;
+        let scope = if stock { "stock index" } else { "stock index reconstructed from backup records" };
+        index_check.digest(scope, &sha256_hex(&data), self.index_digest)?;
         let old_key = Sha1::digest(&data);
         let mut original = Vec::new();
         let mut tail = Vec::new();
@@ -115,21 +141,46 @@ impl Layout<'_> {
             let entry = &data[at..at + 56];
             let size = u64::from_le_bytes(entry[16..24].try_into().unwrap());
             let packed_len = u64::from_le_bytes(entry[24..32].try_into().unwrap());
-            check(entry[4..8] == 5u32.to_le_bytes() && size <= MAX_TABLE as u64 && packed_len <= MAX_TABLE as u64)?;
-            let slot = hashes.as_chunks::<32>().0.iter().find(|h| h[4..24] == entry[32..52]).ok_or_else(changed)?;
+            index_check.require(
+                entry[4..8] == 5u32.to_le_bytes() && size <= MAX_TABLE as u64 && packed_len <= MAX_TABLE as u64,
+                format_args!("{name} compression or size"),
+            )?;
+            let slot = hashes
+                .as_chunks::<32>()
+                .0
+                .iter()
+                .find(|h| h[4..24] == entry[32..52])
+                .ok_or_else(|| archive_check.failed(format_args!("{name} missing from catalogue")))?;
             let block = u32::from_le_bytes(slot[..4].try_into().unwrap()) as usize;
-            check(block < block_count as usize && slot[24..] == entry[24..32])?;
+            archive_check.require(
+                block < block_count as usize && slot[24..] == entry[24..32],
+                format_args!("{name} catalogue entry"),
+            )?;
             let loc = &blocks[block * 16..block * 16 + 16];
-            check(loc[8..] == entry[24..32])?;
+            archive_check.require(loc[8..] == entry[24..32], format_args!("{name} block length"))?;
             let offset = u64::from_le_bytes(loc[..8].try_into().unwrap());
             let packed = read(archive, offset, packed_len as usize)?;
-            check(Sha1::digest(&packed)[..] == entry[32..52])?;
-            let stock = table::decode(&packed, size as usize)?;
+            let packed_hash = Sha1::digest(&packed);
+            if packed_hash[..] != entry[32..52] {
+                // The game index supplies only SHA-1 for the compressed data.
+                return Err(archive_check.failed(format_args!(
+                    "packed {name} at {offset}, actual SHA-1 {}, expected SHA-1 {}, actual SHA-256 {}",
+                    hex::encode(packed_hash),
+                    hex::encode(&entry[32..52]),
+                    sha256_hex(&packed)
+                )));
+            }
+            let stock = table::decode(&packed, size as usize)
+                .map_err(|_| archive_check.failed(format_args!("decompression of {name} at {offset}")))?;
             let digest = sha256_hex(&stock);
             let mut active = Vec::new();
             for (enabled, p) in patches {
-                if !p.sha256.is_empty() && !p.sha256.eq_ignore_ascii_case(&digest) {
-                    return Err(Error::Refused(format!("{name} does not match the original table used by this mod.")));
+                if !p.sha256.is_empty() {
+                    archive_check.digest(
+                        format_args!("original {name} ({} bytes)", stock.len()),
+                        &digest,
+                        &p.sha256,
+                    )?;
                 }
                 if enabled {
                     active.push(p)
@@ -184,7 +235,11 @@ impl Layout<'_> {
         let mut directory = read(parent, 0, self.parent_len)?;
         let at = self.parent_entry;
         directory[at + 32..at + 52].copy_from_slice(&old_key);
-        check(sha256_hex(&directory) == self.parent_digest)?;
+        parent_check.digest(
+            "stock index with the original ClientData link",
+            &sha256_hex(&directory),
+            self.parent_digest,
+        )?;
         let ticks = u64::from_le_bytes(directory[at + 8..at + 16].try_into().unwrap());
         let index_time = SystemTime::UNIX_EPOCH + std::time::Duration::from_nanos((ticks - 116444736000000000) * 100);
         edit(2, (at + 32) as u64, old_key.to_vec(), Sha1::digest(&data).to_vec());

@@ -5,6 +5,7 @@ import { consent } from "./plugins.js";
 export interface Info {
   status: "absent" | "enabled" | "disabled" | "interrupted" | "blocked";
   items: Installed[];
+  problem?: string;
 }
 
 interface Installed {
@@ -121,7 +122,8 @@ export function installedRows(): void {
   if (box.hidden) return;
   box.append(el("h2", "", "Client Data"));
   if (status === "blocked") {
-    box.append(el("div", "banner", "DRED can’t verify the Client Data backup. Keep the files in Patch and check the game folder in Settings."));
+    const hint = state.client_data.problem ? " See Activity for details." : "";
+    box.append(el("div", "banner", "DRED can’t verify the Client Data backup. Keep the files in Patch and check the game folder in Settings." + hint));
     return;
   }
   if (status === "interrupted") {

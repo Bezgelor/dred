@@ -8,6 +8,8 @@ mod patch_tests;
 use crate::{record::Keys, version::Version};
 pub use package::Package;
 mod archive;
+mod diagnostic;
+use diagnostic::FileCheck;
 mod layout;
 mod table;
 #[cfg(test)]
@@ -82,6 +84,8 @@ struct Bundle {
 pub struct Info {
     status: Status,
     items: Vec<Installed>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    problem: Option<String>,
 }
 #[derive(Serialize)]
 struct Installed {
@@ -94,14 +98,23 @@ struct Installed {
 }
 
 pub fn info(client: Option<&Path>, keys: &Keys) -> Info {
-    let empty = |status| Info { status, items: vec![] };
+    let empty = |status| Info { status, items: vec![], problem: None };
+    let blocked = |problem| Info { status: Status::Blocked, items: vec![], problem: Some(problem) };
     let Some(client) = client else { return empty(Status::Absent) };
-    match folder(client).and_then(|dir| installed(&dir)) {
+    let Ok(dir) = folder(client) else { return empty(Status::Blocked) };
+    match installed(&dir) {
         Ok((status, Some(bundle))) => {
             let mut items = vec![];
             for item in bundle.items {
                 let p = item.package;
-                let Ok(patch) = p.verify(keys) else { return empty(Status::Blocked) };
+                let Ok(patch) = p.verify(keys) else {
+                    // Never include a project name or error text from an unverified package.
+                    let path = backup(&dir, status);
+                    let Ok(meta) = path.symlink_metadata() else { return empty(Status::Blocked) };
+                    return blocked(
+                        FileCheck::for_path(&path, meta.len()).failed("backup release verification").to_string(),
+                    );
+                };
                 items.push(Installed {
                     project: p.release.project,
                     name: p.name,
@@ -111,9 +124,10 @@ pub fn info(client: Option<&Path>, keys: &Keys) -> Info {
                     table: patch.table,
                 });
             }
-            Info { status, items }
+            Info { status, items, problem: None }
         }
         Ok((Status::Absent, None)) => empty(Status::Absent),
+        Err(Error::Refused(message)) => blocked(message),
         _ => empty(Status::Blocked),
     }
 }
@@ -137,7 +151,9 @@ fn installed(dir: &Path) -> Result<(Status, Option<Bundle>)> {
         }
         match path.symlink_metadata() {
             Ok(meta) => {
-                check(found.0 == Status::Absent && meta.is_file() && !redirect(&meta))?;
+                let check = FileCheck::for_path(&path, meta.len());
+                check.require(found.0 == Status::Absent, "multiple backups")?;
+                check.require(meta.is_file() && !redirect(&meta), "backup file type or redirect")?;
                 found = (state, Some(transaction::read_package(&path)?));
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
@@ -193,7 +209,8 @@ fn lock_error(path: &Path, error: std::fs::TryLockError) -> Error {
 
 fn lock(path: &Path, writable: bool) -> Result<LockedFile> {
     let meta = path.symlink_metadata()?;
-    check(meta.is_file() && !redirect(&meta))?;
+    let check = FileCheck::for_path(path, meta.len());
+    check.require(meta.is_file() && !redirect(&meta), "file type or redirect")?;
     let mut options = OpenOptions::new();
     options.read(true).write(writable);
     #[cfg(windows)]
@@ -213,13 +230,16 @@ fn lock(path: &Path, writable: bool) -> Result<LockedFile> {
         // SAFETY: file owns this live handle and info is writable for the call.
         unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }
             .map_err(|e| Error::Refused(e.to_string()))?;
-        check(info.nNumberOfLinks == 1 && !redirect(&file.metadata()?))?;
+        check.require(info.nNumberOfLinks == 1 && !redirect(&file.metadata()?), "link count or redirect")?;
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
         let opened = file.metadata()?;
-        check(opened.nlink() == 1 && opened.ino() == meta.ino() && opened.dev() == meta.dev())?;
+        check.require(
+            opened.nlink() == 1 && opened.ino() == meta.ino() && opened.dev() == meta.dev(),
+            "link count or file identity",
+        )?;
         file.try_lock().map_err(|e| lock_error(path, e))?;
     }
     Ok(LockedFile(file))
@@ -324,14 +344,15 @@ fn change_with(
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     check_running()?;
     let dir = folder(client)?;
-    for path in [client, &dir] {
+    for (name, path) in [("Client64", client), ("Patch", &dir)] {
         let meta = path.symlink_metadata().map_err(|e| {
             Error::Refused(format!(
-                "Can’t open the WildStar folder {}. Choose a full installation of build 16042 in Settings. {e}",
-                path.display()
+                "Can’t open the WildStar {name} folder. Choose a full installation of build 16042 in Settings. {e}"
             ))
         })?;
-        check(meta.is_dir() && !redirect(&meta))?;
+        if !meta.is_dir() || redirect(&meta) {
+            return Err(Error::Refused(format!("Choose a regular {name} folder without a redirect.")));
+        }
     }
     let _game = lock(&client.join("WildStar64.exe"), false)?;
     let open = |name: &str| {
@@ -340,8 +361,7 @@ fn change_with(
                 return e;
             }
             Error::Refused(format!(
-                "Can’t open {name} in {}. Close WildStar and the launcher, and check that you can edit the game folder. {e}",
-                dir.display()
+                "Can’t open {name} in Patch. Close WildStar and the launcher, and check that you can edit the game folder. {e}"
             ))
         })
     };
@@ -351,7 +371,12 @@ fn change_with(
     let mut bundle = current.unwrap_or_default();
     let old = if state != Status::Absent {
         let plan = layout.plan(&mut files, &bundle, keys)?;
-        check(serde_json::to_vec(&bundle)? == plan.package)?;
+        let path = backup(&dir, state);
+        FileCheck::for_path(&path, path.symlink_metadata()?.len()).compare(
+            "backup release.json records",
+            &serde_json::to_vec(&bundle)?,
+            &plan.package,
+        )?;
         Some(plan)
     } else {
         None

@@ -112,7 +112,8 @@ function errorDialog(title: string, message: string): void {
   const box = el("dialog", "consent") as HTMLDialogElement;
   box.setAttribute("role", "alertdialog");
   box.setAttribute("aria-label", title);
-  const description = el("div", "banner text", message);
+  // Keep long checksums in Activity and its export. Preserve any recovery instructions above them.
+  const description = el("div", "banner text", message.replace(/\nClient Data check: [^\n]*/g, ""));
   description.id = `error-${document.querySelectorAll("dialog[role=alertdialog]").length}`;
   box.setAttribute("aria-describedby", description.id);
   const ok = button("OK", "btn", async () => box.close());
@@ -160,7 +161,11 @@ let tab = "Overview"; // the part of the addon page on show
 let slide = 0; // the addon in Discover's banner
 
 async function refresh(): Promise<void> {
+  const previousProblem = state.client_data.problem;
   state = await call<Overview>("overview");
+  // A damaged backup blocks the Install action before it can log a failure.
+  const problem = state.client_data.problem;
+  if (problem && problem !== previousProblem) log(problem, "err");
   // Once taken over, a folder is no longer an unmanaged result of the last scan.
   const owned = new Set(state.installed.flatMap((i) => i.folders.map((f) => f.toLowerCase())));
   folders = folders.filter((f) => !owned.has(f.name.toLowerCase()));

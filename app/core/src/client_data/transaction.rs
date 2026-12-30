@@ -27,15 +27,30 @@ fn transition(dir: &Path, from: Status, to: Status) -> Result<()> {
     sync_dir(dir)
 }
 
+fn backup_check<'a>(path: &'a Path, file: &File) -> Result<FileCheck<'a>> {
+    let check = FileCheck::for_path(path, file.metadata()?.len());
+    check.require(check.len < 140_000_000, "backup size limit")?;
+    Ok(check)
+}
+
+fn entry(zip: &mut ZipArchive<&File>, check: FileCheck<'_>, name: &str, limit: u64) -> Result<Vec<u8>> {
+    let mut buf = Vec::new();
+    zip.by_name(name)
+        .map_err(|_| check.failed(format_args!("missing or unreadable backup entry {name}")))?
+        .take(limit)
+        .read_to_end(&mut buf)
+        .map_err(|_| check.failed(format_args!("reading backup entry {name}")))?;
+    check.require((buf.len() as u64) < limit, format_args!("backup entry {name} size limit"))?;
+    Ok(buf)
+}
+
 pub(super) fn read_package(path: &Path) -> Result<Bundle> {
     let file = lock(path, false)?;
-    check(file.metadata()?.len() < 140_000_000)?;
-    let mut zip = ZipArchive::new(&*file)?;
-    let mut buf = Vec::new();
-    zip.by_name("release.json")?.take(1_048_576).read_to_end(&mut buf)?;
-    check(buf.len() < 1_048_576)?;
-    let b: Bundle = serde_json::from_slice(&buf)?;
-    check((1..=16).contains(&b.items.len()) && b.records.len() <= 16)?;
+    let check = backup_check(path, &file)?;
+    let mut zip = ZipArchive::new(&*file).map_err(|_| check.failed("backup ZIP directory"))?;
+    let buf = entry(&mut zip, check, "release.json", 1_048_576)?;
+    let b: Bundle = serde_json::from_slice(&buf).map_err(|_| check.failed("invalid backup release.json"))?;
+    check.require((1..=16).contains(&b.items.len()) && b.records.len() <= 16, "backup record count")?;
     Ok(b)
 }
 
@@ -59,23 +74,18 @@ impl Plan {
 
     fn verify_journal(&self, path: &Path) -> Result<Times> {
         let file = lock(path, false)?;
-        check(file.metadata()?.len() < 140_000_000)?;
-        let mut zip = ZipArchive::new(&*file)?;
-        let mut entry = |name: &str| -> Result<Vec<u8>> {
-            let mut buf = Vec::new();
-            zip.by_name(name)?
-                .take(if name == "original-tables" { self.original.len() as u64 + 1 } else { 1_048_576 })
-                .read_to_end(&mut buf)?;
-            Ok(buf)
-        };
-        check(entry("release.json")? == self.package)?;
-        check(entry("original-tables")? == self.original)?;
+        let check = backup_check(path, &file)?;
+        let mut zip = ZipArchive::new(&*file).map_err(|_| check.failed("backup ZIP directory"))?;
+        check.compare("backup release.json", &entry(&mut zip, check, "release.json", 1_048_576)?, &self.package)?;
+        let original = entry(&mut zip, check, "original-tables", self.original.len() as u64 + 1)?;
+        check.compare("backup original-tables", &original, &self.original)?;
         let mut records = self.size.to_le_bytes().to_vec();
         for edit in &self.edits {
             records.extend_from_slice(&edit.old);
         }
-        check(entry("records")? == records)?;
-        Ok(serde_json::from_slice(&entry("times.json")?)?)
+        check.compare("backup records", &entry(&mut zip, check, "records", 1_048_576)?, &records)?;
+        serde_json::from_slice(&entry(&mut zip, check, "times.json", 1_048_576)?)
+            .map_err(|_| check.failed("invalid backup times.json"))
     }
 
     fn save(&self, dir: &Path, files: &[LockedFile; 3], target: Status) -> Result<Times> {
@@ -103,21 +113,44 @@ impl Plan {
     fn validate(&self, files: &mut [LockedFile; 3], state: Status) -> Result<()> {
         let archive = &mut files[0];
         let len = archive.metadata()?.len();
-        check((self.size..=self.size + self.tail.len() as u64).contains(&len))?;
+        let check = FileCheck { name: FILES[0], len };
+        let end = self.size + self.tail.len() as u64;
+        match state {
+            Status::Interrupted => check.require(
+                (self.size..=end).contains(&len),
+                format_args!("interrupted archive length, expected {} to {end} bytes", self.size),
+            )?,
+            _ => {
+                let expected = if state == Status::Enabled { end } else { self.size };
+                check.require(len == expected, format_args!("archive length, expected {expected} bytes"))?;
+            }
+        }
         let n = (len - self.size) as usize;
-        check(match state {
-            Status::Enabled => n == self.tail.len(),
-            Status::Interrupted => true,
-            _ => n == 0,
-        })?;
-        check(read(archive, self.size, n)? == self.tail[..n])?;
+        check.compare(
+            format_args!("appended data at {}", self.size),
+            &read(archive, self.size, n)?,
+            &self.tail[..n],
+        )?;
         for e in &self.edits {
-            let current = read(&mut files[e.file], e.at, e.old.len())?;
-            check(match state {
-                Status::Enabled => current == e.new,
-                Status::Interrupted => current.iter().enumerate().all(|(i, b)| *b == e.old[i] || *b == e.new[i]),
-                _ => current == e.old,
-            })?;
+            let file = &mut files[e.file];
+            let current = read(file, e.at, e.old.len())?;
+            let part = FileCheck { name: FILES[e.file], len: file.metadata()?.len() };
+            if state == Status::Interrupted {
+                // An interrupted write can be any mix of the two records.
+                if let Some(i) = current.iter().enumerate().position(|(i, b)| *b != e.old[i] && *b != e.new[i]) {
+                    return Err(part.failed(format_args!(
+                        "interrupted record at {}, byte {i} differs from both original and installed bytes",
+                        e.at
+                    )));
+                }
+            } else {
+                let expected = if state == Status::Enabled { &e.new } else { &e.old };
+                part.compare(
+                    format_args!("{state:?} record at {} ({} bytes)", e.at, current.len()),
+                    &current,
+                    expected,
+                )?;
+            }
         }
         Ok(())
     }
@@ -147,7 +180,9 @@ impl Plan {
         }
         self.validate(files, if enable { Status::Enabled } else { Status::Disabled })?;
         if enable {
-            check(files[1].metadata()?.modified()? == self.index_time)?;
+            let meta = files[1].metadata()?;
+            FileCheck { name: FILES[1], len: meta.len() }
+                .require(meta.modified()? == self.index_time, "index modification time")?;
         }
         Ok(())
     }
