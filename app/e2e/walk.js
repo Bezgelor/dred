@@ -136,6 +136,7 @@ async function browse() {
   set(byId("search-kind"), "client-data", "change");
   await until("unconfigured client", () => button("#browse-rows tr[data-kind=client-data]", "Choose game folder"));
   check(browsed("Expanded Race & Class Choices")?.querySelector(".t-nat")?.textContent === "Client Data", "Client Data needs the native mod badge style and its own label");
+  check(byId("verify-client").hidden, "offered verification before choosing a game folder");
   set(byId("search-kind"), "", "change");
   await until("all kinds", () => browsed("Treasure Ledger"));
   const fits = byId("search-fits");
@@ -344,6 +345,37 @@ async function nativeMod() {
   await until("mod removed", () => !mod() && said("Removed Soft Light"));
 }
 
+// The walk has a Client64 folder but no game archive. Both entry points
+// must provide the same shareable result without copying to the real clipboard.
+async function checkDiagnostics(manual) {
+  const box = await until("diagnostics ready", () => {
+    const dialog = document.querySelector("dialog[open]");
+    const copy = dialog && within(dialog, "Copy diagnostics");
+    return copy && !copy.disabled && dialog;
+  });
+  const ok = within(box, "OK");
+  check(ok && document.activeElement === ok, "diagnostics stole focus from OK");
+  if (manual) check(box.getAttribute("aria-label") === "Verify installation", "wrong verification dialog");
+  else check(box.getAttribute("role") === "alertdialog" && box.textContent.includes("16042") && said("16042"), "missing install failure");
+  const report = box.querySelector("textarea");
+  const root = byId("client-dir").textContent.replace(/[\\/]Client64$/, "");
+  check(root && report?.readOnly && report.value.includes("16042") && report.value.includes("FAIL · ") && !report.value.includes(root), "invalid or private diagnostics");
+  let copied;
+  const previous = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  try {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async text => { copied = text; } } });
+    within(box, "Copy diagnostics").click();
+    await until("copied report", () => box.textContent.includes("Diagnostics copied"));
+    check(copied === report.value, "copied more than the report");
+  } finally {
+    if (previous) Object.defineProperty(navigator, "clipboard", previous);
+    else delete navigator.clipboard;
+  }
+  ok.click();
+  await until("diagnostics dismissed", () => !box.isConnected);
+  return copied;
+}
+
 async function clientData() {
   go("browse");
   set(byId("search-kind"), "client-data", "change");
@@ -362,11 +394,16 @@ async function clientData() {
   check((await call("overview")).client_data.status === "absent", "cancel wrote client data");
   button(data, "Install").click();
   (await confirm()).click();
-  await dismissError("16042");
+  const report = await checkDiagnostics(false);
   const failure = loadActivity().at(-1);
   const folder = byId("client-dir").textContent.replace(/[\\/]Client64$/, "");
   check(folder && failure?.text.includes("16042") && !failure.text.includes(folder), "Client Data error exposed the game folder");
   check((await call("overview")).client_data.status === "absent", "incomplete game accepted");
+  document.querySelector("[data-rail=settings]").click();
+  check(!byId("verify-client").hidden, "missing installation check");
+  byId("verify-client").click();
+  check(await checkDiagnostics(true) === report, "Settings and failure checks disagree");
+  go("browse");
   set(byId("search-kind"), "", "change");
   await until("all kinds", () => browsed("Treasure Ledger"));
 }

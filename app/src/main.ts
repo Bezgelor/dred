@@ -5,6 +5,7 @@ import { activityText, loadActivity, recentEntries, saveActivity, type Entry } f
 
 import { renderOverview } from "./overview.js";
 import * as data from "./client-data.js";
+import { addDiagnostics, verify } from "./verification.js";
 import * as plugins from "./plugins.js";
 export { $, el, button, chip, call, busy, log, show, openPage, refresh, checkApp, state, pickCategory, size, newest, channelFor, type Details, type Project, type Child };
 
@@ -108,7 +109,7 @@ async function exportLog(): Promise<void> {
   if (saved) log("Activity log exported.", "ok");
 }
 
-function errorDialog(title: string, message: string): void {
+function errorDialog(title: string, message: string, client?: string): void {
   const box = el("dialog", "consent") as HTMLDialogElement;
   box.setAttribute("role", "alertdialog");
   box.setAttribute("aria-label", title);
@@ -118,10 +119,12 @@ function errorDialog(title: string, message: string): void {
   box.setAttribute("aria-describedby", description.id);
   const ok = button("OK", "btn", async () => box.close());
   ok.autofocus = true;
-  box.append(el("div", "nm big text", title), description, el("div", "line end", ok));
+  const actions = el("div", "line end", ok);
+  box.append(el("div", "nm big text", title), description, actions);
   box.addEventListener("close", () => box.remove());
   document.body.append(box);
   box.showModal();
+  if (client) void addDiagnostics(box, actions, client, false);
 }
 
 // A failed player action needs acknowledgement. Background work only records the failure.
@@ -133,7 +136,7 @@ async function busy(b: HTMLButtonElement | null, run: () => Promise<unknown>, qu
     await run();
   } catch (e) {
     log(String(e), "err");
-    if (!quiet) errorDialog("Action failed", String(e));
+    if (!quiet) errorDialog("Action failed", String(e), e instanceof data.ClientDataError ? e.client : undefined);
     if (!quiet && from === "setup") $("setup-error").textContent = String(e);
     if (String(e).includes("could not reach the server")) setOnline(false);
   } finally {
@@ -183,6 +186,7 @@ async function refresh(): Promise<void> {
   $("server").textContent = state.server;
   $("self-update").hidden = state.self_update;
   $("client-dir").textContent = state.client_dir;
+  $("verify-client").hidden = !state.client_dir;
   $("client-warning").textContent = state.client_warning;
   $("client-warning").hidden = !state.client_warning;
   $("wsmod-settings").hidden = !state.wsmod_settings;
@@ -437,8 +441,11 @@ async function updateAll(auto: boolean): Promise<void> {
   const { done, failed } = await call<Updated>("update_all", { auto });
   if (done.length) log(`${auto ? "Updated on its own" : "Updated"}: ${done.join(", ")}.`, "ok");
   for (const f of failed) log(`Could not update ${f}`, "err");
-  if (!auto) { await plugins.updateAll(failed); await data.updateAll(failed); }
-  if (!auto && failed.length) errorDialog("Could not update", failed.join("\n\n"));
+  if (!auto) {
+    await plugins.updateAll(failed);
+    const client = await data.updateAll(failed);
+    if (failed.length) errorDialog("Could not update", failed.join("\n\n"), client);
+  }
   await refresh();
   await lookForUpdates();
 }
@@ -1391,6 +1398,10 @@ function wire(): void {
       if (p) await useFolder(p);
     }),
   );
+  $("verify-client").addEventListener("click", (e) => {
+    const client = state.client_dir;
+    if (client) void busy(e.currentTarget as HTMLButtonElement, () => verify(client));
+  });
   $("pick-client").addEventListener("click", (e) =>
     void busy(e.currentTarget as HTMLButtonElement, async () => {
       const p = await call<string | null>("plugin:dialog|open", { options: { directory: true, multiple: false, title: "The folder that holds WildStar64.exe" } });

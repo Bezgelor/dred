@@ -656,3 +656,62 @@ fn signed_table_digest_error_identifies_uncompressed_contents() {
         assert_eq!(snapshot(dir), before);
     });
 }
+
+#[test]
+fn verification_is_read_only_across_install_disable_and_recovery() {
+    packed_fixture(tempdir().unwrap().path(), 16, 128, |client, dir, layout| {
+        let verify = |state: Status| {
+            let before = snapshot(dir);
+            let journal = || fs::read(backup(dir, state)).unwrap();
+            let saved = (state != Status::Absent).then(journal);
+            let result = verify::verify_with(client, &keys(), layout);
+            assert_eq!(result.ok, state != Status::Interrupted, "{}", result.text);
+            assert!(result.text.contains(&format!("DRED backup: {state:?}")));
+            assert!(result.text.contains("blocks at") && result.text.contains("Hashes at"));
+            assert!(result.text.contains(layout.catalog_digest));
+            assert!(result.text.contains(&sha256_hex(&before[1].0)));
+            assert!(result.text.contains(&sha256_hex(&before[2].0)));
+            assert!(!result.text.contains(dir.parent().unwrap().to_str().unwrap()));
+            assert_eq!(before, snapshot(dir));
+            assert_eq!(saved, (state != Status::Absent).then(journal));
+            assert_eq!(status(client).unwrap(), state);
+        };
+        verify(Status::Absent);
+        apply(client, Action::Install, layout).unwrap();
+        verify(Status::Enabled);
+        apply(client, Action::Disable, layout).unwrap();
+        verify(Status::Disabled);
+        fs::rename(backup(dir, Status::Disabled), backup(dir, Status::Interrupted)).unwrap();
+        verify(Status::Interrupted);
+    });
+}
+
+#[test]
+fn verification_reports_missing_or_changed_files_without_paths() {
+    fixture(tempdir().unwrap().path(), |client, dir, layout| {
+        let original = snapshot(dir);
+        for (i, at) in [(0, 656), (1, 0), (2, 0)] {
+            let path = dir.join(FILES[i]);
+            let mut bytes = original[i].0.clone();
+            bytes[at] ^= 1;
+            fs::write(&path, bytes).unwrap();
+            let before = snapshot(dir);
+            let result = verify::verify_with(client, &keys(), layout);
+            assert!(!result.ok && result.text.contains(&format!("FAIL · {}", FILES[i])), "{}", result.text);
+            assert!(result.text.contains("actual SHA-256"));
+            assert_eq!(snapshot(dir), before);
+            fs::write(path, &original[i].0).unwrap();
+        }
+        fs::remove_file(dir.join(FILES[1])).unwrap();
+        let result = verify::verify_with(client, &keys(), layout);
+        assert!(!result.ok && result.text.contains("ClientData.index: missing"));
+        assert!(result.text.contains(layout.parent_digest));
+        assert!(!result.text.contains(dir.parent().unwrap().to_str().unwrap()));
+        assert!(!dir.join(FILES[1]).exists());
+        fs::write(dir.join(FILES[1]), &original[1].0).unwrap();
+        fs::write(backup(dir, Status::Enabled), b"private backup contents").unwrap();
+        let result = verify::verify_with(client, &keys(), layout);
+        assert!(!result.ok && result.text.contains("backup ZIP directory"));
+        assert!(!result.text.contains("private backup contents"));
+    });
+}

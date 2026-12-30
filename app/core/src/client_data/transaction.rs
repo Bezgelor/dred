@@ -72,7 +72,7 @@ impl Plan {
         Ok(zip.finish()?.into_inner())
     }
 
-    fn verify_journal(&self, path: &Path) -> Result<Times> {
+    pub(super) fn verify_journal(&self, path: &Path) -> Result<Times> {
         let file = lock(path, false)?;
         let check = backup_check(path, &file)?;
         let mut zip = ZipArchive::new(&*file).map_err(|_| check.failed("backup ZIP directory"))?;
@@ -110,7 +110,7 @@ impl Plan {
         Ok(times)
     }
 
-    fn validate(&self, files: &mut [LockedFile; 3], state: Status) -> Result<()> {
+    pub(super) fn validate(&self, files: &mut [LockedFile; 3], state: Status) -> Result<()> {
         let archive = &mut files[0];
         let len = archive.metadata()?.len();
         let check = FileCheck { name: FILES[0], len };

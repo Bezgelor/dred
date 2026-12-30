@@ -30,6 +30,12 @@ export async function browse(): Promise<void> {
   await pickCategory("");
 }
 
+// Carry the installation that failed through the generic action handler.
+export class ClientDataError extends Error {
+  constructor(message: string, readonly client: string) { super(message); }
+  override toString(): string { return this.message; }
+}
+
 async function change(action: Action, id: string, title: string, version: string): Promise<void> {
   const client = state.client_dir;
   if (!client) { show("settings"); return; }
@@ -46,6 +52,8 @@ async function change(action: Action, id: string, title: string, version: string
     await call("change_client_data", { action, expectedClient: client, id, version });
     const result = { install: "Installed", enable: "Enabled", disable: "Disabled", remove: "Removed", recover: "Restored original files for", update: "Updated" };
     log(result[action] + " " + title + " " + version + ".", "ok");
+  } catch (e) {
+    throw new ClientDataError(String(e), client);
   } finally {
     await refresh();
   }
@@ -103,13 +111,20 @@ export async function checkUpdates(): Promise<void> {
   }
 }
 
-export async function updateAll(failed: string[]): Promise<void> {
+export async function updateAll(failed: string[]): Promise<string | undefined> {
+  let failedClient: string | undefined;
   for (const mine of state.client_data.items) {
     const version = updateVersion(mine);
     if (!version) continue;
     try { await change("update", mine.project, mine.name, version); }
-    catch (e) { failed.push(mine.name + " · " + String(e)); }
+    catch (e) {
+      const reason = mine.name + " · " + String(e);
+      log(reason, "err");
+      failed.push(reason);
+      if (e instanceof ClientDataError) failedClient = e.client;
+    }
   }
+  return failedClient;
 }
 
 export function installedRows(): void {

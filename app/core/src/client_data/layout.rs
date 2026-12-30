@@ -91,8 +91,19 @@ impl Layout<'_> {
     }
 
     pub fn plan(&self, files: &mut [LockedFile; 3], bundle: &Bundle, keys: &Keys) -> Result<Plan> {
-        use std::collections::{BTreeMap, BTreeSet};
         check((1..=16).contains(&bundle.items.len()))?;
+        self.build_plan(files, bundle, keys, None)
+    }
+
+    // Verification has already walked the archive and may have no installed mods.
+    pub(super) fn build_plan(
+        &self,
+        files: &mut [LockedFile; 3],
+        bundle: &Bundle,
+        keys: &Keys,
+        inspected: Option<archive::Directory>,
+    ) -> Result<Plan> {
+        use std::collections::{BTreeMap, BTreeSet};
         let mut projects = BTreeSet::new();
         let mut groups = BTreeMap::<String, Vec<_>>::new();
         let mut owners = BTreeMap::new();
@@ -112,13 +123,20 @@ impl Layout<'_> {
             }
             groups.entry(patch.table.clone()).or_default().push((item.enabled, patch));
         }
+        if inspected.is_some() {
+            // Also check the packed character creation table on an unmodified client.
+            groups.entry("CharacterCreation.tbl".to_owned()).or_default();
+        }
         let [archive, index, parent] = files;
         let stock = bundle.records.is_empty();
         let index_check = check_index(index, FILES[1], self.index_len, self.index_digest, stock)?;
         let parent_check = check_index(parent, FILES[2], self.parent_len, self.parent_digest, stock)?;
         let archive_check = FileCheck { name: FILES[0], len: archive.metadata()?.len() };
-        let archive::Directory { size: original_size, blocks_at, hashes_at, count_at, blocks, hashes } =
-            archive::Directory::load(archive, self.count, self.catalog_digest)?;
+        let archive::Directory { size: original_size, blocks_at, hashes_at, count_at, blocks, hashes } = match inspected
+        {
+            Some(directory) => directory,
+            None => archive::Directory::load(archive, self.count, self.catalog_digest)?,
+        };
         let block_count = (blocks.len() / 16) as u64;
         let mut data = read(index, 0, self.index_len)?;
         for (at, bytes) in &bundle.records {

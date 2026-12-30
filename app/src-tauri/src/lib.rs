@@ -122,6 +122,20 @@ async fn overview(app: State<'_, App>) -> Answer<Overview> {
     })
 }
 
+/// No path supplied by the webview can choose which files are read.
+#[tauri::command]
+async fn verify_installation(app: State<'_, App>, expected_client: PathBuf) -> Answer<client_data::Verification> {
+    let m = app.manager.lock().await;
+    let client = m
+        .state
+        .client_dir
+        .clone()
+        .filter(|p| *p == expected_client)
+        .ok_or("The WildStar folder changed. Check Settings and try again.")?;
+    let keys = app.keys.clone();
+    tauri::async_runtime::spawn_blocking(move || client_data::verify_installation(&client, &keys)).await.map_err(text)
+}
+
 /// Only the configured installation. The displayed path is a stale-dialog check.
 #[tauri::command]
 async fn change_client_data(
@@ -132,7 +146,7 @@ async fn change_client_data(
     version: String,
 ) -> Answer<()> {
     let m = app.manager.lock().await;
-    let client = m.client().map_err(text)?;
+    let client = m.client().map_err(|_| "Check the Client64 folder in Settings. DRED needs WildStar64.exe.")?;
     if client != expected_client {
         return Err("The WildStar folder changed. Check Settings and try again.".into());
     }
@@ -508,6 +522,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             overview,
+            verify_installation,
             change_client_data,
             plugins::review_plugin,
             plugins::activate_plugin,

@@ -204,6 +204,9 @@ tr.over>td{border-bottom:0}
 .consent::backdrop{background:#0b0c0dd9}
 .consent .line{display:flex;align-items:center;gap:14px}
 .consent .end{justify-content:flex-end;gap:10px}
+.client-actions{flex-wrap:wrap}
+.diagnostics textarea{display:block;width:100%;margin-top:8px;resize:vertical;min-height:6em;max-height:35vh;padding:10px;font:13px/1.5 ui-monospace,Consolas,monospace;background:var(--iron);color:var(--parch);border:1px solid var(--line);overflow-wrap:anywhere}
+.diagnostics summary{cursor:pointer;color:var(--orange2);font-weight:600}
 .consent .t-nat{display:inline-block;white-space:nowrap}
 .consent .banner,#folders .banner,#page-body .banner{overflow-wrap:anywhere}
 .hot{background:#1c1612;border-color:var(--rust)}.hot b{color:var(--orange2)}

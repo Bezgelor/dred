@@ -90,6 +90,20 @@ Run `cargo test -p dred-app` with the GUI libraries installed for the updater te
 `e2e/upgrade.mjs` runs separately in disposable GitHub Actions jobs because it replaces installed files.
 See [Signing](../docs/SIGNING.md#the-apps-own-updates) for the release procedure.
 
+## Checking a Client Data installation
+
+Close WildStar and its launcher. In **Settings → Client folder**, choose the
+`Client64` folder you play from, then select **Verify installation**. You can
+also use **View diagnostics** and **Copy diagnostics** after a failed Client
+Data change. Keep any existing backup in place.
+
+DRED reads the archive layout and catalogue, both indexes, the character
+creation table, tables used by installed Client Data mods and the DRED backup
+if present. It checks only the data needed for these changes. It leaves game
+files untouched. The report contains file names, sizes, checksums and check
+results. It omits local paths and file contents. Review it before sharing it
+in a support thread. DRED sends nothing automatically.
+
 ## Interrupted downloads
 
 Addons, native mods, plugins, server packages and DRED installers use the same transfer code.

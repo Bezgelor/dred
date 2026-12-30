@@ -40,6 +40,16 @@ pub(super) fn catalog_digest(hashes: &[u8]) -> String {
 
 impl Directory {
     pub fn load(file: &mut File, count: u32, digest: &str) -> Result<Self> {
+        Self::inspect(file, count, digest, |_| {})
+    }
+
+    // Report only fields we actually reached, even on an unsupported layout.
+    pub fn inspect(
+        file: &mut File,
+        count: u32,
+        digest: &str,
+        mut note: impl FnMut(std::fmt::Arguments<'_>),
+    ) -> Result<Self> {
         let len = file.metadata()?.len();
         let file_check = FileCheck { name: FILES[0], len };
         file_check.require(len >= 560, "truncated KCAP header (need 560 bytes)")?;
@@ -49,6 +59,11 @@ impl Directory {
             "KCAP header",
         )?;
         let blocks_at = word(&header[536..]);
+        note(format_args!(
+            "Declared {} bytes, blocks at {blocks_at}, count {}",
+            word(&header[520..]),
+            word(&header[544..])
+        ));
         // Always read the original prefix. DRED changes the two counts
         // and EOF, possibly only partially during an interrupted write.
         let n = count as usize + 3;
@@ -57,6 +72,7 @@ impl Directory {
             blocks_capacity >= (n + 16) as u64 * 16,
             format_args!("block directory capacity at {blocks_at}"),
         )?;
+        note(format_args!("Block capacity {blocks_capacity} bytes"));
         let blocks = read(file, blocks_at, n * 16)?;
         let slots = blocks.as_chunks::<16>().0;
         file_check.require(
@@ -72,18 +88,22 @@ impl Directory {
             format_args!("CRAA header at {info_at}"),
         )?;
         let hashes_at = word(&slots[2]);
+        note(format_args!("Hashes at {hashes_at}, entries {}", u32::from_le_bytes(info[8..12].try_into().unwrap())));
         let hashes_capacity = capacity(file, hashes_at, file_check)?;
         file_check.require(
             hashes_capacity == word(&slots[2][8..]) && hashes_capacity >= (u64::from(count) + 16) * 32,
             format_args!("hash directory capacity at {hashes_at}"),
         )?;
+        note(format_args!("Hash capacity {hashes_capacity} bytes"));
         let hashes = read(file, hashes_at, count as usize * 32)?;
+        let actual = catalog_digest(&hashes);
         file_check.digest(
             format_args!("sorted catalogue ({count} entries, blocks at {blocks_at}, hashes at {hashes_at})"),
-            &catalog_digest(&hashes),
+            &actual,
             digest,
         )?;
 
+        note(format_args!("Original catalogue SHA-256 {actual}"));
         // Each original payload must occur once. Include both directories
         // in the physical walk so their spare slots cannot alias file data.
         let mut seen = vec![false; n];

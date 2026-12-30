@@ -15,6 +15,8 @@ mod table;
 #[cfg(test)]
 mod tests;
 mod transaction;
+mod verify;
+pub use verify::{verify_installation, Verification};
 
 use crate::{Error, Result};
 use layout::{read, Plan, BUILD};
@@ -322,6 +324,23 @@ fn check_running() -> Result<()> {
     }
 }
 
+fn checked_folder(client: &Path) -> Result<PathBuf> {
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    check_running()?;
+    let dir = folder(client)?;
+    for (name, path) in [("Client64", client), ("Patch", &dir)] {
+        let meta = path.symlink_metadata().map_err(|e| {
+            Error::Refused(format!(
+                "Can’t open the WildStar {name} folder. Choose a full installation of build 16042 in Settings. {e}"
+            ))
+        })?;
+        if !meta.is_dir() || redirect(&meta) {
+            return Err(Error::Refused(format!("Choose a regular {name} folder without a redirect.")));
+        }
+    }
+    Ok(dir)
+}
+
 pub fn change(
     client: &Path,
     action: Action,
@@ -341,19 +360,7 @@ fn change_with(
     incoming: Option<Package>,
     keys: &Keys,
 ) -> Result<()> {
-    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
-    check_running()?;
-    let dir = folder(client)?;
-    for (name, path) in [("Client64", client), ("Patch", &dir)] {
-        let meta = path.symlink_metadata().map_err(|e| {
-            Error::Refused(format!(
-                "Can’t open the WildStar {name} folder. Choose a full installation of build 16042 in Settings. {e}"
-            ))
-        })?;
-        if !meta.is_dir() || redirect(&meta) {
-            return Err(Error::Refused(format!("Choose a regular {name} folder without a redirect.")));
-        }
-    }
+    let dir = checked_folder(client)?;
     let _game = lock(&client.join("WildStar64.exe"), false)?;
     let open = |name: &str| {
         lock(&dir.join(name), true).map_err(|e| {
