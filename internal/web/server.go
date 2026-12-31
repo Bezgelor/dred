@@ -142,7 +142,7 @@ func (s *Server) parseTemplates() error {
 		"markdown":       renderMarkdown,
 		"buildLogPath":   buildLogPath,
 		"assets":         assetsVersion,
-		"websiteVersion": func() string { return websiteNotes[0].Version },
+		"websiteVersion": websiteVersion,
 		"bytes":          humanBytes,
 		"count":          humanCount,
 		"join":           strings.Join,

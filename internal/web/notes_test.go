@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"dred/internal/catalog"
-
 	"dred/internal/config"
 )
 
@@ -21,7 +20,7 @@ func TestReleaseNotes(t *testing.T) {
 	for _, path := range []string{"/", "/projects", "/get", "/release-notes"} {
 		r, body := b.get(path)
 		_, footer, ok := strings.Cut(body, "<footer>")
-		if r.StatusCode != http.StatusOK || !ok || !strings.Contains(footer, `href="/release-notes"`) || !strings.Contains(footer, "Website "+websiteNotes[0].Version) {
+		if r.StatusCode != http.StatusOK || !ok || !strings.Contains(footer, `href="/release-notes"`) || !strings.Contains(footer, "Website "+websiteVersion()) {
 			t.Errorf("%s lacks the website version or release notes link", path)
 		}
 	}
@@ -178,9 +177,19 @@ func TestReleaseNotes(t *testing.T) {
 	put("DRED_0.2.8_linux_amd64.AppImage", "linux")
 	put("downloads.json", `{"version":"0.2.8","platforms":{"windows-x86_64":{"url":"/app/DRED_0.2.8_windows_x64-setup.exe"},"linux-x86_64":{"url":"/app/DRED_0.2.8_linux_amd64.AppImage"}}}`)
 	_, body = b.get("/release-notes?product=desktop")
-	for _, want := range []string{`id="desktop-0.2.8"`, "Language packs for WildStar", "return to English", `id="desktop-0.2.7"`} {
+	for _, want := range []string{`id="desktop-0.2.8"`, "Language packs for WildStar", "English as the base language", "return to English", `id="desktop-0.2.7"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("desktop 0.2.8 notes missing %q", want)
+		}
+	}
+
+	_, body = b.get("/release-notes")
+	// Same-day releases must stay in publication order across both products.
+	for _, anchor := range []string{"desktop-0.2.8", "website-0.2.19", "website-0.2.18", "desktop-0.2.7", "website-0.2.17"} {
+		var found bool
+		_, body, found = strings.Cut(body, `<article id="`+anchor+`">`)
+		if !found {
+			t.Fatalf("missing or out of order in combined history: %s", anchor)
 		}
 	}
 
@@ -208,23 +217,24 @@ func TestReleaseNotes(t *testing.T) {
 }
 
 func TestReleaseHistory(t *testing.T) {
-	for product, notes := range map[string][]releaseNote{"Website": websiteNotes, "Desktop": desktopNotes} {
-		if len(notes) == 0 {
-			t.Fatalf("%s has no releases", product)
+	previous := make(map[string]catalog.Version)
+	for i, n := range releaseHistory {
+		v, err := catalog.ParseVersion(n.Version)
+		if err != nil || (n.Product != "Website" && n.Product != "Desktop") {
+			t.Fatalf("invalid release %q %q", n.Product, n.Version)
 		}
-		var previous catalog.Version
-		for i, n := range notes {
-			v, err := catalog.ParseVersion(n.Version)
-			if err != nil || n.Product != product {
-				t.Fatalf("invalid %s release %q", product, n.Version)
-			}
-			if _, err := time.Parse(time.DateOnly, n.Date); err != nil {
-				t.Fatal(err)
-			}
-			if i > 0 && (previous.Compare(v) <= 0 || notes[i-1].Date < n.Date) {
-				t.Errorf("%s releases must be newest first, check %s", product, n.Version)
-			}
-			previous = v
+		if _, err := time.Parse(time.DateOnly, n.Date); err != nil {
+			t.Fatal(err)
 		}
+		if i > 0 && releaseHistory[i-1].Date < n.Date {
+			t.Errorf("release dates must be newest first, check %s", n.Anchor())
+		}
+		if last, ok := previous[n.Product]; ok && last.Compare(v) <= 0 {
+			t.Errorf("versions must be newest first, check %s", n.Anchor())
+		}
+		previous[n.Product] = v
+	}
+	if len(previous) != 2 {
+		t.Error("history must include website and desktop releases")
 	}
 }
