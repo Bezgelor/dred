@@ -3,15 +3,15 @@
 How dred.bezgelor.com is set up, from an empty server to nightly backups. The files it uses are in `deploy/`. For another
 DRED, change the host names in `deploy/Caddyfile`, `deploy/dred.json` and `deploy/forgejo.ini`.
 
-DRED has a server to itself (decided by Kaihanga, 2026-12-19), and its PostgreSQL runs on it. It takes files from strangers and holds
-the signing key, so trouble there must not reach a game server, or the other way round.
+DRED and FCON share Caddy and a local PostgreSQL server. They use separate system accounts, database roles and
+databases. Keep game servers on a separate host because DRED accepts uploads and holds the signing key.
 
 | | |
 |---|---|
 | Server | 4 vCPU, 8 GB of memory, 80 GB of disk, Debian 13 |
 | Open ports | 22 (administration, and Git later), 80 and 443 |
-| Runs | Caddy, DRED, its signing service, PostgreSQL, ClamAV, and Forgejo from step 8 on |
-| **No host snapshots or image backups** | They would copy the signing key off the server ([SIGNING.md](SIGNING.md)). Step 7 backs up everything but the key |
+| Runs | Caddy, DRED, its signing service, PostgreSQL, ClamAV, FCON, and Forgejo (from step 8) |
+| **No host snapshots or image backups** | They would copy the signing key off the server ([SIGNING.md](SIGNING.md)). Step 7 covers DRED and Forgejo. FCON needs its own backup. |
 
 Run the commands as root, in a copy of this repository on the server.
 
@@ -87,12 +87,17 @@ contacts. Leave `open_uploads` off to restrict publishing to staff.
 
 ## 6. Start it
 
+For a fresh installation, omit the forge block until step 8. Keep the `fcon.bezgelor.com` block only on a host
+that also serves FCON on `127.0.0.1:4680`. On an existing host, compare the template with the live file and
+preserve all active sites before reloading Caddy.
+
 ```sh
 freshclam || systemctl status clamav-freshclam     # the first virus definitions; the service may have them already
 systemctl disable --now clamav-freshclam-once.timer clamav-freshclam-once.service 2>/dev/null || true   # a second updater on some Debian versions; the two clash
 systemctl enable --now dred
-cp deploy/Caddyfile /etc/caddy/Caddyfile           # without the git block until step 8
-systemctl reload caddy
+caddy validate --config deploy/Caddyfile &&
+  cp deploy/Caddyfile /etc/caddy/Caddyfile &&
+  systemctl reload caddy
 curl -fsS https://dred.bezgelor.com/healthz
 ```
 

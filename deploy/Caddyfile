@@ -9,3 +9,13 @@ git.dred.bezgelor.com {
 	header Strict-Transport-Security "max-age=31536000"
 	reverse_proxy 127.0.0.1:3000
 }
+
+fcon.bezgelor.com {
+	# A live run is sent line by line, so nothing may hold it back to compress it.
+	@whole not path /api/v1/runs/*/live
+	encode @whole zstd gzip
+	reverse_proxy 127.0.0.1:4680 {
+		# A restart takes a second or two. Visitors wait instead of seeing an error.
+		lb_try_duration 10s
+	}
+}
