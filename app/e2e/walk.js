@@ -50,7 +50,7 @@ async function firstStart() {
     await picture("wrong-folder");
     (await until("addons folder found", () => button("#folder-rows", "Use"))).click();
     await until("optional client", () => !next.disabled && !byId("setup-error").textContent);
-    check(later.hidden, "Choose later stayed after the choice");
+    check(later.hidden && !localStorage.getItem("addons-later"), "Choose later stayed after the choice");
     button("#client-rows", "Use").click();
     await until("client", () => byId("client-dir").textContent.endsWith("Client64"));
     check(byId("client-warning").hidden && byId("wsmod-settings").hidden, "writable client should not need approval");

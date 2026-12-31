@@ -1197,6 +1197,7 @@ async function useFolder(path: string): Promise<void> {
   const first = !state.addons_dir;
   const leaving = state.addons_dir && state.addons_dir !== path && state.installed.length;
   await chooseLocation("addons", path);
+  localStorage.removeItem("addons-later");
   if (state.addons_dir !== path) folders = [];
   log(leaving ? `Using ${path}. The addons in the old folder are no longer tracked; their files are untouched.` : `Using ${path}.`, "ok");
   await refresh();
