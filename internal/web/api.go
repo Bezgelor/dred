@@ -72,6 +72,7 @@ type apiFile struct {
 }
 
 type apiRelease struct {
+	LanguagePack    bool                 `json:"language_pack,omitempty"`
 	MinDred         string               `json:"min_dred,omitempty"`
 	Project         string               `json:"project"`
 	Version         string               `json:"version"`
@@ -131,7 +132,7 @@ func (s *Server) toAPIProject(p catalog.Project, full bool) apiProject {
 }
 
 func (s *Server) toAPIRelease(ctx context.Context, r catalog.Release) apiRelease {
-	a := apiRelease{MinDred: r.MinDred, Project: r.ProjectID, Version: r.Version.String(), Channel: r.Channel, State: r.State, WithdrawnReason: r.WithdrawnReason, SourceURL: r.SourceURL,
+	a := apiRelease{LanguagePack: r.LanguagePack(), MinDred: r.MinDred, Project: r.ProjectID, Version: r.Version.String(), Channel: r.Channel, State: r.State, WithdrawnReason: r.WithdrawnReason, SourceURL: r.SourceURL,
 		APIVersions: r.APIVersions, Bezgelor: r.Bezgelor, Dependencies: r.Dependencies, Changelog: r.Changelog,
 		PublishedAt: r.PublishedAt, Downloads: r.Downloads}
 	a.ClientBuild, a.FolderSHA256 = r.ClientBuild, r.FolderSHA256

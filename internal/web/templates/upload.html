@@ -3,9 +3,13 @@
 <h1>{{if .D.Confirm}}Confirm {{.D.Channel}} release{{else}}Upload a release{{end}}</h1>
 {{$data := eq .D.P.Kind "client-data"}}
 {{if $data}}
+<p>DRED detects the subtype from your file. Staff review every release.</p>
+<h3>Language Pack</h3>
+<p>Upload your UTF-8 dictionary as JSON or a gzip-compressed .dat file, up to 16 MiB. Use text IDs from the English client, for example <code>{"123":"Hola"}</code>. Include only translations you can publish. Leave out installers, ZIP files and original game files.</p>
+<h3>Table Patch</h3>
 <p>Compare an original WildStar build 16042 table with your edited copy using <a href="https://github.com/Bezgelor/dred/blob/main/docs/CLIENT-DATA.md">dred-tbl</a>. Upload only the resulting JSON patch. Keep both game files on your computer.</p>
 <pre><code>dred-tbl Original.tbl Edited.tbl patch.json</code></pre>
-<p>One table per project, 1–64 row changes, up to 16 KiB. List compatible servers in the Overview. Staff review every release.</p>
+<p>One table per project, 1–64 row changes, up to 16 KiB. List compatible servers in the Overview.</p>
 <details><summary>Character creation changes</summary><p>Clone stock templates and change only raceId. Use new IDs from 700 to 763. Keep existing mappings in updates and check that your server supports these IDs. Format 1 patches still work.</p></details>
 {{else if not .D.Confirm}}
 <p class="by" style="margin-top:4px">Choose a zip up to {{.D.MaxMB}} MB. Each addon folder needs its own toc.xml. DRED reads the version from the main folder. An optional dred.json identifies that folder and can specify the channel and dependencies. First releases and uploads from new authors wait for review.</p>
@@ -23,7 +27,7 @@
   <p data-reselect>Choose the same zip again to confirm.</p>
   {{end}}
   {{if $data}}
-  <label for="file">Client Data (.json)</label><input id="file" name="file" type="file" accept=".json,application/json" required>
+  <label for="file">Client Data (.json or .dat)</label><input id="file" name="file" type="file" accept=".json,.dat,application/json,application/gzip" required>
   <label for="version">Version</label><input id="version" name="version" value="{{.D.Expected}}" placeholder="1.0.0" required>
   {{else}}
   <label for="file">Zip</label><input id="file" name="file" type="file" accept=".zip,application/zip" required>

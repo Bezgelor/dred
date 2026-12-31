@@ -323,7 +323,13 @@ func (s *Server) uploadRelease(w http.ResponseWriter, r *http.Request) {
 	}
 	limit := int64(s.cfg.MaxUploadMB) << 20
 	if p.Kind == catalog.KindClientData {
-		limit = recipeLimit
+		limit = min(limit, languageLimit)
+		select {
+		case s.recipeSlots <- struct{}{}:
+			defer func() { <-s.recipeSlots }()
+		case <-r.Context().Done():
+			return
+		}
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit+1<<20)
 	if err := r.ParseMultipartForm(1 << 20); err != nil {
@@ -363,8 +369,8 @@ func (s *Server) uploadRelease(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	if p.Kind == catalog.KindClientData && len(data) > recipeLimit {
-		fail(http.StatusRequestEntityTooLarge, "Choose a JSON file up to 16 KiB.")
+	if p.Kind == catalog.KindClientData && int64(len(data)) > limit {
+		fail(http.StatusRequestEntityTooLarge, fmt.Sprintf("Choose a Client Data file up to %d MiB.", limit>>20))
 		return
 	}
 	if int64(len(data)) > limit {
@@ -382,7 +388,18 @@ func (s *Server) uploadRelease(w http.ResponseWriter, r *http.Request) {
 			fail(http.StatusUnprocessableEntity, err.Error())
 			return
 		}
-		rel.Checks = catalog.CheckedRecipe
+
+		previous, errRead := s.store.Releases(r.Context(), p.ID, false)
+		if errRead != nil {
+			s.serverError(w, r, errRead)
+			return
+		}
+		for _, release := range previous {
+			if (release.State == catalog.ReleasePublished || release.State == catalog.ReleaseHeld) && release.LanguagePack() != rel.LanguagePack() {
+				fail(http.StatusUnprocessableEntity, "Use a separate project for each Client Data subtype. This project already has a different type of release.")
+				return
+			}
+		}
 		rel, refused, err = s.storeRelease(r.Context(), p, viewerFrom(r).User.ID, s.clientAddr(r), in, rel, nil, review)
 	} else {
 		var m addonzip.Manifest

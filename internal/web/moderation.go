@@ -488,6 +488,9 @@ func reviewChecks(c catalog.UploadChecks) []reviewCheck {
 	case c&catalog.CheckedNative != 0:
 		add("Native build file list", "Passed")
 		add("Native source changes", "Review")
+	case c&catalog.CheckedLanguage != 0:
+		add("Language dictionary format", "Passed")
+		add("Translated text", "Review")
 	case c&catalog.CheckedRecipe != 0:
 		add("Client Data patch format", "Passed")
 		add("Proposed changes", "Review")

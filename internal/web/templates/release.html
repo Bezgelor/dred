@@ -16,7 +16,7 @@
     {{range $r.Dependencies}}<tr><td><a href="/p/{{.ProjectID}}">{{.ProjectID}}</a></td><td>{{.Version}}</td><td>{{.Type}}</td></tr>{{end}}</table>{{end}}
 </div>
 <aside class="side">
-  {{if eq $p.Kind "client-data"}}<h3>Client Data</h3><p>WildStar build {{$r.ClientBuild}} · DRED {{$r.MinDred}} or newer. <a href="/p/{{$p.ID}}">Review in DRED</a></p>{{else if $r.MinDred}}<h3>DRED Plugin</h3><p>Requires <a href="/get">DRED {{$r.MinDred}} or newer</a>. <a href="/p/{{$p.ID}}">Review in DRED</a></p>{{else if and (eq $r.State "published") (not $p.ArchivedAddon)}}<a class="btn big" href="/p/{{$p.ID}}/v/{{$r.Version}}/download">Download</a>{{end}}
+  {{if eq $p.Kind "client-data"}}<h3>Client Data · {{if $r.LanguagePack}}Language Pack{{else}}Table Patch{{end}}</h3><p>WildStar build {{$r.ClientBuild}} · DRED {{$r.MinDred}} or newer. <a href="/p/{{$p.ID}}">Review in DRED</a></p>{{else if $r.MinDred}}<h3>DRED Plugin</h3><p>Requires <a href="/get">DRED {{$r.MinDred}} or newer</a>. <a href="/p/{{$p.ID}}">Review in DRED</a></p>{{else if and (eq $r.State "published") (not $p.ArchivedAddon)}}<a class="btn big" href="/p/{{$p.ID}}/v/{{$r.Version}}/download">Download</a>{{end}}
   <h3>Release</h3>
   <div class="card">
     <div class="kv">Version<b>{{$r.Version}}</b></div>

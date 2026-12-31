@@ -24,7 +24,7 @@
 </div>
 <div>
   <nav class="tabs" aria-label="On this page"><a href="#description">Overview</a>{{if .D.Shots}}<a href="#screenshots">Gallery</a>{{end}}<a href="#versions">Versions</a>{{if .D.Relations}}<a href="#relations">Relations</a>{{end}}{{if .D.Team}}<a href="#team">{{if eq (len .D.Team) 1}}Author{{else}}Team{{end}}</a>{{end}}</nav>
-  {{if eq $p.Kind "client-data"}}<p class="banner">Client Data changes local game files for every launch from the selected game folder. Check server compatibility before installing. DRED can restore game files, but existing characters may still need the change.</p>{{end}}
+  {{if eq $p.Kind "client-data"}}<p class="banner">{{if and .D.Current .D.Current.LanguagePack}}<strong>Language Pack</strong> · Changes English text in this game folder. Select English in WildStar. Disable the pack to restore the original text.{{else}}Client Data changes local game files for every launch from the selected game folder. Check server compatibility before installing. DRED can restore game files, but existing characters may still need the change.{{end}}</p>{{end}}
   <h2 id="description">Overview</h2>
   <div class="prose overview">{{with markdown $p.Description}}{{.}}{{else}}<p class="by">No description.</p>{{end}}</div>
   {{if .D.Shots}}<h2 id="screenshots">Gallery</h2>

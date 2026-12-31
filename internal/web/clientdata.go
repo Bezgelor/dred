@@ -45,7 +45,7 @@ func packageRecipe(p catalog.Project, in *publishInput) (catalog.Release, []stri
 	if err != nil || !in.Channel.Valid() {
 		return rel, nil, errors.New("Choose a channel and enter a version such as 1.0.0.")
 	}
-	recipe, review, err := parseRecipe(in.Data)
+	recipe, review, err := parseClientData(in.Data)
 	if err != nil {
 		return rel, nil, err
 	}
@@ -67,7 +67,13 @@ func packageRecipe(p catalog.Project, in *publishInput) (catalog.Release, []stri
 	if err = enc.Encode(body); err != nil {
 		return rel, nil, err
 	}
-	if manifest.Len() > 24<<10 {
+	plainLimit, zipLimit, minimum := 24<<10, 24<<10, clientDataMin
+	checks := catalog.CheckedRecipe
+	if _, ok := recipe.(languagePack); ok {
+		plainLimit, zipLimit, minimum = manifestLimit, languageLimit, languageMin
+		checks |= catalog.CheckedLanguage
+	}
+	if manifest.Len() > plainLimit {
 		return rel, nil, errors.New("The release manifest is too large. Split the changes into smaller projects.")
 	}
 	if _, err = entry.Write(manifest.Bytes()); err != nil {
@@ -76,11 +82,11 @@ func packageRecipe(p catalog.Project, in *publishInput) (catalog.Release, []stri
 	if err = w.Close(); err != nil {
 		return rel, nil, err
 	}
-	if buf.Len() > 24<<10 {
+	if buf.Len() > zipLimit {
 		return rel, nil, errors.New("The packaged patch is too large. Split the changes into smaller projects.")
 	}
 	in.Data = buf.Bytes()
-	rel = catalog.Release{ProjectID: p.ID, Version: v, Channel: in.Channel, ClientBuild: 16042, MinDred: clientDataMin, FileName: p.ID + "-" + v.String() + ".zip"}
+	rel = catalog.Release{ProjectID: p.ID, Version: v, Channel: in.Channel, ClientBuild: 16042, MinDred: minimum, Checks: checks, FileName: p.ID + "-" + v.String() + ".zip"}
 	return rel, []string{review}, nil
 }
 
