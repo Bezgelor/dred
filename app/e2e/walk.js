@@ -28,6 +28,12 @@ async function firstStart() {
     await picture("intro");
     next.click();
     check(next.disabled, "setup skipped the Addons folder");
+    const later = byId("setup-later");
+    check(!later.hidden, "a player without an Addons folder is stuck");
+    later.click();
+    check(later.hidden && !next.disabled && byId("setup-title").textContent.includes("updates"), "Choose later did not go on");
+    byId("setup-back").click();
+    check(next.disabled && !(await call("overview")).addons_dir, "Choose later chose a folder");
     await until("both folders detected", () => button("#folder-rows", "Use") && button("#client-rows", "Use"));
     await picture("found-folders");
     set(byId("folder-path"), "relative", "input");
@@ -44,6 +50,7 @@ async function firstStart() {
     await picture("wrong-folder");
     (await until("addons folder found", () => button("#folder-rows", "Use"))).click();
     await until("optional client", () => !next.disabled && !byId("setup-error").textContent);
+    check(later.hidden, "Choose later stayed after the choice");
     button("#client-rows", "Use").click();
     await until("client", () => byId("client-dir").textContent.endsWith("Client64"));
     check(byId("client-warning").hidden && byId("wsmod-settings").hidden, "writable client should not need approval");

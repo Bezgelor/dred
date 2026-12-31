@@ -1205,6 +1205,7 @@ async function useFolder(path: string): Promise<void> {
   if (from === "setup") {
     $("setup-error").textContent = "";
     ($("setup-next") as HTMLButtonElement).disabled = false;
+    $("setup-later").hidden = true;
     return;
   }
   await scan();
@@ -1283,6 +1284,8 @@ function setup(at: number): void {
   const next = $("setup-next") as HTMLButtonElement;
   next.textContent = ["Get started", "Next", "Next", "Finish"][step];
   next.disabled = step === 1 && (!state.addons_dir || !!state.addons_warning);
+  // A player who has never started the game has no Addons folder yet. A plugin may be what installs it.
+  $("setup-later").hidden = step !== 1 || !!state.addons_dir;
   if (step === 1) folderWarning("addons", state.addons_warning);
   document.querySelectorAll(".steps li").forEach((item, i) => item.setAttribute("aria-current", i === step ? "step" : "false"));
   $("setup-title").focus();
@@ -1299,12 +1302,14 @@ async function finishSetup(): Promise<void> {
   await startSession();
 }
 
+let started = false;
 async function startSession(): Promise<void> {
+  started = true;
   // Each on its own: a start without the network must not stop the later checks.
   void busy(null, openAsked);
-  await busy(null, scan, true);
+  if (state.addons_dir) await busy(null, scan, true);
   if (from === "installed") welcome();
-  await busy(null, syncAddons, true);
+  if (state.addons_dir) await busy(null, syncAddons, true);
   await busy(null, checkUpdates, true);
 }
 
@@ -1346,6 +1351,10 @@ function wire(): void {
     await refresh();
   });
   $("setup-back").addEventListener("click", () => setup(step - 1));
+  $("setup-later").addEventListener("click", () => {
+    localStorage.setItem("addons-later", "1");
+    setup(step + 1);
+  });
   $("setup-next").addEventListener("click", () => {
     if (step === 0) localStorage.setItem("setup-pending", "1");
     if (step < steps.length - 1) setup(step + 1);
@@ -1416,9 +1425,9 @@ function wire(): void {
 }
 
 // The website's Install button: show that addon's page. Installing stays a click.
-// A player with no addons folder yet chooses that first; the link waits.
+// The link waits until setup is finished.
 async function openAsked(): Promise<void> {
-  if (!state.addons_dir || from === "setup") return;
+  if (!started || from === "setup") return;
   const id = await call<string | null>("take_asked");
   if (id) await openPage(id);
 }
@@ -1434,7 +1443,7 @@ window.addEventListener("DOMContentLoaded", () => {
   void busy(null, async () => {
     await refresh();
     if (state.addons_warning) setup(1);
-    else if (!state.addons_dir) setup(0);
+    else if (!state.addons_dir && !localStorage.getItem("addons-later")) setup(0);
     else if (localStorage.getItem("setup-pending")) setup(1);
     else await startSession();
   });
@@ -1448,7 +1457,7 @@ window.addEventListener("DOMContentLoaded", () => {
     }
     if (state.addons_dir && !state.addons_warning) void busy(null, syncAddons, true);
     const every = state.prefs.check_hours * 3_600_000;
-    if (!every || !state.addons_dir || state.addons_warning || !checked || Date.now() - checked < every) return;
+    if (!every || !started || state.addons_warning || !checked || Date.now() - checked < every) return;
     void busy(null, checkUpdates, true);
     void checkApp();
   }, 60_000);
