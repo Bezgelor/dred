@@ -638,11 +638,13 @@ styling is DRED's own.
   addon's page sends players to its Discord instead (Kaihanga, 2026-12-19).
   A website "Install" button opens the app through a `dred://install/<project id>` link. The link only shows that
   addon's page, in the running app if there is one (a second start hands it over and exits); installing stays a click.
-  A link whose id is not a project id is ignored. A player who has not chosen an addons folder does that first. The
+  A link whose id is not a project id is ignored. The link waits until setup is finished. The
   app registers the scheme for the player each time it starts, as an AppImage has no installer to do it. Web addresses on an addon's page open in the
   system browser, https and http only.
 * **First launch** (Kaihanga, 2026-12-21) welcomes the player, asks for the Addons folder and optional client
   folder, offers the update interval and automatic installation choices, then points to Settings for more.
+  A player who has never started the game has no Addons folder yet and can choose it later: plugins work without
+  it, and My Addons keeps asking for it.
   A link from the website waits until setup is finished.
 * **Activity** shows the 40 most recent entries with the local date and time on the left, newest first.
   **Export log** saves the last 24 hours across launches as a text file with UTC timestamps, including automatic
