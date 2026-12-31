@@ -6,6 +6,7 @@ use sha1::{Digest, Sha1};
 
 #[derive(Clone, Copy)]
 pub(super) struct Layout<'a> {
+    pub english: language::Profile<'a>,
     pub count: u32,
     pub index_len: usize,
     pub db: usize,
@@ -17,6 +18,7 @@ pub(super) struct Layout<'a> {
 }
 
 pub(super) const BUILD: Layout = Layout {
+    english: language::ENGLISH,
     count: 115003,
     index_len: 12_435_112,
     db: 8_582_912,
@@ -68,6 +70,7 @@ pub(super) struct Plan {
     pub size: u64,
     pub original: Vec<u8>,
     pub tail: Vec<u8>,
+    pub english: Option<language::Append>,
     pub edits: Vec<Edit>,
     pub index_time: SystemTime,
 }
@@ -90,7 +93,7 @@ impl Layout<'_> {
         Err(Error::Refused(format!("{name} is not in the build 16042 DB directory.")))
     }
 
-    pub fn plan(&self, files: &mut [LockedFile; 3], bundle: &Bundle, keys: &Keys) -> Result<Plan> {
+    pub fn plan(&self, files: &mut [LockedFile], bundle: &Bundle, keys: &Keys) -> Result<Plan> {
         check((1..=16).contains(&bundle.items.len()))?;
         self.build_plan(files, bundle, keys, None)
     }
@@ -98,7 +101,7 @@ impl Layout<'_> {
     // Verification has already walked the archive and may have no installed mods.
     pub(super) fn build_plan(
         &self,
-        files: &mut [LockedFile; 3],
+        files: &mut [LockedFile],
         bundle: &Bundle,
         keys: &Keys,
         inspected: Option<archive::Directory>,
@@ -107,10 +110,22 @@ impl Layout<'_> {
         let mut projects = BTreeSet::new();
         let mut groups = BTreeMap::<String, Vec<_>>::new();
         let mut owners = BTreeMap::new();
+        let mut dictionary = None;
         for item in &bundle.items {
             let p = &item.package;
-            let patch = p.verify(keys)?;
             check(projects.insert(&p.release.project))?;
+            let patch = match p.verify(keys)? {
+                Verified::Table(patch) => patch,
+                Verified::Language(d) => {
+                    if dictionary.is_some() {
+                        return Err(Error::Refused(
+                            "Remove the installed language pack before installing another.".into(),
+                        ));
+                    }
+                    dictionary = Some((item.enabled, d));
+                    continue;
+                }
+            };
             if item.enabled {
                 for c in &patch.changes {
                     if let Some(other) = owners.insert((patch.table.clone(), c.id), &p.release.project) {
@@ -127,7 +142,7 @@ impl Layout<'_> {
             // Also check the packed character creation table on an unmodified client.
             groups.entry("CharacterCreation.tbl".to_owned()).or_default();
         }
-        let [archive, index, parent] = files;
+        let [archive, index, parent, rest @ ..] = files else { return Err(changed()) };
         let stock = bundle.records.is_empty();
         let index_check = check_index(index, FILES[1], self.index_len, self.index_digest, stock)?;
         let parent_check = check_index(parent, FILES[2], self.parent_len, self.parent_digest, stock)?;
@@ -239,9 +254,9 @@ impl Layout<'_> {
         struct Saved<'a> {
             items: &'a [Item],
             records: Vec<(usize, Vec<u8>)>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            language: Option<language::Record>,
         }
-        let package = serde_json::to_vec(&Saved { items: &bundle.items, records })?;
-        check(package.len() < 1_048_576)?;
         edit(
             0,
             0x208,
@@ -253,6 +268,17 @@ impl Layout<'_> {
         let mut directory = read(parent, 0, self.parent_len)?;
         let at = self.parent_entry;
         directory[at + 32..at + 52].copy_from_slice(&old_key);
+        edit(2, (at + 32) as u64, old_key.to_vec(), Sha1::digest(&data).to_vec());
+        let mut english = None;
+        let mut record = None;
+        if dictionary.is_some() || bundle.language.is_some() {
+            let (append, saved) =
+                self.english.plan(rest, &mut directory, bundle.language.as_ref(), dictionary, &mut edits)?;
+            english = append;
+            record = saved;
+        }
+        let package = serde_json::to_vec(&Saved { items: &bundle.items, records, language: record })?;
+        check(package.len() < MAX_BACKUP_JSON as usize)?;
         parent_check.digest(
             "stock index with the original ClientData link",
             &sha256_hex(&directory),
@@ -260,7 +286,6 @@ impl Layout<'_> {
         )?;
         let ticks = u64::from_le_bytes(directory[at + 8..at + 16].try_into().unwrap());
         let index_time = SystemTime::UNIX_EPOCH + std::time::Duration::from_nanos((ticks - 116444736000000000) * 100);
-        edit(2, (at + 32) as u64, old_key.to_vec(), Sha1::digest(&data).to_vec());
-        Ok(Plan { package, size: original_size, original, tail, edits, index_time })
+        Ok(Plan { package, size: original_size, original, tail, edits, index_time, english })
     }
 }

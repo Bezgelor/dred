@@ -85,13 +85,21 @@ fn inspect(client: &Path, keys: &Keys, layout: &layout::Layout, text: &mut Strin
     };
     let [archive, index, parent] = FILES.map(&mut open);
     let mut archive = archive.ok_or("Cannot check ClientData.archive.")?;
+    let mut files = Vec::new();
+    if matches!(&backups,Ok((_,Some(b))) if b.language.is_some()) {
+        for name in EN_FILES {
+            files.push(open(name).ok_or("Cannot check English language files.")?);
+        }
+    }
     let directory = archive::Directory::inspect(&mut archive, layout.count, layout.catalog_digest, |line| {
         let _ = writeln!(text, "{line}");
     })
     .map_err(|e| detail(e, "Cannot read the archive directory."))?;
     text.push_str("Archive layout and original catalogue: OK\n");
-    let mut files =
-        [archive, index.ok_or("Cannot check ClientData.index.")?, parent.ok_or("Cannot check Patch.index.")?];
+    files.splice(
+        ..0,
+        [archive, index.ok_or("Cannot check ClientData.index.")?, parent.ok_or("Cannot check Patch.index.")?],
+    );
     let (state, bundle) = backups.map_err(|e| detail(e, "Check the DRED backup. Keep all backups in place."))?;
     let bundle = bundle.unwrap_or_default();
     let plan = layout

@@ -10,7 +10,18 @@ pub use package::Package;
 mod archive;
 mod diagnostic;
 use diagnostic::FileCheck;
+mod language;
 mod layout;
+use package::Verified;
+const EN_FILES: [&str; 2] = ["ClientDataEN.archive", "ClientDataEN.index"];
+const MAX_BACKUP_JSON: u64 = 24 << 20;
+fn filename(index: usize) -> &'static str {
+    if index < FILES.len() {
+        FILES[index]
+    } else {
+        EN_FILES[index - FILES.len()]
+    }
+}
 mod table;
 #[cfg(test)]
 mod tests;
@@ -81,6 +92,8 @@ struct Bundle {
     items: Vec<Item>,
     // Used only to reconstruct the stock index in memory, before checking its digest.
     records: Vec<(usize, Vec<u8>)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    language: Option<language::Record>,
 }
 #[derive(Serialize)]
 pub struct Info {
@@ -123,7 +136,14 @@ pub fn info(client: Option<&Path>, keys: &Keys) -> Info {
                     version: p.release.version,
                     channel: p.release.channel,
                     enabled: status == Status::Enabled && item.enabled,
-                    table: patch.table,
+                    table: match patch {
+                        Verified::Table(p) => p.table,
+                        Verified::Language(d) => format!(
+                            "Language Pack · English client · {} translations · {} kept in English for formatting",
+                            d.strings.len(),
+                            bundle.language.as_ref().map_or(0, |r| r.skipped)
+                        ),
+                    },
                 });
             }
             Info { status, items, problem: None }
@@ -372,10 +392,17 @@ fn change_with(
             ))
         })
     };
-    let mut files = [open(FILES[0])?, open(FILES[1])?, open(FILES[2])?];
+    let mut files = vec![open(FILES[0])?, open(FILES[1])?, open(FILES[2])?];
     let (state, current) = installed(&dir)?;
     let matches = |p: &Package| (p.release.project.as_str(), p.release.version.as_str()) == expected;
     let mut bundle = current.unwrap_or_default();
+    if bundle.language.is_some()
+        || matches!(incoming.as_ref().map(|p| p.verify(keys)).transpose()?, Some(Verified::Language(_)))
+    {
+        for name in EN_FILES {
+            files.push(open(name)?);
+        }
+    }
     let old = if state != Status::Absent {
         let plan = layout.plan(&mut files, &bundle, keys)?;
         let path = backup(&dir, state);
@@ -407,11 +434,15 @@ fn change_with(
             }
             let prev = item.package.verify(keys)?;
             let patch = new.verify(keys)?;
-            if patch.table != prev.table {
-                return Err(Error::Refused("An update cannot switch game tables.".into()));
-            }
-            if patch.table == "CharacterCreation.tbl" && !prev.changes.iter().all(|c| patch.changes.contains(c)) {
-                return Err(Error::Refused("This update would change existing character template IDs. Keep the installed version and contact the author.".into()));
+            match (prev, patch) {
+                (Verified::Language(_), Verified::Language(_)) => (),
+                (Verified::Table(prev), Verified::Table(patch)) if patch.table == prev.table => {
+                    if patch.table == "CharacterCreation.tbl" && !prev.changes.iter().all(|c| patch.changes.contains(c))
+                    {
+                        return Err(Error::Refused("This update would change existing character template IDs. Keep the installed version and contact the author.".into()));
+                    }
+                }
+                _ => return Err(Error::Refused("An update cannot switch game tables or Client Data types.".into())),
             }
             item.package = new;
         } else {

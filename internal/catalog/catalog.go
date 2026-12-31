@@ -392,7 +392,10 @@ const (
 	ScanUnavailable
 	ScanDisabled
 	NoLuaFiles
+	CheckedLanguage
 )
+
+func (r Release) LanguagePack() bool { return r.Checks&CheckedLanguage != 0 }
 
 // UpstreamCheck records what the hourly GitHub check saw, even without a runner.
 type UpstreamCheck struct {

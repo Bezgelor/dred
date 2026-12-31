@@ -136,6 +136,41 @@ func TestClientDataSubmission(t *testing.T) {
 		t.Fatal(code)
 	}
 	verifyAPIRelease(t, a, "colors", "1.0.0")
+
+	resp, _ = b.post("/projects", url.Values{"id": {"dictionary"}, "kind": {"client-data"}, "name": {"Dictionary"}, "license": {"MIT"}, "state": {"listed"}})
+	if resp.StatusCode != 303 {
+		t.Fatal(resp.StatusCode)
+	}
+	if resp, body := b.upload("dictionary", dictionary(t, `{"17":"¡Hola!"}`), fields); resp.StatusCode != 303 {
+		t.Fatalf("language upload %d %s", resp.StatusCode, body)
+	}
+	rel, err = a.store.Release(context.Background(), "dictionary", v)
+	if err != nil || !rel.LanguagePack() || rel.State != catalog.ReleaseHeld || !strings.Contains(rel.HoldReason, "language pack") {
+		t.Fatalf("expected held language pack: %+v %v", rel, err)
+	}
+	if code := approve(); code != 303 {
+		t.Fatal(code)
+	}
+	verifyAPIRelease(t, a, "dictionary", "1.0.0")
+	fields["version"] = "1.0.1"
+	if resp, _ := b.upload("dictionary", []byte(samplePatch), fields); resp.StatusCode != 422 {
+		t.Fatal("allowed a language pack to become a table patch")
+	}
+	for _, path := range []string{"/p/dictionary", "/p/dictionary/v/1.0.0"} {
+		if resp, body := anon.get(path); resp.StatusCode != 200 || !strings.Contains(body, "Language Pack") {
+			t.Errorf("missing pack label on %s", path)
+		}
+	}
+	for _, tc := range []struct {
+		version string
+		status  int
+	}{{"0.2.7", 426}, {"0.2.8", 200}} {
+		req, _ := http.NewRequest("GET", a.srv.URL+"/p/dictionary/v/1.0.0/download", nil)
+		req.Header.Set("User-Agent", "dred-app/"+tc.version)
+		if resp, _ := anon.do(req); resp.StatusCode != tc.status {
+			t.Errorf("DRED %s: %d", tc.version, resp.StatusCode)
+		}
+	}
 }
 
 func TestTablePatch(t *testing.T) {

@@ -1,4 +1,16 @@
-# Make a Client Data patch
+# Client Data releases
+
+Choose **Client Data** when creating a project. DRED identifies the subtype from the upload. Both types require staff review and a signed release.
+
+## Language Pack
+
+DRED 0.2.8 supports translations of the English text in WildStar build 16042. Set the game language to English. One language pack can be installed alongside table patches. Remove the current pack before installing a different one.
+
+Upload a UTF-8 JSON dictionary or a single gzip-compressed dictionary with the extension `.dat`. For example, a partial dictionary might contain `{"123":"Hola, $(player.name)!"}`. Use actual text IDs from the English client and keep the original placeholders. Only upload text you have permission to distribute. Keep installers, game archives and original text files out of the upload. The limit is 16 MiB uploaded, 48 MiB for the expanded manifest and 64 KiB per string.
+
+DRED packages the dictionary as format 3. The desktop verifies the signed package and the local English archive layout before writing anything. It refuses unknown IDs. Untranslated lines and lines with mismatched formatting tokens keep their English text. My Addons shows the number skipped for formatting. Disable restores the original text. Remove also deletes the saved package. Close WildStar and the launcher first.
+
+## Table Patch
 
 Use `dred-tbl` to compare two extracted WildStar build 16042 tables. It runs
 locally on Windows, Linux and macOS. Only the JSON patch belongs on DRED.

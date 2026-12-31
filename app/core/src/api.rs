@@ -70,6 +70,9 @@ pub struct ProjectList {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Release {
+    // Omit false to preserve pre-language-pack offline journal bytes.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub language_pack: bool,
     pub min_dred: String,
     pub project: String,
     pub version: String,

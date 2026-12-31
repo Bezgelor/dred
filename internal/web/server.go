@@ -68,15 +68,16 @@ type Server struct {
 	now         func() time.Time
 	appSums     fileSums // the desktop app's installers
 
-	mailer     mail.Sender    // notices to authors (spec 3.1); nil when no SMTP server is configured
-	luaSlots   chan struct{}  // bounds simultaneous compiler processes
-	scanner    *scan.Scanner  // antivirus (spec 3.4); nil when none is configured
-	signer     signing.Signer // signs release records (spec 3.5); nil on a DRED without one
-	gh         *github.Client // linked GitHub repositories (decision 13)
-	forge      *forge.Client  // DRED's own Forgejo (spec 7); nil when none is configured
-	idp        *idProvider    // DRED as the forge's OpenID provider; nil without forge sign-in
-	hookClient *http.Client   // release announcements
-	bg         sync.WaitGroup // announcements, mail and mirror builds in flight
+	mailer      mail.Sender    // notices to authors (spec 3.1); nil when no SMTP server is configured
+	recipeSlots chan struct{}  // bound expanded language dictionaries in memory
+	luaSlots    chan struct{}  // bounds simultaneous compiler processes
+	scanner     *scan.Scanner  // antivirus (spec 3.4); nil when none is configured
+	signer      signing.Signer // signs release records (spec 3.5); nil on a DRED without one
+	gh          *github.Client // linked GitHub repositories (decision 13)
+	forge       *forge.Client  // DRED's own Forgejo (spec 7); nil when none is configured
+	idp         *idProvider    // DRED as the forge's OpenID provider; nil without forge sign-in
+	hookClient  *http.Client   // release announcements
+	bg          sync.WaitGroup // announcements, mail and mirror builds in flight
 }
 
 // Wait waits for background work (release announcements) to finish.
@@ -93,6 +94,7 @@ func New(cfg config.Config, store catalog.Store, blobs *blob.Store, providers []
 	}
 	s := &Server{
 		cfg: cfg, store: store, blobs: blobs, providers: providers, byName: map[string]auth.Provider{},
+		recipeSlots: make(chan struct{}, 2),
 		apiLimit:    ratelimit.New(cfg.RatePerMinute, max(cfg.RatePerMinute/4, 10)),
 		authLimit:   ratelimit.New(10, 5),
 		reportLimit: ratelimit.New(6, 3), // reports and claims from one address

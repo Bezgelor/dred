@@ -8,7 +8,14 @@ use crate::version::Version;
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use std::io::Cursor;
 
-const MAX: u64 = 24 * 1024;
+const MAX_TABLE_PACKAGE: u64 = 24 * 1024;
+const MAX_ZIP: u64 = 16 << 20;
+const MAX_MANIFEST: u64 = 48 << 20;
+
+pub(super) enum Verified {
+    Table(patch::Patch),
+    Language(language::Dictionary),
+}
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -34,10 +41,10 @@ struct Recipe {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Manifest {
+struct Manifest<T> {
     project: String,
     version: String,
-    recipe: RecipeBody,
+    recipe: T,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -63,7 +70,7 @@ fn preflight<'a>(r: &'a Release, keys: &Keys) -> Result<&'a crate::api::FileRef>
         return Err(invalid());
     }
     keys.check(r)?;
-    r.file.as_ref().filter(|f| f.size <= MAX).ok_or_else(invalid)
+    r.file.as_ref().filter(|f| f.size <= MAX_ZIP).ok_or_else(invalid)
 }
 
 impl Package {
@@ -94,7 +101,7 @@ impl Package {
         Ok(Self { name: p.name, release, bytes })
     }
 
-    pub(super) fn verify(&self, keys: &Keys) -> Result<patch::Patch> {
+    pub(super) fn verify(&self, keys: &Keys) -> Result<Verified> {
         let f = preflight(&self.release, keys)?;
         let data = B64.decode(&self.bytes).map_err(|_| invalid())?;
         if data.len() as u64 != f.size || sha256_hex(&data) != f.sha256 {
@@ -105,15 +112,25 @@ impl Package {
             return Err(invalid());
         }
         let entry = zip.by_index(0)?;
-        if entry.name() != "client-data.json" || !entry.is_file() || entry.is_symlink() || entry.size() > MAX {
+        if entry.name() != "client-data.json" || !entry.is_file() || entry.is_symlink() || entry.size() > MAX_MANIFEST {
             return Err(invalid());
         }
         let mut buf = Vec::new();
-        entry.take(MAX + 1).read_to_end(&mut buf)?;
-        if buf.len() as u64 > MAX {
+        entry.take(MAX_MANIFEST + 1).read_to_end(&mut buf)?;
+        if buf.len() as u64 > MAX_MANIFEST {
             return Err(invalid());
         }
-        let m: Manifest = serde_json::from_slice(&buf).map_err(|_| invalid())?;
+        if let Ok(m) = serde_json::from_slice::<Manifest<language::Dictionary>>(&buf) {
+            if m.project != self.release.project || m.version != self.release.version {
+                return Err(invalid());
+            }
+            m.recipe.validate()?;
+            return Ok(Verified::Language(m.recipe));
+        }
+        if f.size > MAX_TABLE_PACKAGE || buf.len() as u64 > MAX_TABLE_PACKAGE {
+            return Err(invalid());
+        }
+        let m: Manifest<RecipeBody> = serde_json::from_slice(&buf).map_err(|_| invalid())?;
 
         if m.project != self.release.project || m.version != self.release.version {
             return Err(invalid());
@@ -121,7 +138,7 @@ impl Package {
         let recipe = match m.recipe {
             RecipeBody::Table(p) => {
                 p.validate()?;
-                return Ok(p);
+                return Ok(Verified::Table(p));
             }
             RecipeBody::Legacy(r) => r,
         };
@@ -137,7 +154,7 @@ impl Package {
         {
             return Err(invalid());
         }
-        Ok(patch::Patch {
+        Ok(Verified::Table(patch::Patch {
             format: 2,
             build: 16042,
             table: "CharacterCreation.tbl".into(),
@@ -152,6 +169,6 @@ impl Package {
                     set: [("raceId".into(), c.race.into())].into(),
                 })
                 .collect(),
-        })
+        }))
     }
 }
