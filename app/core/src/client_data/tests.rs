@@ -208,6 +208,7 @@ fn packed_fixture(home: &Path, pad: usize, extra: usize, run: impl FnOnce(&Path,
     fs::write(dir.join(FILES[1]), index).unwrap();
     fs::write(dir.join(FILES[2]), parent).unwrap();
     let layout = Layout {
+        english: language::ENGLISH,
         count: 3,
         index_len: 160,
         db: 0,
@@ -713,5 +714,148 @@ fn verification_reports_missing_or_changed_files_without_paths() {
         let result = verify::verify_with(client, &keys(), layout);
         assert!(!result.ok && result.text.contains("backup ZIP directory"));
         assert!(!result.text.contains("private backup contents"));
+    });
+}
+
+// A synthetic English resource with three IDs and two kinds of placeholder.
+fn english_fixture(run: impl FnOnce(&Path, &Path, &Layout)) {
+    fixture(tempdir().unwrap().path(), |client, dir, base| {
+        let packed = hex::decode(concat!(
+            "5d00008000002c1146ce3e2fee50f3c934a48abe9dd38eabb7f5d054c118a07aa97c4cec2e27153d95603f0dec90e822",
+            "2bd1cdafeb612f7493b7f75575d2262c60756287f835392250f718975c6365f5bce1a6a9bfffffe8530000"
+        ))
+        .unwrap();
+        let mut archive = vec![0; 1032];
+        let mut index = vec![0; 56];
+        archive[520..528].copy_from_slice(&1032u64.to_le_bytes());
+        archive[544] = 1;
+        archive[632] = 1;
+        archive[832..832 + packed.len()].copy_from_slice(&packed);
+        index[4] = 5;
+        index[16..24].copy_from_slice(&272u64.to_le_bytes());
+        index[24..32].copy_from_slice(&(packed.len() as u64).to_le_bytes());
+        index[32..52].copy_from_slice(&Sha1::digest(&packed));
+        let mut parent = fs::read(dir.join(FILES[2])).unwrap();
+        parent.resize(136, 0);
+        parent.copy_within(8..16, 88);
+        parent[112..132].copy_from_slice(&Sha1::digest(&index));
+        fs::write(dir.join(FILES[2]), &parent).unwrap();
+        fs::write(dir.join(EN_FILES[0]), &archive).unwrap();
+        fs::write(dir.join(EN_FILES[1]), &index).unwrap();
+        let english = language::Profile {
+            size: 1032,
+            blocks: 640,
+            block_count: 1,
+            hashes: 720,
+            hash_count: 1,
+            packed_at: 832,
+            index_len: 56,
+            entry: 0,
+            parent: 80,
+            header_digest: &sha256_hex(&archive[..640]),
+            blocks_digest: &sha256_hex(&archive[640..656]),
+            hashes_digest: &sha256_hex(&archive[720..752]),
+            index_digest: &sha256_hex(&index),
+            packed_digest: &sha256_hex(&packed),
+        };
+        run(client, dir, &Layout { english, parent_len: 136, parent_digest: &sha256_hex(&parent), ..*base })
+    })
+}
+
+fn dictionary(version: &str, value: &str) -> Package {
+    let mut pack = named(
+        "dictionary",
+        version,
+        serde_json::json!({"format":3,"build":16042,"strings":{"1":value,"2":"missing argument"}}),
+    );
+    pack.release.min_dred = "0.2.8".into();
+    pack
+}
+
+#[test]
+fn language_pack_updates_and_restores_beside_tables() {
+    english_fixture(|client, dir, layout| {
+        let en = || EN_FILES.map(|f| fs::read(dir.join(f)).unwrap());
+        let before = en();
+        let original = snapshot(dir);
+        let change = |action, version: &str, incoming| {
+            change_with(client, action, layout, ("dictionary", version), incoming, &keys())
+        };
+        change(Action::Install, "1.0.0", Some(dictionary("1.0.0", "Hola $(player.name) ☀"))).unwrap();
+        let first = en();
+        let text = String::from_utf16(
+            &first[0][1040 + 192..first[0].len() - 8]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|p| u16::from_le_bytes([p[0], p[1]]))
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
+        assert!(text.contains("Hola $(player.name) ☀") && text.contains("%s wins") && text.contains("Stay"));
+        assert!(info(Some(client), &keys()).items[0].table.contains("1 kept in English"));
+        assert_eq!(&snapshot(dir)[2].0[112..132], &Sha1::digest(&first[1])[..]);
+        apply(client, Action::Install, layout).unwrap();
+        assert_eq!(en(), first);
+        let table = snapshot(dir)[0].0.clone();
+        change(Action::Disable, "1.0.0", None).unwrap();
+        assert_eq!(en(), before);
+        assert_eq!(snapshot(dir)[0].0, table);
+        change(Action::Update, "1.0.1", Some(dictionary("1.0.1", "Hej $(player.name)"))).unwrap();
+        assert_eq!(en(), before);
+        change(Action::Enable, "1.0.1", None).unwrap();
+        assert_ne!(en(), first);
+        assert!(verify::verify_with(client, &keys(), layout).ok);
+        change(Action::Remove, "1.0.1", None).unwrap();
+        assert_eq!(en(), before);
+        assert_eq!(snapshot(dir)[0].0, table);
+        apply(client, Action::Remove, layout).unwrap();
+        assert_eq!(snapshot(dir), original);
+    });
+}
+
+#[test]
+fn language_pack_refuses_unknown_ids_modified_files_and_conflicts_and_recovers_partial_writes() {
+    english_fixture(|client, dir, layout| {
+        let original = snapshot(dir);
+        let archive = dir.join(EN_FILES[0]);
+        let before = fs::read(&archive).unwrap();
+        let change = |action, incoming| change_with(client, action, layout, ("dictionary", "1.0.0"), incoming, &keys());
+        let pkg = || Some(dictionary("1.0.0", "Hola $(player.name)"));
+        for strings in
+            [serde_json::json!({"4":"x"}), serde_json::json!({"1":"lost name"}), serde_json::json!({"2":"%s\0"})]
+        {
+            assert!(change(
+                Action::Install,
+                Some(named("dictionary", "1.0.0", serde_json::json!({"format":3,"build":16042,"strings":strings})))
+            )
+            .is_err());
+        }
+        for offset in [300, 640, 656, 720, 752, 832] {
+            let mut bad = before.clone();
+            bad[offset] ^= 1;
+            fs::write(&archive, &bad).unwrap();
+            assert!(change(Action::Install, pkg()).is_err());
+            assert_eq!(fs::read(&archive).unwrap(), bad);
+            assert_eq!(snapshot(dir), original);
+        }
+        apply(client, Action::Install, layout).unwrap();
+        let active = snapshot(dir);
+        let mut conflict = before.clone();
+        conflict[656] = 1;
+        fs::write(&archive, conflict).unwrap();
+        assert!(change(Action::Install, pkg()).is_err());
+        assert_eq!(snapshot(dir), active);
+        apply(client, Action::Remove, layout).unwrap();
+        fs::write(&archive, &before).unwrap();
+        change(Action::Install, pkg()).unwrap();
+        let other = named("other", "1.0.0", serde_json::json!({"format":3,"build":16042,"strings":{"3":"x"}}));
+        assert!(change_with(client, Action::Install, layout, ("other", "1.0.0"), Some(other), &keys()).is_err());
+        fs::rename(backup(dir, Status::Enabled), backup(dir, Status::Interrupted)).unwrap();
+        OpenOptions::new().write(true).open(&archive).unwrap().set_len(1094).unwrap();
+        change(Action::Recover, None).unwrap();
+        assert_eq!(fs::read(&archive).unwrap(), before);
+        assert_eq!(snapshot(dir), original);
+        change(Action::Remove, None).unwrap();
     });
 }

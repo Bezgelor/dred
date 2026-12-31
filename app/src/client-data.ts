@@ -17,7 +17,7 @@ interface Installed {
   channel: string;
 }
 
-const compatibility = "Check that your server supports this change. Restoring game files won’t undo changes to characters saved on the server.";
+const compatibility = "Language packs change the English text. For table patches, check server compatibility. Restoring game files won’t undo changes to saved characters.";
 const labels = {
   install: "Install", enable: "Enable", disable: "Disable", remove: "Remove",
   recover: "Restore original", update: "Update",

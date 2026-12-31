@@ -40,7 +40,7 @@ interface Listing { project: string; author: string; icon: string; latest: strin
 interface Updated { done: string[]; failed: string[] }
 interface Checked { updates: Update[]; listings: Listing[]; withdrawn: Withdrawn[] }
 interface Project { id: string; kind: string; name: string; author: string; icon: string; summary: string; description: string; license: string; categories: string[]; downloads: number; latest: Record<string, string>; discovery: boolean; external_url: string; updated_at: string; links: { page: string; source: string; issues: string; discord: string }; screenshots: { url: string; caption: string }[] }
-interface Release { min_dred: string; version: string; channel: string; state: string; api_versions: number[]; client_build: number; changelog: string; withdrawn_reason: string; bezgelor: string; published_at: string; dependencies: { id: string; type: string }[]; file: { size: number } | null; build: { tag: string; commit: string; commit_url: string; log_url: string } | null; files: ModFile[]; trusted: boolean }
+interface Release { language_pack?: boolean; min_dred: string; version: string; channel: string; state: string; api_versions: number[]; client_build: number; changelog: string; withdrawn_reason: string; bezgelor: string; published_at: string; dependencies: { id: string; type: string }[]; file: { size: number } | null; build: { tag: string; commit: string; commit_url: string; log_url: string } | null; files: ModFile[]; trusted: boolean }
 interface ModMatch { upstream: ModFile | null; project: string; client: string; version: string; sha256: string; files: string[] }
 type LocalMod = { Match: ModMatch } | { Upstream: string } | { Conflict: string } | { Unavailable: string };
 interface Details { project: Project; releases: Release[]; local: LocalMod | null }
@@ -974,7 +974,7 @@ function renderPage(): void {
       el("div", "by", have ? `Installed: ${have.version}${have.held ? ", kept at this version" : ""}` : newest ? `Newest: ${newest.version}${newest.channel === "release" ? "" : ` (${newest.channel})`}` : "No version published yet"),
       el("div", "line under", el("div", "chips", ...p.categories.map(categoryChip)), el("span", "grow"), el("span", "num", facts)))),
   );
-  if (p.kind === "client-data" && newest) body.append(el("div", "note", `Requires WildStar ${newest.client_build} and DRED ${newest.min_dred} or newer. Check that your server supports this change.`));
+  if (p.kind === "client-data" && newest) body.append(el("div", "note", `${newest.language_pack ? "Language Pack" : "Table Patch"} · Requires WildStar ${newest.client_build} and DRED ${newest.min_dred} or newer. ${newest.language_pack ? "Select English in WildStar. Disable the pack to restore the original text." : "Check that your server supports this change."}`));
   else if (newest?.min_dred) body.append(el("div", "note", `Requires DRED ${newest.min_dred} or newer. This plugin is installed in DRED.`));
   if (!have && details.local) body.append(el("div", "banner", localNotice(p, details.local)));
   if (modOf(p.id)?.upstream) body.append(el("div", "banner", "Managing your original GitHub DLL. Future updates use DRED builds."));

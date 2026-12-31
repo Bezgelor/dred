@@ -171,6 +171,19 @@ func TestReleaseNotes(t *testing.T) {
 		}
 	}
 
+	if strings.Contains(body, `id="desktop-0.2.8"`) {
+		t.Error("language pack notes appeared before the update")
+	}
+	put("DRED_0.2.8_windows_x64-setup.exe", "windows")
+	put("DRED_0.2.8_linux_amd64.AppImage", "linux")
+	put("downloads.json", `{"version":"0.2.8","platforms":{"windows-x86_64":{"url":"/app/DRED_0.2.8_windows_x64-setup.exe"},"linux-x86_64":{"url":"/app/DRED_0.2.8_linux_amd64.AppImage"}}}`)
+	_, body = b.get("/release-notes?product=desktop")
+	for _, want := range []string{`id="desktop-0.2.8"`, "Language packs for WildStar", "return to English", `id="desktop-0.2.7"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("desktop 0.2.8 notes missing %q", want)
+		}
+	}
+
 	// The fragment stays in the browser. Keep older permalinks in the document
 	// and split each filtered list independently, after sorting.
 	for _, filter := range []string{"", "website", "desktop"} {

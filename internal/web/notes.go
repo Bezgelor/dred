@@ -93,6 +93,11 @@ var websiteNotes = []releaseNote{
 }
 
 var desktopNotes = []releaseNote{
+	{"Desktop", "0.2.8", "2026-12-30", "Language packs for WildStar", []string{
+		"Install one language pack alongside your table patches under Client Data. Select English in WildStar build 16042 and close the game and launcher before installing.",
+		"DRED keeps the original English for missing translations and incompatible formatting. My Addons shows how many translations were skipped for formatting.",
+		"Disable the language pack in My Addons to return to English while keeping your table patches active.",
+	}},
 	{"Desktop", "0.2.7", "2026-12-30", "Client Data checks and optional addon sync", []string{
 		"Close WildStar and its launcher, then use Settings → Client folder → Verify installation. After a failed Client Data change, choose Copy diagnostics to share the checks without PowerShell. DRED leaves out personal paths and sends nothing automatically.",
 		"Pair computers in Settings to sync DRED-managed addons through your account. Sync is off by default. Hand-installed addons, game settings, mods and plugins stay local.",
