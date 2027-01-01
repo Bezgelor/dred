@@ -44,3 +44,10 @@
   <path class="chain" d="M9 15l6-6M8 10l-3 3a4.25 4.25 0 006 6l3-3M16 14l3-3a4.25 4.25 0 00-6-6l-3 3"/>
   <path class="tick" d="M4 12l5 5L20 6"/>
 </svg><span role="status" aria-live="polite"></span>{{end}}
+
+{{define "component_source"}}
+<p>Upstream binaries from <a href="{{.ReleaseURL}}" rel="noopener noreferrer">{{.Repository}} · {{.Tag}}</a></p>
+<p class="mono">{{.Asset}} (asset {{.AssetID}})</p>
+<p>Archive SHA-256 <code class="mono">{{.ArchiveSHA256}}</code></p>
+{{range .Files}}<p class="mono">{{.From}} → {{.To}}</p>{{end}}
+{{end}}

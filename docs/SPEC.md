@@ -56,7 +56,7 @@ Settled by Kaihanga (2026-12-17):
   stricter rules: source required, built and signed by DRED from a tagged commit, a person reviews every release,
   explicit consent to install, installed and updated by the app. Amended by Kaihanga (2026-12-17): a native mod
   whose author does not build on DRED may be listed for discovery only, a link to the author's own page that DRED
-  neither builds, hosts nor installs (section 1.4.1).
+  neither builds, hosts nor installs (section 1.4.1). Section 1.4 also allows staff to import reviewed upstream binaries for hidden shared components.
 * **Decision 10, The forge comes forward:** git.dred.bezgelor.com is built with phase 1b, not deferred to a later phase,
   so an author can host, build, sign and publish end to end on Bezgelor (section 7). Old WildStar addons stay as
   decision 2 says (mirrored where their licence allows, linked otherwise): that limit is legal, not a choice.
@@ -179,21 +179,29 @@ Rules for the class:
 1. **Source required, under an open licence** (SPDX in the manifest). No binary-only uploads.
 2. **DRED builds the release** from a tagged commit of a public repository, in an isolated build job with a pinned
    toolchain, and signs the result (section 3.5). Authors never upload binaries. The build log and the source hash
-   are published with the release, so anyone can rebuild and compare.
+   are published with the release, so anyone can rebuild and compare. The exception for shared components is below.
 3. **A person reviews every release**, diff against the previous one, before it is published (the `dred.moderate`
    role). A malware scan runs as for uploads (decision 6), but for native code it proves little; the review is the
    control.
 4. **The manifest declares every file the mod installs** in the client folder (name, SHA-256) and the client build it
    targets (16042). The app installs only those files, refuses a release that would overwrite a client file it does
    not own, and keeps a backup of anything it moves aside.
-5. **Install needs explicit consent** each time a native mod is added ("this runs native code on your computer; it
-   was built by DRED from this source and reviewed"), and the app labels each one **Native mod**.
+5. **Install needs explicit consent** each time a native mod is added with the source or upstream release identified, and the app labels each one **Native mod**.
 6. **Uninstall restores the folder** exactly (the mod's files removed, anything moved aside put back), and the app can
    disable a mod without removing it (rename aside) for troubleshooting.
 7. **Settings files the mod writes** (for example a `settings.ini`) are the player's: kept across updates, removed
    only on request.
 8. **Withdrawal is fast:** a withdrawn native release is pulled from the feed, and the app offers to remove or roll
    back an installed copy on its next check.
+
+**Shared components** (2027-01-01). Staff may package selected x64 DLLs from a public upstream release for a
+registered shared component. Each import pins the repository, stable tag, asset, archive SHA-256, individual
+DLL hashes and installation paths. The review queue identifies the publisher for manual checks of the source,
+licence and files. DRED applies its usual native scan and review process and signs the repackaged ZIP before
+distribution. These components stay out of Browse and cannot become standalone projects. The component owner
+sets platform support and conflict checks. Recommending authors choose a subset of those platforms, explanatory
+text and a default selection. Players can decline and manage components independently. See the
+[import and setup guide](OPTIONAL-COMPONENTS.md).
 
 **In the app** (amended by Kaihanga, 2026-12-21), native mods share Browse, Discover and My Addons with
 addons. My Addons also shows withdrawals, even when a search hides the affected mod.
@@ -509,7 +517,7 @@ anything. Its existing "needs an update" signal from the server (`Link.lua` hell
 | A malicious archive (path traversal, zip bomb) | Archive checks at upload and again in the app |
 | A compromised DRED server | Signing key outside the web application; published release history; backups; the app pins DRED's public key |
 | A hostile or hijacked app update | Code-signed app, signed update feed, verification failing closed, never over plain HTTP |
-| A hostile or hijacked native client mod (section 1.4) | Source required; DRED builds and signs it from a tagged commit, authors never upload binaries; a person reviews every release diff; explicit consent to install; declared file list; fast withdrawal. Native code has the player's full rights, so this is the class with the most to lose |
+| A hostile or hijacked native client mod (section 1.4) | Source required; DRED signs tagged source builds or reviewed upstream component packages, authors never upload binaries; a person reviews every release diff; explicit consent to install; declared file list; fast withdrawal. Native code has the player's full rights, so this is the class with the most to lose |
 
 **The forge stays on its own origin** (Kaihanga, 2026-12-17): git.dred.bezgelor.com, never a path or port under
 dred.bezgelor.com. Repository content (READMEs, rendered files, attachments, issue text) is written by authors, and on
@@ -701,8 +709,7 @@ project's source, issues and CI, and where DRED's own build jobs run.
   mod's binary, section 1.4), records the source hash and build log, and hands the result to DRED's signing step
   (3.5) and, for native mods, to the review queue. Authors never upload built files.
 * **Outside forges stay first-class** (the linked mode of section 7.1): a project on GitHub, Codeberg or another Forgejo is mirrored read-only into
-  git.dred.bezgelor.com by tag, and the same CI builds it, so every DRED release, wherever its source lives, is built
-  the same way. Release zips imported from GitHub (3.3) remain for UI addons only.
+  git.dred.bezgelor.com by tag, and the same CI builds it. Staff can also import pinned upstream components under section 1.4. Release zips imported from GitHub (3.3) remain for UI addons only.
 * **Runners:** isolated, ephemeral, no network after fetching declared dependencies, no secrets; the signing key
   never reaches a runner (3.5). Windows builds for native mods cross-compile on Linux with a pinned toolchain (the
   `meson-mingw64` recipe, 1.4.2; runners labelled `forge.native_label`, default `dred-native`). The runners themselves (rootless

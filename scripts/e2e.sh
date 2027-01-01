@@ -94,8 +94,8 @@ PIDS="$PIDS $SIGNER"
 for i in $(seq 50); do [ -S "$WORK/signer.sock" ] && break; sleep 0.1; done
 [ -S "$WORK/signer.sock" ] || fail "the signing service did not start: $(cat "$WORK/signer.log")"
 ok "signer: key made once, service listening on its socket"
-"$BIN/dred" migrate -config "$WORK/dred.json" >"$WORK/migrate.log" 2>&1; grep -q "schema at version 25" "$WORK/migrate.log" || fail "migrate: $(cat "$WORK/migrate.log")"
-ok "migrate: schema at version 25"
+"$BIN/dred" migrate -config "$WORK/dred.json" >"$WORK/migrate.log" 2>&1; grep -q "schema at version 27" "$WORK/migrate.log" || fail "migrate: $(cat "$WORK/migrate.log")"
+ok "migrate: schema at version 27"
 "$BIN/dred" seed-fieldkit -config "$WORK/dred.json" | grep -q "listed bezgelor-field-kit" || fail "seed"
 "$BIN/dred" seed-fieldkit -config "$WORK/dred.json" | grep -q "nothing to do" || fail "seed is not idempotent"
 ok "seed-fieldkit: listed, and a second run changes nothing"
@@ -309,6 +309,21 @@ r = json.load(sys.stdin)
 assert r["state"] == "published" and r["client_build"] == 16042 and r.get("signed"), r
 assert [f["name"] for f in r["files"]] == ["version.dll"] and r["files"][0]["sha256"] == sys.argv[1], r["files"]' "$DLLSUM" || fail "the native release in the API: $NREL"
 ok "forge: the native build became release 1.0.0 of e2e-native, held, approved by a person, signed, its files listed"
+
+# Use the actual signed build as an optional component of a Lua addon.
+[ "$(code -X POST "$DRED/p/e2e-native/components" --data-urlencode "csrf=$CSRF" -d setting=component -d enabled=on -d windows=on -d linux=on -d conflicts=extra/version.dll)" = 303 ] || fail "register component"
+[ "$(code -X POST "$DRED/p/bezgelor-field-kit/components" --data-urlencode "csrf=$CSRF" -d setting=offer -d id=e2e-native -d enabled=on -d windows=on -d preselected=on)" = 303 ] || fail "offer component"
+c "$DRED/api/v1/projects/bezgelor-field-kit" | python3 -c '
+import json,sys
+offer, = json.load(sys.stdin)["components"]
+assert offer["id"] == "e2e-native" and offer["preselected"], offer
+assert offer["rules"] == {"windows": True, "linux": False, "conflicts": ["extra/version.dll"]}, offer' || fail "component rules"
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$DRED/p/e2e-native")" = 404 ] || fail "component has its own public page"
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$DRED/p/e2e-native/v/1.0.0/download")" = 200 ] || fail "signed component not downloadable"
+c "$DRED/api/v1/projects?q=e2e-native" | grep -q '"total": 0' || fail "component visible in search"
+[ "$(code -X POST "$DRED/p/e2e-native/components" --data-urlencode "csrf=$CSRF" -d setting=component)" = 303 ] || fail "restore standalone listing"
+c "$DRED/api/v1/projects/bezgelor-field-kit" | grep -q '"components"' && fail "recommendation survived unregistering"
+ok "native component offered on selected systems only and downloadable without a standalone page"
 
 # A discovery listing whose source lives elsewhere is mirrored onto the forge
 # (here the source is e2e-native's public repository) and built from a tag.

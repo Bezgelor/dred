@@ -30,22 +30,24 @@ type apiLinks struct {
 }
 
 type apiProject struct {
-	ID          string            `json:"id"`
-	Kind        catalog.Kind      `json:"kind"`
-	Name        string            `json:"name"`
-	Author      string            `json:"author,omitempty"`
-	Icon        string            `json:"icon,omitempty"` // a square PNG, at most 256 pixels a side
-	Summary     string            `json:"summary"`
-	Description string            `json:"description,omitempty"`
-	License     string            `json:"license"`
-	Categories  []string          `json:"categories"`
-	State       string            `json:"state"`
-	Owners      []apiOwner        `json:"owners"`
-	Links       apiLinks          `json:"links"`
-	Downloads   int64             `json:"downloads"`
-	CreatedAt   time.Time         `json:"created_at"`
-	UpdatedAt   time.Time         `json:"updated_at"`
-	Latest      map[string]string `json:"latest,omitempty"` // channel -> version
+	Component   *catalog.ComponentRules  `json:"component,omitempty"`
+	Components  []catalog.ComponentOffer `json:"components,omitempty"`
+	ID          string                   `json:"id"`
+	Kind        catalog.Kind             `json:"kind"`
+	Name        string                   `json:"name"`
+	Author      string                   `json:"author,omitempty"`
+	Icon        string                   `json:"icon,omitempty"` // a square PNG, at most 256 pixels a side
+	Summary     string                   `json:"summary"`
+	Description string                   `json:"description,omitempty"`
+	License     string                   `json:"license"`
+	Categories  []string                 `json:"categories"`
+	State       string                   `json:"state"`
+	Owners      []apiOwner               `json:"owners"`
+	Links       apiLinks                 `json:"links"`
+	Downloads   int64                    `json:"downloads"`
+	CreatedAt   time.Time                `json:"created_at"`
+	UpdatedAt   time.Time                `json:"updated_at"`
+	Latest      map[string]string        `json:"latest,omitempty"` // channel -> version
 	// Discovery: listed for discovery only (spec 1.4.1), not built, hosted or
 	// installed by DRED; ExternalURL is its author's page. Left out of lists
 	// unless ?discovery=1.
@@ -72,23 +74,24 @@ type apiFile struct {
 }
 
 type apiRelease struct {
-	LanguagePack    bool                 `json:"language_pack,omitempty"`
-	MinDred         string               `json:"min_dred,omitempty"`
-	Project         string               `json:"project"`
-	Version         string               `json:"version"`
-	Channel         catalog.Channel      `json:"channel"`
-	State           catalog.ReleaseState `json:"state"`
-	WithdrawnReason string               `json:"withdrawn_reason,omitempty"`
-	APIVersions     []int                `json:"api_versions"`
-	Bezgelor        string               `json:"bezgelor,omitempty"`
-	Dependencies    []catalog.Dependency `json:"dependencies"`
-	Changelog       string               `json:"changelog,omitempty"`
-	File            *apiFile             `json:"file,omitempty"`
-	PublishedAt     time.Time            `json:"published_at"`
-	Downloads       int64                `json:"downloads"`
-	SourceURL       string               `json:"source_url,omitempty"` // the GitHub release it was imported from
-	Signed          *apiSignature        `json:"signed,omitempty"`     // the signed release record (spec 3.5)
-	Build           *apiBuild            `json:"build,omitempty"`      // how it was built on the forge (spec 7)
+	LanguagePack    bool                     `json:"language_pack,omitempty"`
+	MinDred         string                   `json:"min_dred,omitempty"`
+	Project         string                   `json:"project"`
+	Version         string                   `json:"version"`
+	Channel         catalog.Channel          `json:"channel"`
+	State           catalog.ReleaseState     `json:"state"`
+	WithdrawnReason string                   `json:"withdrawn_reason,omitempty"`
+	APIVersions     []int                    `json:"api_versions"`
+	Bezgelor        string                   `json:"bezgelor,omitempty"`
+	Dependencies    []catalog.Dependency     `json:"dependencies"`
+	Changelog       string                   `json:"changelog,omitempty"`
+	File            *apiFile                 `json:"file,omitempty"`
+	PublishedAt     time.Time                `json:"published_at"`
+	Downloads       int64                    `json:"downloads"`
+	Upstream        *catalog.UpstreamPackage `json:"upstream_package,omitempty"`
+	SourceURL       string                   `json:"source_url,omitempty"` // the GitHub release it was imported from
+	Signed          *apiSignature            `json:"signed,omitempty"`     // the signed release record (spec 3.5)
+	Build           *apiBuild                `json:"build,omitempty"`      // how it was built on the forge (spec 7)
 	// A native mod's (spec 1.4): the client build it targets and every file it
 	// installs in the client folder; the app installs those and nothing else.
 	ClientBuild int              `json:"client_build,omitempty"`
@@ -132,7 +135,7 @@ func (s *Server) toAPIProject(p catalog.Project, full bool) apiProject {
 }
 
 func (s *Server) toAPIRelease(ctx context.Context, r catalog.Release) apiRelease {
-	a := apiRelease{LanguagePack: r.LanguagePack(), MinDred: r.MinDred, Project: r.ProjectID, Version: r.Version.String(), Channel: r.Channel, State: r.State, WithdrawnReason: r.WithdrawnReason, SourceURL: r.SourceURL,
+	a := apiRelease{LanguagePack: r.LanguagePack(), MinDred: r.MinDred, Project: r.ProjectID, Version: r.Version.String(), Channel: r.Channel, State: r.State, WithdrawnReason: r.WithdrawnReason, SourceURL: r.SourceURL, Upstream: r.Upstream,
 		APIVersions: r.APIVersions, Bezgelor: r.Bezgelor, Dependencies: r.Dependencies, Changelog: r.Changelog,
 		PublishedAt: r.PublishedAt, Downloads: r.Downloads}
 	a.ClientBuild, a.FolderSHA256 = r.ClientBuild, r.FolderSHA256
@@ -276,6 +279,11 @@ func (s *Server) apiProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a := s.toAPIProject(p, true)
+	if err := s.componentAPI(r.Context(), p, &a); err != nil {
+		s.log.Error("api components", "err", err)
+		writeJSONError(w, 500, "server error")
+		return
+	}
 	if mirrored(p) {
 		check, err := s.store.Upstream(r.Context(), p)
 		if err != nil {

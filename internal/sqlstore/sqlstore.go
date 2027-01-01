@@ -8,6 +8,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -874,7 +875,7 @@ func likeEscape(s string) string {
 
 func (s *Store) Categories(ctx context.Context) ([]catalog.CategoryCount, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT c.category, COUNT(*) FROM project_categories c JOIN projects p ON p.id = c.project_id
-		WHERE p.state IN ('listed', 'archived') AND p.discovery = 0 GROUP BY c.category ORDER BY COUNT(*) DESC, c.category`)
+		WHERE p.state IN ('listed', 'archived') AND p.discovery = 0 AND NOT EXISTS (SELECT 1 FROM native_components nc WHERE nc.project_id=p.id) GROUP BY c.category ORDER BY COUNT(*) DESC, c.category`)
 	if err != nil {
 		return nil, err
 	}
@@ -897,6 +898,7 @@ func (s *Store) SearchProjects(ctx context.Context, q catalog.SearchQuery) ([]ca
 		where = append(where, `NOT (p.kind = 'addon' AND p.state = 'archived')`)
 	}
 	if !q.IncludeHidden {
+		where = append(where, `NOT EXISTS (SELECT 1 FROM native_components nc WHERE nc.project_id=p.id)`)
 		where = append(where, `p.state IN ('listed', 'archived')`)
 		if !q.IncludeDiscovery && q.Kind != catalog.KindNative {
 			where = append(where, `p.discovery = 0`)
@@ -1031,11 +1033,20 @@ func (s *Store) CreateRelease(ctx context.Context, r catalog.Release) (catalog.R
 		return catalog.Release{}, err
 	}
 	defer tx.Rollback()
+	var componentID any
+	var upstream string
+	if r.Upstream != nil {
+		raw, err := json.Marshal(r.Upstream)
+		if err != nil {
+			return catalog.Release{}, err
+		}
+		componentID, upstream = r.ProjectID, string(raw)
+	}
 	err = tx.QueryRowContext(ctx, `INSERT INTO releases (project_id, major, minor, patch, channel, api_versions, bezgelor, changelog,
-		file_sha256, file_size, file_name, state, withdrawn_reason, hold_reason, key_id, signature, uploaded_by, upload_addr, source_url, created_at, published_at, client_build, folder_sha256, min_dred, upload_checks)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+		file_sha256, file_size, file_name, state, withdrawn_reason, hold_reason, key_id, signature, uploaded_by, upload_addr, source_url, created_at, published_at, client_build, folder_sha256, min_dred, upload_checks, upstream_component, upstream_package)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
 		r.ProjectID, r.Version.Major, r.Version.Minor, r.Version.Patch, string(r.Channel), joinInts(r.APIVersions), r.Bezgelor, r.Changelog,
-		r.FileSHA256, r.FileSize, r.FileName, string(r.State), r.WithdrawnReason, r.HoldReason, r.KeyID, hex.EncodeToString(r.Signature), r.UploadedBy, r.UploadAddr, r.SourceURL, unix(r.CreatedAt), unix(r.PublishedAt), r.ClientBuild, r.FolderSHA256, r.MinDred, r.Checks).Scan(&r.ID)
+		r.FileSHA256, r.FileSize, r.FileName, string(r.State), r.WithdrawnReason, r.HoldReason, r.KeyID, hex.EncodeToString(r.Signature), r.UploadedBy, r.UploadAddr, r.SourceURL, unix(r.CreatedAt), unix(r.PublishedAt), r.ClientBuild, r.FolderSHA256, r.MinDred, r.Checks, componentID, upstream).Scan(&r.ID)
 	if s.d.IsUnique(err) {
 		return catalog.Release{}, catalog.ErrConflict
 	}
@@ -1070,15 +1081,18 @@ func (s *Store) CreateRelease(ctx context.Context, r catalog.Release) (catalog.R
 }
 
 const releaseCols = `r.id, r.project_id, r.major, r.minor, r.patch, r.channel, r.api_versions, r.bezgelor, r.changelog, r.file_sha256, r.file_size, r.file_name,
-	r.state, r.withdrawn_reason, r.hold_reason, r.key_id, r.signature, r.uploaded_by, r.upload_addr, r.source_url, r.created_at, r.published_at, r.client_build, r.folder_sha256, r.min_dred, r.upload_checks,
+	r.state, r.withdrawn_reason, r.hold_reason, r.key_id, r.signature, r.uploaded_by, r.upload_addr, r.source_url, r.created_at, r.published_at, r.client_build, r.folder_sha256, r.min_dred, r.upload_checks, r.upstream_package,
 	(SELECT CAST(COALESCE(SUM(d.count), 0) AS BIGINT) FROM download_counts d WHERE d.release_id = r.id)`
 
 func scanRelease(sc interface{ Scan(...any) error }) (catalog.Release, error) {
 	var r catalog.Release
-	var ch, api, st, sig string
+	var ch, api, st, sig, upstream string
 	var c, p int64
 	err := sc.Scan(&r.ID, &r.ProjectID, &r.Version.Major, &r.Version.Minor, &r.Version.Patch, &ch, &api, &r.Bezgelor, &r.Changelog,
-		&r.FileSHA256, &r.FileSize, &r.FileName, &st, &r.WithdrawnReason, &r.HoldReason, &r.KeyID, &sig, &r.UploadedBy, &r.UploadAddr, &r.SourceURL, &c, &p, &r.ClientBuild, &r.FolderSHA256, &r.MinDred, &r.Checks, &r.Downloads)
+		&r.FileSHA256, &r.FileSize, &r.FileName, &st, &r.WithdrawnReason, &r.HoldReason, &r.KeyID, &sig, &r.UploadedBy, &r.UploadAddr, &r.SourceURL, &c, &p, &r.ClientBuild, &r.FolderSHA256, &r.MinDred, &r.Checks, &upstream, &r.Downloads)
+	if err == nil && upstream != "" {
+		err = json.Unmarshal([]byte(upstream), &r.Upstream)
+	}
 	r.Channel, r.APIVersions, r.State, r.CreatedAt, r.PublishedAt = catalog.Channel(ch), splitInts(api), catalog.ReleaseState(st), fromUnix(c), fromUnix(p)
 	r.Signature, _ = hex.DecodeString(sig)
 	return r, err

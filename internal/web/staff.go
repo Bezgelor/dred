@@ -665,10 +665,13 @@ func (s *Server) editableProject(w http.ResponseWriter, r *http.Request) (catalo
 }
 
 type editData struct {
-	P             catalog.Project
-	F             projectForm
-	Lock          bool // a hidden project's state is for moderators to change
-	AwaitingFirst bool
+	CanBeComponent bool
+	Component      *catalog.ComponentRules
+	Offers         []catalog.ComponentOffer
+	P              catalog.Project
+	F              projectForm
+	Lock           bool // a hidden project's state is for moderators to change
+	AwaitingFirst  bool
 	// Screenshots, managed on the same page with forms of their own.
 	Shots     []catalog.Screenshot
 	ShotError string

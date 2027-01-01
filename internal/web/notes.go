@@ -16,6 +16,10 @@ type releaseNote struct {
 // Prepend releases in publication order, newest first, including within a day.
 // Desktop notes stay hidden until the corresponding download is offered.
 var releaseHistory = []releaseNote{
+	{"Website", "0.2.22", "2027-01-01", "Optional components for addons and native mods", []string{
+		"Project owners can recommend shared components in Edit project, choose Windows or Linux, and explain what each component adds. Players will see these choices in a future desktop update.",
+		"Shared components stay out of Browse. When staff import DLLs from an upstream release, reviewers can check the source, checksums and destination of each file before approval.",
+	}},
 	{"Desktop", "0.2.9", "2027-01-01", "Client Data support for archives with unused blocks", []string{
 		"If Expanded Race & Class Choices stopped at “KCAP header”, close WildStar and the launcher, then try installing again. Leave the game files and any DRED backup in place.",
 		"DRED verifies unused blocks and leaves them untouched. If a check still fails, Copy diagnostics shows which archive field failed and the values DRED found.",

@@ -15,8 +15,10 @@
         <li>{{.Name}} <strong class="{{if or (eq .Status "Passed") (eq .Status "None")}}t-ok{{else}}t-warn{{end}}">{{.Status}}</strong></li>{{end}}
     </ul>
   </div>
+  {{with .R.Upstream}}<p class="native-review">Check the original publisher, redistribution terms, selected binaries and destinations before approving.</p>
+  {{template "component_source" .}}{{end}}
   {{with .Review}}<p class="native-review">{{if .Compare}}Read the source changes since {{.Since}}: <a href="{{.Compare}}" rel="noopener">{{.Since}}...{{.Tag}}</a>{{else}}A first release: read the whole source at <a href="{{.Source}}" rel="noopener">{{.Tag}}</a>{{end}}. It installs:</p>
-  <table><tr><th>File in the client folder</th><th>Size</th><th>SHA-256</th></tr>{{range $it.R.Files}}<tr><td class="mono">{{.Name}}</td><td>{{bytes .Size}}</td><td class="mono">{{.SHA256}}</td></tr>{{end}}</table>{{end}}
+  {{end}}{{if or .Review .R.Upstream}}<table><tr><th>File in the client folder</th><th>Size</th><th>SHA-256</th></tr>{{range $it.R.Files}}<tr><td class="mono">{{.Name}}</td><td>{{bytes .Size}}</td><td class="mono">{{.SHA256}}</td></tr>{{end}}</table>{{end}}
   <form method="post" action="/staff/queue/{{.R.ID}}" class="inline decide"{{if $.D.Scans}} data-scans="1"{{end}}><input type="hidden" name="csrf" value="{{$.CSRF}}">
     <input name="reason" maxlength="500" placeholder="Reason, needed to reject" aria-label="Reason">
     <button class="btn" name="action" value="approve" type="submit" formnovalidate>Approve</button>
