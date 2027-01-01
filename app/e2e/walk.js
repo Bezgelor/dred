@@ -325,6 +325,7 @@ async function nativeMod() {
   check(!box.textContent.includes("Unsupported") && !browsed("Render Test"), "component leaked into unsupported systems or browse");
   const supported = !(await call("overview")).mac;
   check(supported ? extra?.checked && box.textContent.includes("render.dll") : !extra, "wrong optional component default");
+  if (supported) check(box.querySelector(".component").textContent.includes("Tester/Render") && button(".component", "Original release ↗"), "missing upstream provenance");
   await picture("consent");
   // Both lists and the footer should fit for the standard one-component offer.
   for (const section of [box, ...box.querySelectorAll(".review-files, .card")]) {
@@ -382,6 +383,8 @@ async function nativeMod() {
     button(".components", "Add Render Test").click();
     const install = await until("extra consent", () => button(".consent", "Install"));
     check(install.disabled, "add later skipped native consent");
+    const proof = document.querySelector(".consent").textContent;
+    check(proof.includes("Tester/Render") && proof.includes("Original archive SHA-256") && !proof.includes("DRED, from source"), proof);
     document.querySelector(".consent input").click();
     install.click();
     await until("added separately", () => button(".components", "Disable"));

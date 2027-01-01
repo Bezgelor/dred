@@ -119,6 +119,8 @@ pub struct Release {
     pub bezgelor: String,
     pub downloads: i64,
     pub build: Option<Build>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upstream_package: Option<UpstreamPackage>,
     pub file: Option<FileRef>,
     pub published_at: String,
     pub signed: Option<Signature>,
@@ -136,6 +138,14 @@ pub struct ReleaseFile {
     pub name: String,
     pub sha256: String,
     pub size: u64,
+}
+
+/// Staff-selected binaries from an upstream release, packaged without recompiling.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct UpstreamPackage {
+    pub repository: String,
+    pub release_url: String,
+    pub archive_sha256: String,
 }
 
 /// How DRED built it from source, when it did.

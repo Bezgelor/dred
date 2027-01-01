@@ -40,7 +40,7 @@ interface Listing { project: string; author: string; icon: string; latest: strin
 interface Updated { done: string[]; failed: string[] }
 interface Checked { updates: Update[]; listings: Listing[]; withdrawn: Withdrawn[] }
 interface Project { component?: ComponentOffer["rules"]; components?: ComponentOffer[]; id: string; kind: string; name: string; author: string; icon: string; summary: string; description: string; license: string; categories: string[]; downloads: number; latest: Record<string, string>; discovery: boolean; external_url: string; updated_at: string; links: { page: string; source: string; issues: string; discord: string }; screenshots: { url: string; caption: string }[] }
-interface Release { language_pack?: boolean; min_dred: string; version: string; channel: string; state: string; api_versions: number[]; client_build: number; changelog: string; withdrawn_reason: string; bezgelor: string; published_at: string; dependencies: { id: string; type: string }[]; file: { size: number } | null; build: { tag: string; commit: string; commit_url: string; log_url: string } | null; files: ModFile[]; trusted: boolean }
+interface Release { upstream_package?: { repository: string; release_url: string; archive_sha256: string }; language_pack?: boolean; min_dred: string; version: string; channel: string; state: string; api_versions: number[]; client_build: number; changelog: string; withdrawn_reason: string; bezgelor: string; published_at: string; dependencies: { id: string; type: string }[]; file: { size: number } | null; build: { tag: string; commit: string; commit_url: string; log_url: string } | null; files: ModFile[]; trusted: boolean }
 interface ModMatch { upstream: ModFile | null; project: string; client: string; version: string; sha256: string; files: string[] }
 type LocalMod = { Match: ModMatch } | { Upstream: string } | { Conflict: string } | { Unavailable: string };
 interface Details { project: Project; releases: Release[]; local: LocalMod | null }
@@ -519,14 +519,15 @@ async function componentChoices(p: Project): Promise<{ cards: HTMLElement[]; cho
       tick.type = "checkbox";
       tick.checked = offer.preselected;
       choices.push({ tick, project, release });
+      const upstream = release.upstream_package;
       const note = state.wine ? offer.rules.linux_note : offer.rules.windows_note;
       card.replaceChildren(
         el("label", "fits", tick, el("b", "", `Add ${project.name} ${release.version}`), chip("Optional", "t-nat")),
         el("div", "text", offer.description),
-        el("div", "dim", [project.author, size(release.file.size), "Signed native code"].filter(Boolean).join(" · ")),
+        el("div", "dim", [upstream ? upstream.repository : project.author, size(release.file.size), upstream ? "Packaged and signed by DRED" : "Signed native code"].filter(Boolean).join(" · ")),
         note && el("div", "dim", note),
         el("div", "dim", "Files in ", state.client_dir, ": ", release.files.map(f => f.name).join(", ")),
-        project.links.source && button("View source ↗", "name", () => openLink(project.links.source)),
+        upstream ? button("Original release ↗", "name", () => openLink(upstream.release_url)) : project.links.source && button("View source ↗", "name", () => openLink(project.links.source)),
       );
     } catch {
       card.append(el("div", "dim", "Unavailable. You can add it later from My Addons."));
@@ -764,6 +765,7 @@ async function askMod(id: string, version: string | null, channel: string, paren
   tick.addEventListener("change", () => (go.disabled = !tick.checked));
   for (const c of choices) c.tick.addEventListener("change", () => { tick.checked = false; go.disabled = true; });
   const b = r.build;
+  const upstream = r.upstream_package;
   const github = offer?.upstream;
   const files = github ? [github] : r.files;
   const hint = p.component ? null : wineHint(files);
@@ -773,8 +775,12 @@ async function askMod(id: string, version: string | null, channel: string, paren
     el("div", "card hot", el("b", "", "This runs outside the game's sandbox. "), "Addons are limited game Lua. A native mod is a program file placed next to the game, and it runs with everything your user account may do. Install it only if you trust where it comes from."),
     github ? el("div", "card", kv("Your copy", "GitHub release"), kv("SHA-256", el("code", "", github.sha256)),
       el("div", "dim", "DRED verified the source version for its own build. The GitHub DLL has a separate checksum and carries no DRED signature.")) :
+    upstream ? el("div", "card",
+      kv("Built by", button(upstream.repository + " ↗", "name", () => openLink(upstream.release_url))),
+      kv("Reviewed, packaged and signed by", "DRED"),
+      el("div", "dim", "Original archive SHA-256"), el("code", "", upstream.archive_sha256)) :
     el("div", "pair",
-      el("div", "card", kv("Built by", "DRED, from source"), kv("Source", p.links.source ? button("read it ↗", "name", () => openLink(p.links.source)) : "–"), kv("Tag and commit", b ? button(`${b.tag} · ${b.commit.slice(0, 7)}`, "name", () => openLink(b.commit_url || p.links.source)) : "–")),
+      el("div", "card", kv("Built by", b ? "DRED, from source" : "No build record"), kv("Source", p.links.source ? button("read it ↗", "name", () => openLink(p.links.source)) : "–"), kv("Tag and commit", b ? button(`${b.tag} · ${b.commit.slice(0, 7)}`, "name", () => openLink(b.commit_url || p.links.source)) : "–")),
       el("div", "card", kv("Signature", "valid"), kv("Read by a person", "yes, every version"), kv("Licence", p.license || "–"))),
     el("div", "card", el("div", "dim", offer ? "Files to manage in " : "Files it places in ", el("b", "", offer?.client ?? state.client_dir), ":"), ...files.map((f) => kv(f.name, `${had.size && !had.has(f.name) ? "new · " : ""}${size(f.size)}`)), el("div", "dim", github ? "DRED will check its signed release and recheck your DLL without replacing it. Future updates use DRED builds. Removing the mod removes only the listed file." : offer ? "DRED will download the signed release to verify your files. It will keep this version in place. Future updates follow your settings. Removing the mod removes the listed files." : "If a file of that name is already there, DRED stops and changes nothing. Removing the mod takes these files away again.")),
     ...(state.client_warning ? [el("div", "card hot", state.client_warning,

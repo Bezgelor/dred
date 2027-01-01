@@ -93,7 +93,7 @@ export async function serve(told) {
   const render = { id: "render-test", state: "listed", name: "Render Test", kind: "native", component: rules, latest: { release: "1.0.0" } };
   add(render.id, "1.0.0", "release", "2026-12-12T10:00:00Z", zip("render.dll", dll), "render.zip", {
     client_build: 16042, files: [{ name: "render.dll", sha256: sha256(dll), size: dll.length }],
-    build: { tag: "v1.0.0", commit: "5553123456" },
+    upstream_package: { repository: "Tester/Render", release_url: "https://github.com/Tester/Render/releases/tag/v1.0.0", archive_sha256: sha256(dll) },
   });
 
   const manifest = fs.readFileSync(new URL("../../scripts/plugins/bezgelor-server.json", import.meta.url));
@@ -190,7 +190,7 @@ export async function serve(told) {
       const next = "y".repeat(420000);
       add(render.id, "1.0.1", "release", "2026-12-14T10:00:00Z", zip("render.dll", next), "render.zip", {
         client_build: 16042, files: [{ name: "render.dll", sha256: sha256(next), size: next.length }],
-        build: { tag: "v1.0.1", commit: "5553123467" },
+        upstream_package: { repository: "Tester/Render", release_url: "https://github.com/Tester/Render/releases/tag/v1.0.1", archive_sha256: sha256(next) },
       });
     },
     withdraw: () => Object.assign(releases["soft-light"][0], { state: "withdrawn", withdrawn_reason: "It crashed on log-in." }),
