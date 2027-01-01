@@ -688,6 +688,45 @@ fn verification_is_read_only_across_install_disable_and_recovery() {
 }
 
 #[test]
+fn kcap_diagnostics_identify_unsupported_fields_without_writing() {
+    packed_fixture(tempdir().unwrap().path(), 16, 0, |client, dir, layout| {
+        let path = dir.join(FILES[0]);
+        let stock = fs::read(&path).unwrap();
+        let blocks = u64::from_le_bytes(stock[536..544].try_into().unwrap());
+        for (offset, replacement, reason) in [
+            (0, 0, "KCAP magic at byte 0: got 00434150, expected 4b434150"),
+            (4, 2, "KCAP version at byte 4: got 2, expected 1"),
+            (529, 1, "KCAP free space at byte 528: got 256 bytes, expected 0"),
+            (552, 3, "KCAP info block at byte 552: got 3, expected 1"),
+        ] {
+            let mut data = stock.clone();
+            data[offset] = replacement;
+            data[32..39].copy_from_slice(b"private");
+            fs::write(&path, data).unwrap();
+            let before = snapshot(dir);
+            let report = verify::verify_with(client, &keys(), layout);
+            let (details, failure) = report.text.split_once("FAIL · ").unwrap();
+            assert!(!report.ok && failure.contains(reason), "{}", report.text);
+            assert!(details.contains(&format!("Declared {} bytes, blocks at {blocks}, count 6", stock.len())));
+            assert!(details.contains("KCAP magic") && details.contains("free bytes") && details.contains("info block"));
+            assert!(!details.contains("Block capacity"));
+            let error = apply(client, Action::Install, layout).unwrap_err().to_string();
+            assert!(error.contains(reason), "{error}");
+            for message in [&report.text, &error] {
+                assert!(!message.contains(dir.parent().unwrap().to_str().unwrap()));
+                assert!(!message.contains("private"));
+            }
+            assert_eq!(snapshot(dir), before);
+            assert_eq!(status(client).unwrap(), Status::Absent);
+        }
+        fs::write(&path, &stock[..559]).unwrap();
+        let report = verify::verify_with(client, &keys(), layout);
+        assert!(!report.ok && report.text.contains("truncated KCAP header"));
+        assert!(!report.text.contains("Declared") && !report.text.contains("KCAP magic"));
+    });
+}
+
+#[test]
 fn verification_reports_missing_or_changed_files_without_paths() {
     fixture(tempdir().unwrap().path(), |client, dir, layout| {
         let original = snapshot(dir);

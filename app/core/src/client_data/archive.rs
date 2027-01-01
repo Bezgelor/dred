@@ -54,16 +54,25 @@ impl Directory {
         let file_check = FileCheck { name: FILES[0], len };
         file_check.require(len >= 560, "truncated KCAP header (need 560 bytes)")?;
         let header = read(file, 0, 560)?;
-        file_check.require(
-            &header[..8] == b"KCAP\x01\0\0\0" && word(&header[528..]) == 0 && word(&header[552..]) == 1,
-            "KCAP header",
-        )?;
+        // Report fixed-size metadata before refusing an unfamiliar layout.
+        // Never include the reserved header area or follow an unverified offset.
+        let magic = hex::encode(&header[..4]);
+        let version = u32::from_le_bytes(header[4..8].try_into().unwrap());
+        let free = word(&header[528..]);
         let blocks_at = word(&header[536..]);
+        let info_block = word(&header[552..]);
+        note(format_args!("KCAP magic {magic}, version {version}, free bytes {free}, info block {info_block}"));
         note(format_args!(
             "Declared {} bytes, blocks at {blocks_at}, count {}",
             word(&header[520..]),
             word(&header[544..])
         ));
+        file_check
+            .require(&header[..4] == b"KCAP", format_args!("KCAP magic at byte 0: got {magic}, expected 4b434150"))?;
+        file_check.require(version == 1, format_args!("KCAP version at byte 4: got {version}, expected 1"))?;
+        file_check.require(free == 0, format_args!("KCAP free space at byte 528: got {free} bytes, expected 0"))?;
+        file_check
+            .require(info_block == 1, format_args!("KCAP info block at byte 552: got {info_block}, expected 1"))?;
         // Always read the original prefix. DRED changes the two counts
         // and EOF, possibly only partially during an interrupted write.
         let n = count as usize + 3;
