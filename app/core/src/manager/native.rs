@@ -643,7 +643,19 @@ impl Manager {
         let mut moves = Vec::new();
         for f in m.files.iter().filter(|f| !is_settings(&f.name)) {
             let to = on_disk(plain(&f.name)?, disabled);
-            let Some(from) = find(&client, &on_disk(&f.name, m.disabled))? else { continue };
+            let enabling_component = !disabled && m.component.is_some();
+            let Some(from) = find(&client, &on_disk(&f.name, m.disabled))? else {
+                if enabling_component {
+                    return Err(Error::Refused(format!(
+                        "{} is missing. Repair {} before enabling it.",
+                        f.name, m.name
+                    )));
+                }
+                continue;
+            };
+            if enabling_component && hash_file(&from)?.0 != f.sha256 {
+                return Err(Error::Refused(format!("{} has changed. DRED left {} disabled.", f.name, m.name)));
+            }
             if let Some(there) = find(&client, &to)? {
                 return Err(Error::Refused(format!("{} is in the way; move it away first", there.display())));
             }
@@ -958,6 +970,57 @@ mod tests {
         assert!(f.m.set_disabled("kit", false).is_err());
         f.m.remove_mod("kit").unwrap();
         assert_eq!(tree(&client), before);
+    }
+
+    // WSMod 0.4.1's documented addon-installer layout. Only the test data
+    // knows these paths. A real project supplies them via its approved build.
+    #[test]
+    #[cfg(any(windows, target_os = "linux"))]
+    fn paired_component_preserves_the_loader_and_manual_copies() {
+        let (mut f, client) = game();
+        let pair = ["wsmod/mods/d3d11.dll", "wsmod/mods/dxgi.dll"];
+        let p = Project {
+            component: Some(ComponentRules {
+                windows: true,
+                linux: true,
+                conflicts: vec!["d3d11.dll".into(), "dxgi.dll".into()],
+                ..Default::default()
+            }),
+            ..light()
+        };
+        fs::write(client.join("version.dll"), "loader").unwrap();
+        let (r, data) = native(&f, "1.0.0", &[(pair[0], b"first"), (pair[1], b"second")]);
+        fs::remove_file(client.join("d3d11.dll")).unwrap(); // fixture's fake game DLL
+        fs::create_dir_all(client.join("wsmod/mods")).unwrap();
+        fs::write(client.join("wsmod/settings.ini"), "player").unwrap();
+        for name in ["D3D11.dll", "dxgi.dll", "wsmod/mods/d3d11.dll", "wsmod/mods/DXGI.DLL"] {
+            fs::write(client.join(name), "manual").unwrap();
+            let before = tree(&client);
+            assert!(f.m.install_mod_verified(&p, &r, "release", &data).is_err(), "{name}");
+            assert_eq!(tree(&client), before);
+            fs::remove_file(client.join(name)).unwrap();
+        }
+        let original = tree(&client);
+        f.m.install_mod_verified(&p, &r, "release", &data).unwrap();
+        let installed = tree(&client);
+        let (r2, data2) = native(&f, "1.0.1", &[(pair[0], b"new1"), (pair[1], b"new2")]);
+        f.m.install_mod_verified(&p, &r2, "release", &data2).unwrap();
+        assert_eq!(fs::read(client.join(pair[0])).unwrap(), b"new1");
+        assert_eq!(fs::read(client.join(pair[1])).unwrap(), b"new2");
+        f.m.rollback_mod("kit").unwrap();
+        assert_eq!(tree(&client), installed);
+        f.m.set_disabled("kit", true).unwrap();
+        let off = client.join(on_disk(pair[1], true));
+        fs::remove_file(&off).unwrap();
+        assert!(f.m.set_disabled("kit", false).is_err());
+        assert!(!client.join(pair[0]).exists());
+        fs::write(&off, "changed").unwrap();
+        assert!(f.m.set_disabled("kit", false).is_err());
+        fs::write(&off, "second").unwrap();
+        f.m.set_disabled("kit", false).unwrap();
+        assert_eq!(tree(&client), installed);
+        f.m.remove_mod("kit").unwrap();
+        assert_eq!(tree(&client), original);
     }
 
     fn put(f: &mut Fixture, version: &str, files: &[(&str, &[u8])]) -> Result<()> {

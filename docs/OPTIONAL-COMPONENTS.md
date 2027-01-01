@@ -19,7 +19,16 @@ Components follow stable releases independently. Automatic updates require both 
 
 ## Example settings for DXVK and WSMod
 
-Use a reviewed x64 source build of DXVK. Map only the built D3D11 and DXGI DLLs to `d3d11.dll` and `dxgi.dll` directly in Client64. Verify the source tag, build inputs, licence and output files before enabling the offer. No DXVK binaries or release credentials are included here.
+Follow [WSMod’s DXVK installation guide](https://github.com/brittyazel/WSMod/blob/main/docs/DXVK.md#install) and use its recommended [dxvk-gplasync](https://gitlab.com/Ph42oN/dxvk-gplasync/-/releases) variant. Verify the source tag, build inputs, licence and x64 output before enabling the offer. No DXVK binaries or release credentials are included here.
+
+Install WSMod first. Keep its `version.dll` beside `WildStar64.exe` in `Client64`. Use the [addon installer location supported by WSMod 0.4.1](https://github.com/brittyazel/WSMod/blob/v0.4.1/src/platform/game/dxvk_load.c) for the two files in the signed component. Map the x64 build outputs to these destinations, relative to Client64.
+
+| x64 output | Destination |
+|---|---|
+| `d3d11.dll` | `wsmod/mods/d3d11.dll` |
+| `dxgi.dll` | `wsmod/mods/dxgi.dll` |
+
+Keep the pair together. Leave out all other DLLs. WSMod also supports manual copies directly in Client64 and prefers those. Check both locations before installation. Using the subfolder means removing WSMod leaves the pair inactive. Preserve existing settings and leave Wine overrides alone. For Wine or Bottles the WSMod loader itself still needs the [version override](https://github.com/brittyazel/WSMod#install-into-a-client).
 
 | DXVK setting | Value |
 |---|---|
@@ -27,10 +36,10 @@ Use a reviewed x64 source build of DXVK. Map only the built D3D11 and DXGI DLLs 
 | Supported systems | Windows and Linux |
 | Windows note | Requires a Vulkan-capable graphics card and driver. |
 | Linux note | Wine or Proton may already provide DXVK. This copy is for WildStar only. DRED leaves your Wine and Proton settings alone. |
-| Other DLLs to check for | `wsmod/mods/d3d11.dll` and `wsmod/mods/dxgi.dll`, on separate lines |
+| Other DLLs to check for | `d3d11.dll` and `dxgi.dll`, on separate lines |
 
 In WSMod's settings, enable the DXVK offer for Windows and Linux and check it by default. Suggested recommendation for the author to review:
 
 > DXVK lets WildStar use Vulkan. With WSMod, it can improve sunlight effects, extend draw distance and reduce stuttering.
 
-Test on both platforms with a clean game folder, a manual installation and an existing DRED-managed WSMod installation. Verify both DLLs load in the game and removal leaves WSMod usable. The automated desktop walk uses a synthetic signed renderer to test the installer and updater without running third-party code.
+Test on both platforms with a clean game folder, a manual installation and an existing DRED-managed WSMod installation. Check that WSMod can write its settings. Verify that `Client64/wsmod.log` records both DLLs loading from the subfolder and that DXVK writes both `WildStar64_dxgi.log` and `WildStar64_d3d11.log`. Confirm removal leaves WSMod usable. The automated desktop walk uses a synthetic signed renderer to test the installer and updater without running third-party code.
