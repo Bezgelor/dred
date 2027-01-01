@@ -11,6 +11,10 @@ pub const MAX_DOWNLOAD: u64 = 256 << 20;
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Project {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub component: Option<ComponentRules>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub components: Vec<ComponentOffer>,
     pub id: String,
     pub kind: String,
     pub name: String,
@@ -30,6 +34,35 @@ pub struct Project {
     pub screenshots: Vec<Screenshot>,
     pub upstream: Vec<UpstreamDLL>,
     pub updated_at: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ComponentRules {
+    pub windows: bool,
+    pub linux: bool,
+    pub conflicts: Vec<String>,
+    pub windows_note: String,
+    pub linux_note: String,
+}
+
+impl ComponentRules {
+    pub fn supports(&self, os: &str) -> bool {
+        match os {
+            "windows" => self.windows,
+            "linux" => self.linux,
+            _ => false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ComponentOffer {
+    pub id: String,
+    pub name: String,
+    pub rules: ComponentRules,
+    pub preselected: bool,
+    pub description: String,
 }
 
 /// A fingerprint of the author's binary, separate from DRED's signed files.
@@ -86,6 +119,8 @@ pub struct Release {
     pub bezgelor: String,
     pub downloads: i64,
     pub build: Option<Build>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upstream_package: Option<UpstreamPackage>,
     pub file: Option<FileRef>,
     pub published_at: String,
     pub signed: Option<Signature>,
@@ -103,6 +138,14 @@ pub struct ReleaseFile {
     pub name: String,
     pub sha256: String,
     pub size: u64,
+}
+
+/// Staff-selected binaries from an upstream release, packaged without recompiling.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct UpstreamPackage {
+    pub repository: String,
+    pub release_url: String,
+    pub archive_sha256: String,
 }
 
 /// How DRED built it from source, when it did.

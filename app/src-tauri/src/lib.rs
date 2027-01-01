@@ -224,7 +224,12 @@ struct Listed {
 
 #[tauri::command]
 async fn details(app: State<'_, App>, id: String) -> Answer<Details> {
-    let project = app.api.project(&id).await.map_err(text)?;
+    let mut project = app.api.project(&id).await.map_err(text)?;
+    let os = std::env::consts::OS;
+    project.components.retain(|offer| offer.rules.supports(os));
+    if project.component.as_ref().is_some_and(|c| !c.supports(os)) {
+        return Err("This component is unavailable on this system.".into());
+    }
     let releases = app.api.releases(&id).await.map_err(text)?;
     if project.kind == "plugin" {
         for r in releases.iter().filter(|r| r.project == id && matches!(r.state.as_str(), "withdrawn" | "deleted")) {
@@ -265,8 +270,20 @@ async fn install_mod(
     channel: String,
     version: Option<String>,
     agreed: Option<Vec<String>>,
+    parent: Option<String>,
 ) -> Answer<String> {
     let mut m = app.manager.lock().await;
+    if let Some(parent) = parent {
+        return m
+            .install_component(
+                &parent,
+                &id,
+                version.as_deref().ok_or("Missing component version")?,
+                agreed.as_deref().ok_or("Confirm the component files")?,
+            )
+            .await
+            .map_err(text);
+    }
     m.install_mod(&id, &channel, version.as_deref(), agreed.as_deref()).await.map_err(text)
 }
 

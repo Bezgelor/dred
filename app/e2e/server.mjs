@@ -89,6 +89,13 @@ export async function serve(told) {
     build: { tag: "v0.9.1", commit: "51d0e7a9c3", commit_url: "https://example.org/c", log_url: "" },
   });
 
+  const rules = { windows: true, linux: true, conflicts: ["extras/render.dll"], linux_note: "Check your existing renderer." };
+  const render = { id: "render-test", state: "listed", name: "Render Test", kind: "native", component: rules, latest: { release: "1.0.0" } };
+  add(render.id, "1.0.0", "release", "2026-12-12T10:00:00Z", zip("render.dll", dll), "render.zip", {
+    client_build: 16042, files: [{ name: "render.dll", sha256: sha256(dll), size: dll.length }],
+    upstream_package: { repository: "Tester/Render", release_url: "https://github.com/Tester/Render/releases/tag/v1.0.0", archive_sha256: sha256(dll) },
+  });
+
   const manifest = fs.readFileSync(new URL("../../scripts/plugins/bezgelor-server.json", import.meta.url));
   // Exercise a package-only UI change, without recompiling the host.
   const panel = JSON.parse(manifest);
@@ -155,7 +162,13 @@ export async function serve(told) {
     const [, id, all, version] = path.match(/^\/api\/v1\/projects\/([^/]+)(\/releases)?(?:\/([^/]+))?$/) ?? [];
     if (version) return whole(releases[id]?.find((r) => r.version === version));
     if (all) return { releases: (releases[id] ?? []).map(whole) };
-    return projects.find((p) => p.id === id);
+    if (id === render.id) return render;
+    const project = projects.find((p) => p.id === id);
+    if (id === "soft-light") return { ...project, components: [
+      { id: render.id, name: render.name, rules, description: "Optional renderer.", preselected: true },
+      { id: "unsupported", name: "Unsupported", rules: {}, description: "Should never appear.", preselected: true },
+    ] };
+    return project;
   }
 
   const server = http.createServer(async (req, res) => {
@@ -171,6 +184,14 @@ export async function serve(told) {
     base, key, demoKey:demoKeys.privateKey,
     runtime: (target, parts, feed = "runtime") => {
       for (const [name, data] of Object.entries(parts)) files["/" + feed + "/" + target + "/" + name] = data;
+    },
+    updateComponent: () => {
+      render.latest.release = "1.0.1";
+      const next = "y".repeat(420000);
+      add(render.id, "1.0.1", "release", "2026-12-14T10:00:00Z", zip("render.dll", next), "render.zip", {
+        client_build: 16042, files: [{ name: "render.dll", sha256: sha256(next), size: next.length }],
+        upstream_package: { repository: "Tester/Render", release_url: "https://github.com/Tester/Render/releases/tag/v1.0.1", archive_sha256: sha256(next) },
+      });
     },
     withdraw: () => Object.assign(releases["soft-light"][0], { state: "withdrawn", withdrawn_reason: "It crashed on log-in." }),
     breakFiles: (b) => void (broken = b),

@@ -3,7 +3,7 @@
 //! is replaced, and removing a mod takes away what DRED placed and no more.
 
 use super::*;
-use crate::api::ReleaseFile;
+use crate::api::{ComponentRules, ReleaseFile};
 use crate::fingerprint::hash_file;
 use crate::folders;
 use crate::state::{InstalledMod, ModBackup};
@@ -47,6 +47,24 @@ pub struct ModTrouble {
     pub project: String,
     pub missing: Vec<String>,
     pub changed: Vec<String>,
+}
+
+enum Request<'a> {
+    Install,
+    Adopt(&'a ModMatch),
+    Component(&'a str),
+}
+
+fn check_component(client: &Path, rules: &ComponentRules) -> Result<()> {
+    if !rules.supports(std::env::consts::OS) {
+        return Err(Error::Refused("This component is unavailable on this system.".into()));
+    }
+    for name in &rules.conflicts {
+        if find(client, plain(name)?)?.is_some() {
+            return Err(Error::Refused(format!("{name} is already installed. DRED left it alone.")));
+        }
+    }
+    Ok(())
 }
 
 impl Manager {
@@ -117,6 +135,19 @@ impl Manager {
             return Ok(None);
         }
         let client = self.client()?;
+        if let Some(rules) = &p.component {
+            check_component(&client, rules)?;
+            for r in releases.iter().filter(|r| {
+                r.project == p.id && r.state == "published" && r.channel == "release" && self.keys.check(r).is_ok()
+            }) {
+                for f in &r.files {
+                    if find(&client, plain(&f.name)?)?.is_some() {
+                        return Ok(Some(LocalMod::Conflict(f.name.clone())));
+                    }
+                }
+            }
+            return Ok(None);
+        }
         let mut conflict = None;
         let mut matches = Vec::new();
         // Many releases use the same paths. Hash each local file once per check.
@@ -238,7 +269,7 @@ impl Manager {
     /// Adoption records ownership only. Never fall through to a normal install,
     /// even if the game folder or its contents changed during confirmation.
     pub async fn adopt_mod(&mut self, id: &str, offer: &ModMatch) -> Result<String> {
-        self.apply_mod(id, "release", Some(&offer.version), Some(&offer.files), Some(offer), false).await
+        self.apply_mod(id, "release", Some(&offer.version), Some(&offer.files), Request::Adopt(offer), false).await
     }
 
     /// Installs or updates a native mod; with no version, the newest on the
@@ -251,14 +282,24 @@ impl Manager {
         version: Option<&str>,
         agreed: Option<&[String]>,
     ) -> Result<String> {
-        self.apply_mod(id, channel, version, agreed, None, true).await
+        self.apply_mod(id, channel, version, agreed, Request::Install, true).await
     }
 
     pub(super) async fn auto_mod(&mut self, u: &Update) -> Result<String> {
         if let Some(warning) = self.client_warning() {
             return Err(Error::Refused(warning));
         }
-        self.apply_mod(&u.project, &u.channel, None, None, None, false).await
+        self.apply_mod(&u.project, &u.channel, None, None, Request::Install, false).await
+    }
+
+    pub async fn install_component(
+        &mut self,
+        parent: &str,
+        id: &str,
+        version: &str,
+        agreed: &[String],
+    ) -> Result<String> {
+        self.apply_mod(id, "release", Some(version), Some(agreed), Request::Component(parent), true).await
     }
 
     async fn apply_mod(
@@ -267,7 +308,7 @@ impl Manager {
         channel: &str,
         version: Option<&str>,
         agreed: Option<&[String]>,
-        adoption: Option<&ModMatch>,
+        request: Request<'_>,
         interactive: bool,
     ) -> Result<String> {
         let p = self.api.project(id).await?;
@@ -279,6 +320,36 @@ impl Manager {
         }
         if p.kind != "native" {
             return Err(Error::Refused(format!("{} is not a native mod", p.name)));
+        }
+        let adoption = match request {
+            Request::Component(parent) => {
+                if self.state.get(parent).is_none() && self.state.native(parent).is_none() {
+                    return Err(Error::Refused("Install the main project first.".into()));
+                }
+                let owner = self.api.project(parent).await?;
+                if owner.id != parent
+                    || !matches!(owner.kind.as_str(), "native" | "addon")
+                    || owner.component.is_some()
+                    || self.state.native(id).is_some()
+                    || p.component.is_none()
+                    || p.state != "listed"
+                    || version != p.latest.get("release").map(String::as_str)
+                    || !owner.components.iter().any(|c| c.id == id && c.rules.supports(std::env::consts::OS))
+                {
+                    return Err(Error::Refused(
+                        "The component offer changed. Reopen the project and check again.".into(),
+                    ));
+                }
+                None
+            }
+            _ if p.component.is_some() && (self.state.native(id).is_none() || matches!(request, Request::Adopt(_))) => {
+                return Err(Error::Refused("Add this component through a project that recommends it.".into()));
+            }
+            Request::Adopt(offer) => Some(offer),
+            Request::Install => None,
+        };
+        if let Some(rules) = &p.component {
+            check_component(&self.client()?, rules)?;
         }
         let channel = self.state.native(id).map_or(channel, |m| m.channel.as_str()).to_string();
         let newest = best(&p, &channel);
@@ -391,11 +462,15 @@ impl Manager {
             plain(&f.name)?;
         }
         let client = self.client()?;
+        if p.component.is_some() && (r.channel != "release" || r.state != "published") {
+            return Err(Error::Refused("Components need a published stable release.".into()));
+        }
         let scratch = mod_scratch(&client, interactive)?;
         fs::create_dir(scratch.0.join("new"))?;
         archive::extract_declared(data, &scratch.0.join("new"), &r.files)?;
         let prev = self.state.native(&p.id).cloned().unwrap_or_default();
         let next = InstalledMod {
+            component: p.component.clone(),
             project: p.id.clone(),
             name: p.name.clone(),
             version: r.version.clone(),
@@ -412,6 +487,9 @@ impl Manager {
     /// Replaces a mod's files with those in the scratch folder's "new", keeping
     /// the files it had as a backup when asked to. Settings the player changed stay.
     fn put(&mut self, client: &Path, mut next: InstalledMod, scratch: Scratch, backup: bool) -> Result<()> {
+        if let Some(rules) = &next.component {
+            check_component(client, rules)?;
+        }
         let prev = self.state.native(&next.project).cloned();
         let action = format!("{} {}", if backup { "update" } else { "restore" }, next.name);
         let (mut out, mut kept) = (Vec::new(), Vec::new());
@@ -559,10 +637,25 @@ impl Manager {
         if m.disabled == disabled {
             return Ok(());
         }
+        if let (false, Some(rules)) = (disabled, &m.component) {
+            check_component(&client, rules)?;
+        }
         let mut moves = Vec::new();
         for f in m.files.iter().filter(|f| !is_settings(&f.name)) {
             let to = on_disk(plain(&f.name)?, disabled);
-            let Some(from) = find(&client, &on_disk(&f.name, m.disabled))? else { continue };
+            let enabling_component = !disabled && m.component.is_some();
+            let Some(from) = find(&client, &on_disk(&f.name, m.disabled))? else {
+                if enabling_component {
+                    return Err(Error::Refused(format!(
+                        "{} is missing. Repair {} before enabling it.",
+                        f.name, m.name
+                    )));
+                }
+                continue;
+            };
+            if enabling_component && hash_file(&from)?.0 != f.sha256 {
+                return Err(Error::Refused(format!("{} has changed. DRED left {} disabled.", f.name, m.name)));
+            }
             if let Some(there) = find(&client, &to)? {
                 return Err(Error::Refused(format!("{} is in the way; move it away first", there.display())));
             }
@@ -825,6 +918,109 @@ mod tests {
         f.m.set_client_dir(client.parent().unwrap()).unwrap();
         assert_eq!(f.m.state.client_dir.as_ref(), Some(&client));
         (f, client)
+    }
+
+    #[test]
+    fn components_fail_closed_outside_the_configured_platforms() {
+        let rules = ComponentRules { windows: true, linux: true, ..Default::default() };
+        for os in ["windows", "linux"] {
+            assert!(rules.supports(os));
+        }
+        for os in ["macos", "android", "unknown"] {
+            assert!(!rules.supports(os));
+        }
+        let (mut f, client) = game();
+        let before = tree(&client);
+        let p = Project { component: Some(ComponentRules::default()), ..light() };
+        let (r, data) = native(&f, "1.0.0", &[("render.dll", b"new")]);
+        assert!(f.m.install_mod_verified(&p, &r, "release", &data).is_err());
+        assert_eq!(tree(&client), before);
+    }
+
+    #[test]
+    #[cfg(any(windows, target_os = "linux"))]
+    fn optional_component_respects_manual_files_even_after_consent() {
+        let (mut f, client) = game();
+        let p = Project {
+            component: Some(ComponentRules {
+                windows: true,
+                linux: true,
+                conflicts: vec!["extra/Render.dll".into()],
+                ..Default::default()
+            }),
+            ..light()
+        };
+        let (r, data) = native(&f, "1.0.0", &[("render.dll", b"new"), ("other.dll", b"second")]);
+        let inspect = |f: &Fixture| f.m.local_mod(&p, std::slice::from_ref(&r)).unwrap();
+        fs::write(client.join("RENDER.dll"), "new").unwrap();
+        assert!(matches!(inspect(&f), Some(LocalMod::Conflict(_))));
+        assert!(f.m.install_mod_verified(&p, &r, "release", &data).is_err());
+        fs::remove_file(client.join("RENDER.dll")).unwrap();
+        assert!(inspect(&f).is_none());
+        fs::create_dir(client.join("Extra")).unwrap();
+        let custom = client.join("Extra/render.dll");
+        fs::write(&custom, "manual").unwrap();
+        let before = tree(&client);
+        assert!(f.m.install_mod_verified(&p, &r, "release", &data).is_err());
+        assert_eq!(tree(&client), before);
+        fs::remove_file(&custom).unwrap();
+        f.m.install_mod_verified(&p, &r, "release", &data).unwrap();
+        f.m.set_disabled("kit", true).unwrap();
+        fs::write(&custom, "manual").unwrap();
+        assert!(f.m.set_disabled("kit", false).is_err());
+        f.m.remove_mod("kit").unwrap();
+        assert_eq!(tree(&client), before);
+    }
+
+    // WSMod 0.4.1's documented addon-installer layout. Only the test data
+    // knows these paths. A real project supplies them via its approved build.
+    #[test]
+    #[cfg(any(windows, target_os = "linux"))]
+    fn paired_component_preserves_the_loader_and_manual_copies() {
+        let (mut f, client) = game();
+        let pair = ["wsmod/mods/d3d11.dll", "wsmod/mods/dxgi.dll"];
+        let p = Project {
+            component: Some(ComponentRules {
+                windows: true,
+                linux: true,
+                conflicts: vec!["d3d11.dll".into(), "dxgi.dll".into()],
+                ..Default::default()
+            }),
+            ..light()
+        };
+        fs::write(client.join("version.dll"), "loader").unwrap();
+        let (r, data) = native(&f, "1.0.0", &[(pair[0], b"first"), (pair[1], b"second")]);
+        fs::remove_file(client.join("d3d11.dll")).unwrap(); // fixture's fake game DLL
+        fs::create_dir_all(client.join("wsmod/mods")).unwrap();
+        fs::write(client.join("wsmod/settings.ini"), "player").unwrap();
+        for name in ["D3D11.dll", "dxgi.dll", "wsmod/mods/d3d11.dll", "wsmod/mods/DXGI.DLL"] {
+            fs::write(client.join(name), "manual").unwrap();
+            let before = tree(&client);
+            assert!(f.m.install_mod_verified(&p, &r, "release", &data).is_err(), "{name}");
+            assert_eq!(tree(&client), before);
+            fs::remove_file(client.join(name)).unwrap();
+        }
+        let original = tree(&client);
+        f.m.install_mod_verified(&p, &r, "release", &data).unwrap();
+        let installed = tree(&client);
+        let (r2, data2) = native(&f, "1.0.1", &[(pair[0], b"new1"), (pair[1], b"new2")]);
+        f.m.install_mod_verified(&p, &r2, "release", &data2).unwrap();
+        assert_eq!(fs::read(client.join(pair[0])).unwrap(), b"new1");
+        assert_eq!(fs::read(client.join(pair[1])).unwrap(), b"new2");
+        f.m.rollback_mod("kit").unwrap();
+        assert_eq!(tree(&client), installed);
+        f.m.set_disabled("kit", true).unwrap();
+        let off = client.join(on_disk(pair[1], true));
+        fs::remove_file(&off).unwrap();
+        assert!(f.m.set_disabled("kit", false).is_err());
+        assert!(!client.join(pair[0]).exists());
+        fs::write(&off, "changed").unwrap();
+        assert!(f.m.set_disabled("kit", false).is_err());
+        fs::write(&off, "second").unwrap();
+        f.m.set_disabled("kit", false).unwrap();
+        assert_eq!(tree(&client), installed);
+        f.m.remove_mod("kit").unwrap();
+        assert_eq!(tree(&client), original);
     }
 
     fn put(f: &mut Fixture, version: &str, files: &[(&str, &[u8])]) -> Result<()> {

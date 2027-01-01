@@ -41,6 +41,17 @@ async function live(tell, installedWindows = false) {
   const name = open.querySelector(".nm .name").textContent;
   await picture("live-browse");
   (within(open, "Install") ?? within(open, "Install beta")).click();
+  // This smoke test installs just the two named projects. The isolated walk
+  // tests accepting a component, updating it and managing it independently.
+  const skipExtras = (box) => {
+    for (const tick of box.querySelectorAll(".component input:checked")) tick.click();
+  };
+  const extras = await until("addon or component selection", () =>
+    document.querySelector('dialog[open][aria-label="Optional components"]') || line("#installed-rows", name), 90);
+  if (extras.matches("dialog")) {
+    skipExtras(extras);
+    within(extras, "Install").click();
+  }
   await until(`installed ${name}`, () => said("Installed ") && line("#installed-rows", name), 90);
   const addon = (await call("overview")).installed.find((i) => i.name === name);
   await tell(`addon in ${JSON.stringify(addon.folders)}`);
@@ -52,7 +63,8 @@ async function live(tell, installedWindows = false) {
   within(offer, "Install").click();
   const box = await until("consent", () => document.querySelector("dialog.consent[open]"), 60);
   await picture("live-consent");
-  box.querySelector("input").click();
+  skipExtras(box);
+  box.querySelector(":scope > label input").click();
   button(".consent", "Install").click();
   await until("WSMod installed", () => said("Installed WSMod"), 90);
   await tell("mod in");
@@ -63,6 +75,7 @@ async function live(tell, installedWindows = false) {
   await menu(mod(), "Remove");
   (await until("sure?", () => button(".menu", "Sure? Remove it"))).click();
   await until("WSMod removed", () => said("Removed WSMod"));
+  check(!(await call("overview")).mods.length, "a declined component was installed");
   await tell("mod out");
   go("installed");
   await menu(line("#installed-rows", name), "Remove");

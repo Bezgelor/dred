@@ -321,8 +321,28 @@ async function nativeMod() {
   const box = await until("consent", () => document.querySelector("dialog.consent[open]"));
   check(button(".consent", "Install").disabled, "Install works without the tick");
   check(box.textContent.includes("version.dll") && box.textContent.includes("v0.9.1 · 51d0e7a"), `consent says: ${box.textContent}`);
+  const extra = box.querySelector(".component input");
+  check(!box.textContent.includes("Unsupported") && !browsed("Render Test"), "component leaked into unsupported systems or browse");
+  const supported = !(await call("overview")).mac;
+  check(supported ? extra?.checked && box.textContent.includes("render.dll") : !extra, "wrong optional component default");
+  if (supported) check(box.querySelector(".component").textContent.includes("Tester/Render") && button(".component", "Original release ↗"), "missing upstream provenance");
   await picture("consent");
-  box.querySelector("input").click();
+  // Both lists and the footer should fit for the standard one-component offer.
+  for (const section of [box, ...box.querySelectorAll(".review-files, .card")]) {
+    check(section.scrollWidth <= section.clientWidth + 1, `horizontal clipping in ${section.className}`);
+    if (innerHeight >= 600 && innerWidth >= 900) {
+      check(section.scrollHeight <= section.clientHeight + 1, `clipped ${section.className} at ${innerWidth}×${innerHeight}: ${section.scrollHeight}/${section.clientHeight}`);
+    }
+  }
+  const footer = button(".consent", "Install").getBoundingClientRect();
+  check(footer.bottom <= Math.min(innerHeight, box.getBoundingClientRect().bottom), "consent buttons cut off");
+  if (supported) {
+    box.querySelector(".consent > label input").click();
+    extra.click();
+    check(button(".consent", "Install").disabled, "changed selection reused trust");
+    extra.click();
+  }
+  box.querySelector(".consent > label input").click();
   button(".consent", "Install").click();
   await until("mod installed", () => said("Installed Soft Light 0.9.1"));
   check(!document.querySelector(".consent"), "consent stays open");
@@ -330,11 +350,69 @@ async function nativeMod() {
   check(mod().textContent.includes("Test author") && !mod().textContent.includes("–"), `the installed mod's row: ${mod().textContent}`);
   await tell("mod on");
   await picture("native-mods");
+  if (supported) {
+    await until("component installed alongside", () => installed("Render Test"));
+    await tell("component present");
+    // Preserve the outstanding addon update for removeAndBringBack.
+    await call("set_held", { id: "field-kit", held: true });
+    await tell("component update");
+    const { prefs } = await call("overview");
+    await call("set_prefs", { prefs: { ...prefs, auto_update: true, auto_native: false } });
+    await call("update_all", { auto: true });
+    check((await call("overview")).mods.find(m => m.project === "render-test").version === "1.0.0", "native auto-update disabled");
+    await call("set_prefs", { prefs: { ...prefs, auto_update: true, auto_native: true } });
+    const updated = await call("update_all", { auto: true });
+    check(updated.done.includes("Render Test 1.0.1"), JSON.stringify(updated));
+    await tell("component updated");
+    await tell("mod on");
+    await call("set_prefs", { prefs });
+    await call("set_held", { id: "field-kit", held: false });
+    mod().querySelector(".name").click();
+    function checkComponent(status) {
+      const panel = document.querySelector(".component-detail");
+      check(panel.querySelector(".component-status")?.textContent === status, "component status");
+      check(panel.scrollWidth <= panel.clientWidth, "component fits the page");
+      for (const b of panel.querySelectorAll("button")) {
+        if (!b.closest("[hidden]")) check(b.clientWidth && b.scrollHeight <= b.clientHeight, "component action fits");
+      }
+    }
+    (await until("manage component", () => button(".components", "Disable"))).click();
+    const enable = await until("re-enable component", () => button(".components", "Enable"));
+    checkComponent("Disabled");
+    enable.click();
+    await until("component enabled", () => button(".components", "Disable"));
+    checkComponent("Enabled");
+    button(".components", "Remove").click();
+    checkComponent("Enabled");
+    button(".components", "Cancel").click();
+    check(!button(".components", "Remove Render Test") && button(".components", "Remove").offsetWidth, "cancel restores actions");
+    await picture("components");
+    async function removeExtra() {
+      button(".components", "Remove").click();
+      button(".components", "Remove Render Test").click();
+      await until("component removed", () => button(".components", "Add Render Test"));
+      checkComponent(undefined);
+      await tell("component absent");
+      await tell("mod on");
+    }
+    await removeExtra();
+    button(".components", "Add Render Test").click();
+    const install = await until("extra consent", () => button(".consent", "Install"));
+    check(install.disabled, "add later skipped native consent");
+    const proof = document.querySelector(".consent").textContent;
+    check(proof.includes("Tester/Render") && proof.includes("Original archive SHA-256") && !proof.includes("DRED, from source"), proof);
+    document.querySelector(".consent input").click();
+    install.click();
+    await until("added separately", () => button(".components", "Disable"));
+    await tell("component present");
+    await removeExtra();
+    byId("back").click();
+  }
   await menu(mod(), "Switch off");
   await until("off", () => mod().textContent.includes("Off"));
   await tell("mod off");
   await menu(mod(), "Switch on");
-  await until("on", () => said("is on again"));
+  await until("main mod enabled", () => !mod().textContent.includes("Off") && said("Soft Light is on again"));
   await tell("mod on");
   await tell("withdraw");
   go("installed");

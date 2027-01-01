@@ -209,6 +209,10 @@ async function walk() {
       return;
     }
     if (m === "mod adopted") return assert.equal(fs.statSync(manual).mtimeMs, modified, "adoption replaced the DLL");
+    if (m === "component update") return server.updateComponent();
+    if (m === "component updated") return assert.equal(fs.readFileSync(path.join(client, "render.dll"), "utf8")[0], "y");
+    if (m === "component present") return assert.equal(fs.statSync(path.join(client, "render.dll")).size, 420000);
+    if (m === "component absent") return assert(!has(client, "render.dll"));
     if (m === "mod on") return assert.equal(fs.statSync(path.join(client, "version.dll")).size, 420000);
     if (m === "mod off") return assert(!has(client, "version.dll"), "a mod that is off is still in place");
     if (m === "new demo") return publishDemo("1.2.10");
