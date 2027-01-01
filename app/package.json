@@ -1,7 +1,7 @@
 {
   "name": "dred-app-ui",
   "private": true,
-  "version": "0.2.9",
+  "version": "0.2.10",
   "license": "BSD-3-Clause",
   "scripts": {
     "build": "tsc -p . && node -e \"require('node:fs').copyFileSync('node_modules/marked/lib/marked.esm.js', 'ui/js/marked.js')\"",

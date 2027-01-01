@@ -16,8 +16,13 @@ type releaseNote struct {
 // Prepend releases in publication order, newest first, including within a day.
 // Desktop notes stay hidden until the corresponding download is offered.
 var releaseHistory = []releaseNote{
+	{"Desktop", "0.2.10", "2027-01-01", "Optional components on Windows and Linux", []string{
+		"Review recommended components and their files when installing an addon or native mod. Clear the checkbox to skip a recommendation.",
+		"Already installed the mod? Open its page in My Addons to add, disable or remove a component without reinstalling the mod. Shared components get their own updates.",
+		"For DLLs packaged from an upstream release, DRED shows who built them and where they came from.",
+	}},
 	{"Website", "0.2.22", "2027-01-01", "Optional components for addons and native mods", []string{
-		"Project owners can recommend shared components in Edit project, choose Windows or Linux, and explain what each component adds. Players will see these choices in a future desktop update.",
+		"Project owners can recommend shared components in Edit project, choose Windows or Linux, and explain what each component adds. Players see these choices starting with desktop 0.2.10.",
 		"Shared components stay out of Browse. When staff import DLLs from an upstream release, reviewers can check the source, checksums and destination of each file before approval.",
 	}},
 	{"Desktop", "0.2.9", "2027-01-01", "Client Data support for archives with unused blocks", []string{
