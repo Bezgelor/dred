@@ -302,9 +302,7 @@ func packNative(data []byte, files []catalog.NativeFile, limit int64) ([]byte, [
 	for _, f := range zr.File {
 		built[f.Name] = f
 	}
-	var out bytes.Buffer
-	zw := zip.NewWriter(&out)
-	var listed []catalog.ReleaseFile
+	payload := map[string][]byte{}
 	var total int64
 	for _, nf := range files {
 		f := built[nf.From]
@@ -322,6 +320,21 @@ func packNative(data []byte, files []catalog.NativeFile, limit int64) ([]byte, [
 		}
 		if total += int64(len(content)); total > limit {
 			return nil, nil, errors.New("the built files are larger than the upload limit")
+		}
+		payload[nf.From] = content
+	}
+	return packNativeFiles(files, payload)
+}
+
+// packNativeFiles writes only declared paths in manifest order.
+func packNativeFiles(files []catalog.NativeFile, payload map[string][]byte) ([]byte, []catalog.ReleaseFile, error) {
+	var out bytes.Buffer
+	zw := zip.NewWriter(&out)
+	var listed []catalog.ReleaseFile
+	for _, nf := range files {
+		content, ok := payload[nf.From]
+		if !ok {
+			return nil, nil, fmt.Errorf("missing file %s", nf.From)
 		}
 		sum := sha256.Sum256(content)
 		listed = append(listed, catalog.ReleaseFile{Name: nf.To, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(content))})
@@ -372,6 +385,13 @@ func (s *Server) publishNative(ctx context.Context, p catalog.Project, b catalog
 	if err != nil {
 		return catalog.Release{}, &refusal{http.StatusUnprocessableEntity, "The build was refused: " + err.Error() + "."}, nil
 	}
+	rel := catalog.Release{Checks: catalog.CheckedNative, ProjectID: p.ID, Version: v, ClientBuild: nb.ClientBuild, Files: files,
+		UploadedBy: b.ActorID, UploadAddr: "forge-build", SourceURL: s.commitURL(p.ID, b.CommitSHA)}
+	return s.stageNative(ctx, p, rel, packed)
+}
+
+// Both build sources pass through the same takedown, scanning and moderation gates.
+func (s *Server) stageNative(ctx context.Context, p catalog.Project, rel catalog.Release, packed []byte) (catalog.Release, *refusal, error) {
 	digest := sha256.Sum256(packed)
 	if gone, err := s.store.FileDeleted(ctx, hex.EncodeToString(digest[:])); err != nil {
 		return catalog.Release{}, nil, err
@@ -382,16 +402,15 @@ func (s *Server) publishNative(ctx context.Context, p catalog.Project, b catalog
 	if err != nil {
 		return catalog.Release{}, nil, err
 	}
-	rel := catalog.Release{Checks: catalog.CheckedNative, ProjectID: p.ID, Version: v, Channel: catalog.ChannelRelease, ClientBuild: nb.ClientBuild, Files: files,
-		FileSHA256: sum, FileSize: size, FileName: p.ID + "-" + v.String() + "-win64.zip", State: catalog.ReleaseHeld, HoldReason: nativeHold,
-		UploadedBy: b.ActorID, UploadAddr: "forge-build", SourceURL: s.commitURL(p.ID, b.CommitSHA), CreatedAt: s.now()}
+	rel.FileSHA256, rel.FileSize, rel.FileName = sum, size, p.ID+"-"+rel.Version.String()+"-win64.zip"
+	rel.State, rel.HoldReason, rel.Channel, rel.CreatedAt = catalog.ReleaseHeld, nativeHold, catalog.ChannelRelease, s.now()
 	if s.scanner != nil {
 		rel.State = catalog.ReleaseChecking
 	} else {
 		rel.Checks |= catalog.ScanDisabled
 	}
 	if rel, err = s.store.CreateRelease(ctx, rel); errors.Is(err, catalog.ErrConflict) {
-		return catalog.Release{}, &refusal{http.StatusConflict, "Version " + v.String() + " already exists. Versions are never replaced: raise the version."}, nil
+		return catalog.Release{}, &refusal{http.StatusConflict, "Version " + rel.Version.String() + " already exists. Versions are never replaced: raise the version."}, nil
 	} else if err != nil {
 		return catalog.Release{}, nil, err
 	}

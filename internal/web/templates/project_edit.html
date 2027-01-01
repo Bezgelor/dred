@@ -73,7 +73,7 @@
   <input type="hidden" name="setting" value="component">
   {{$c := .D.Component}}
   <label><input type="checkbox" name="enabled"{{if $c}} checked{{end}}> Offer only through other projects</label>
-  <p class="hint">This hides the standalone listing. Turning this off restores the listing and clears recommendations from other projects. Installed copies stay in place.</p>
+  <p class="hint">This hides the standalone listing. Turning this off restores the listing and clears recommendations from other projects. Projects with imported binary packages must stay hidden. Installed copies stay in place.</p>
   <label><input type="checkbox" name="windows"{{if and $c $c.Windows}} checked{{end}}> Windows</label>
   <label>Windows note<input type="text" name="windows_note" maxlength="300" value="{{with $c}}{{.WindowsNote}}{{end}}"></label>
   <label><input type="checkbox" name="linux"{{if and $c $c.Linux}} checked{{end}}> Linux</label>
@@ -83,6 +83,22 @@
   <button class="btn" type="submit">Save component settings</button>
 </form>
 </details>
+{{if and .D.Component .Viewer.Staff}}
+<details><summary>Import an upstream binary release · Staff only</summary>
+<form method="post" action="/p/{{.D.P.ID}}/components/import" class="card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <p>Verify the publisher and redistribution terms first. DRED checks your hashes against the original download, then sends only the selected x64 DLLs for review. The project must remain a shared component after import.</p>
+  <label>Public GitHub repository<input type="url" name="repo" required placeholder="https://github.com/owner/project"></label>
+  <label>Stable release tag<input name="tag" required placeholder="v1.2.3"></label>
+  <label>Release asset<input name="asset" required placeholder="project-1.2.3.tar.gz"></label>
+  <label>Archive SHA-256<input class="mono" name="sha256" required pattern="[a-fA-F0-9]{64}"></label>
+  <label>WildStar client build<input type="number" name="client_build" required min="1" max="1000000" value="16042"></label>
+  <label>DLL checksums and paths<textarea class="mono" name="files" rows="5" required placeholder="SHA256 archive/x64/file.dll -> folder/file.dll"></textarea></label>
+  <p class="hint">One DLL per line. Enter its 64-digit SHA-256, its exact path in the archive, an arrow (→ written as <code>-&gt;</code>) and its destination under Client64.</p>
+  <button class="btn" type="submit">Verify and submit for review</button>
+</form>
+</details>
+{{end}}
 {{end}}
 </section>
 {{end}}

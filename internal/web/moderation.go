@@ -296,8 +296,8 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 		at := s.now()
 		signed := *rel
 		signed.PublishedAt = at
-		if p.Kind == catalog.KindClientData && s.signer == nil {
-			s.errorPage(w, r, http.StatusServiceUnavailable, "Signing required", "Client Data must be signed before publication.")
+		if (p.Kind == catalog.KindClientData || rel.Upstream != nil) && s.signer == nil {
+			s.errorPage(w, r, http.StatusServiceUnavailable, "Signing required", "This release must be signed before publication.")
 			return
 		}
 		keyID, sig, serr := s.signRelease(r.Context(), signed)
@@ -485,6 +485,10 @@ func reviewChecks(c catalog.UploadChecks) []reviewCheck {
 		} else {
 			add("Lua review flags", "None")
 		}
+	case c&catalog.CheckedUpstream != 0:
+		add("Upstream archive SHA-256", "Passed")
+		add("x64 DLLs and checksums", "Passed")
+		add("Upstream publisher and licence", "Review")
 	case c&catalog.CheckedNative != 0:
 		add("Native build file list", "Passed")
 		add("Native source changes", "Review")

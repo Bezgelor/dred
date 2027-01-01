@@ -74,23 +74,24 @@ type apiFile struct {
 }
 
 type apiRelease struct {
-	LanguagePack    bool                 `json:"language_pack,omitempty"`
-	MinDred         string               `json:"min_dred,omitempty"`
-	Project         string               `json:"project"`
-	Version         string               `json:"version"`
-	Channel         catalog.Channel      `json:"channel"`
-	State           catalog.ReleaseState `json:"state"`
-	WithdrawnReason string               `json:"withdrawn_reason,omitempty"`
-	APIVersions     []int                `json:"api_versions"`
-	Bezgelor        string               `json:"bezgelor,omitempty"`
-	Dependencies    []catalog.Dependency `json:"dependencies"`
-	Changelog       string               `json:"changelog,omitempty"`
-	File            *apiFile             `json:"file,omitempty"`
-	PublishedAt     time.Time            `json:"published_at"`
-	Downloads       int64                `json:"downloads"`
-	SourceURL       string               `json:"source_url,omitempty"` // the GitHub release it was imported from
-	Signed          *apiSignature        `json:"signed,omitempty"`     // the signed release record (spec 3.5)
-	Build           *apiBuild            `json:"build,omitempty"`      // how it was built on the forge (spec 7)
+	LanguagePack    bool                     `json:"language_pack,omitempty"`
+	MinDred         string                   `json:"min_dred,omitempty"`
+	Project         string                   `json:"project"`
+	Version         string                   `json:"version"`
+	Channel         catalog.Channel          `json:"channel"`
+	State           catalog.ReleaseState     `json:"state"`
+	WithdrawnReason string                   `json:"withdrawn_reason,omitempty"`
+	APIVersions     []int                    `json:"api_versions"`
+	Bezgelor        string                   `json:"bezgelor,omitempty"`
+	Dependencies    []catalog.Dependency     `json:"dependencies"`
+	Changelog       string                   `json:"changelog,omitempty"`
+	File            *apiFile                 `json:"file,omitempty"`
+	PublishedAt     time.Time                `json:"published_at"`
+	Downloads       int64                    `json:"downloads"`
+	Upstream        *catalog.UpstreamPackage `json:"upstream_package,omitempty"`
+	SourceURL       string                   `json:"source_url,omitempty"` // the GitHub release it was imported from
+	Signed          *apiSignature            `json:"signed,omitempty"`     // the signed release record (spec 3.5)
+	Build           *apiBuild                `json:"build,omitempty"`      // how it was built on the forge (spec 7)
 	// A native mod's (spec 1.4): the client build it targets and every file it
 	// installs in the client folder; the app installs those and nothing else.
 	ClientBuild int              `json:"client_build,omitempty"`
@@ -134,7 +135,7 @@ func (s *Server) toAPIProject(p catalog.Project, full bool) apiProject {
 }
 
 func (s *Server) toAPIRelease(ctx context.Context, r catalog.Release) apiRelease {
-	a := apiRelease{LanguagePack: r.LanguagePack(), MinDred: r.MinDred, Project: r.ProjectID, Version: r.Version.String(), Channel: r.Channel, State: r.State, WithdrawnReason: r.WithdrawnReason, SourceURL: r.SourceURL,
+	a := apiRelease{LanguagePack: r.LanguagePack(), MinDred: r.MinDred, Project: r.ProjectID, Version: r.Version.String(), Channel: r.Channel, State: r.State, WithdrawnReason: r.WithdrawnReason, SourceURL: r.SourceURL, Upstream: r.Upstream,
 		APIVersions: r.APIVersions, Bezgelor: r.Bezgelor, Dependencies: r.Dependencies, Changelog: r.Changelog,
 		PublishedAt: r.PublishedAt, Downloads: r.Downloads}
 	a.ClientBuild, a.FolderSHA256 = r.ClientBuild, r.FolderSHA256

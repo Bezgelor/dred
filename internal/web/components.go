@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"unicode/utf8"
@@ -98,6 +99,10 @@ func (s *Server) saveComponents(w http.ResponseWriter, r *http.Request) {
 		err = s.store.SetComponent(r.Context(), p.ID, rules)
 		action = "component settings"
 		if !enabled {
+			if errors.Is(err, catalog.ErrConflict) {
+				invalid("A project with upstream binary packages must stay a shared component.")
+				return
+			}
 			action = "component registration removed"
 		}
 	case "offer":

@@ -4,10 +4,10 @@ Two independent projects share one installation of a component per game folder. 
 
 ## Component owner
 
-1. Create a native project on the DRED forge. Keep it in draft until its build configuration is ready. Ask staff to configure a source build and its exact file list as for other native mods.
+1. Create a native project on the DRED forge. Keep it in draft until its build configuration is ready. For a source build, ask staff to configure the recipe and exact file list. Staff can also import a reviewed upstream component using the procedure below.
 2. Under **Edit project → Optional components → Provide as a shared component**, select **Offer only through other projects**. Choose Windows, Linux or both. Add a note for each platform and optional extra DLL locations to check. All paths are relative to the game client folder. DRED checks the release destinations automatically.
 3. Save before publishing. The component stays out of public search, Browse and standalone project pages. Its owners and staff can still use its edit page. Direct API access and signed package downloads support installation and updates.
-4. Publish a stable release through the normal native build and moderation process. The app verifies the signature, package digest, client build and declared files. Turning off component mode clears recommendations. Re-registering requires authors to opt in again.
+4. Submit a stable release for native moderation and signing. The app verifies the signature, package digest, client build and declared files. For source builds, turning off component mode clears recommendations. Once a project contains an upstream binary package, it must stay a component. Re-registering requires authors to opt in again.
 
 ## Recommending project owner
 
@@ -17,9 +17,32 @@ On first installation, players review the files and confirm native code. Uncheck
 
 Components follow stable releases independently. Automatic updates require both automatic addon updates and native updates to be enabled. New file names require fresh consent. Pinning, rollback, withdrawal warnings and file ownership checks follow the normal native mod rules.
 
+## Staff import from a public GitHub release
+
+1. Verify the publisher, source, licence and redistribution terms. Check the release archive and each selected DLL independently. Keep the publisher's required notices. Decline the import if these conditions cannot be met.
+2. On the registered component, open **Edit project → Optional components → Import an upstream binary release**. Enter the repository, stable tag, asset name, archive SHA-256, target client build and one checksum and path mapping per DLL.
+3. DRED downloads the exact public GitHub release asset. It checks the digest against GitHub and the supplied value, validates each selected x64 DLL and creates a deterministic ZIP with those files alone. Limits are 32 MiB compressed, under 200 MiB expanded, at most 4,096 entries and the site's upload limit on selected files. This importer accepts only .tar.gz assets from the latest 30 releases.
+4. In **Review queue**, check the upstream release, asset ID, archive checksum, mappings, file hashes and scan status. The checks establish file identity. They do not verify authorship or prove the code safe. Approve only after manual review. DRED signs its own package on approval.
+5. Repeat the import and review for each new upstream release. A new GitHub tag alone cannot change what players receive. Approved versions follow the normal native update settings.
+
 ## Example settings for DXVK and WSMod
 
-Follow [WSMod’s DXVK installation guide](https://github.com/brittyazel/WSMod/blob/main/docs/DXVK.md#install) and use its recommended [dxvk-gplasync](https://gitlab.com/Ph42oN/dxvk-gplasync/-/releases) variant. Verify the source tag, build inputs, licence and x64 output before enabling the offer. No DXVK binaries or release credentials are included here.
+Use [standard DXVK 3.2.1](https://github.com/doitsujin/dxvk/releases/tag/v3.2.1) with [WSMod’s DXVK installation guide](https://github.com/brittyazel/WSMod/blob/main/docs/DXVK.md#install). Credit the DXVK project, preserve the [licence](https://github.com/doitsujin/dxvk/blob/v3.2.1/LICENSE) and identify DRED as the packager.
+
+| Field | Value |
+|---|---|
+| Repository | `https://github.com/doitsujin/dxvk` |
+| Tag | `v3.2.1` |
+| Asset | `dxvk-3.2.1.tar.gz` (GitHub asset 850620422) |
+| Archive SHA-256 | `18798917339c189a6b310f7f72a52fb85bbffc3b2c947b7934b5d271e522405c` |
+| Client build | `16042` |
+
+Use these two lines in **DLL checksums and paths**.
+
+```text
+6ddc278ea2cab3bc86ccbc82d3d71f38a8c9acc5f5068e3cce8b5ec0f7db761a dxvk-3.2.1/x64/d3d11.dll -> wsmod/mods/d3d11.dll
+eeada6e931a810333c8888dc7eea7195c7ed735ec8f7cebbbbb9ff6eac26e401 dxvk-3.2.1/x64/dxgi.dll -> wsmod/mods/dxgi.dll
+```
 
 Install WSMod first. Keep its `version.dll` beside `WildStar64.exe` in `Client64`. Use the [addon installer location supported by WSMod 0.4.1](https://github.com/brittyazel/WSMod/blob/v0.4.1/src/platform/game/dxvk_load.c) for the two files in the signed component. Map the x64 build outputs to these destinations, relative to Client64.
 

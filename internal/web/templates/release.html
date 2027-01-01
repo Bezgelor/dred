@@ -30,7 +30,8 @@
   </div>
   {{if eq $p.Kind "native"}}<h3>Native client mod</h3>
   <div class="card" id="native-files">
-    <p class="by">Runs native code with your full rights. DRED built it from the tagged source. {{if $r.PublishedAt.IsZero}}Publication requires human review.{{else}}A person reviewed it before publication.{{end}}</p>
+    <p class="by">Runs native code with your full rights. {{if $r.Upstream}}DRED repackaged the publisher's x64 DLLs.{{else}}DRED built it from the tagged source.{{end}} {{if $r.PublishedAt.IsZero}}Publication requires human review.{{else}}A person reviewed it before publication.{{end}}</p>
+    {{with $r.Upstream}}{{template "component_source" .}}{{end}}
     <div class="kv">Client build<b>{{$r.ClientBuild}}</b></div>
     {{with $r.Files}}{{template "installed_files" .}}{{end}}
   </div>{{end}}

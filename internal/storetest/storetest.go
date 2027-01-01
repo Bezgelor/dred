@@ -572,6 +572,22 @@ func testComponentOffers(t *testing.T, s catalog.Store) {
 		t.Fatal(err)
 	}
 	expect(0)
+
+	// A registered upstream component cannot become a standalone binary
+	// listing, even while its first upstream release is awaiting review.
+	version, _ = catalog.ParseVersion("1.1.0")
+	imported := catalog.Release{ProjectID: p.ID, Version: version, Channel: catalog.ChannelRelease, State: catalog.ReleaseHeld, FileSHA256: "11", FileName: "test.zip", FileSize: 1, CreatedAt: now, UploadedBy: owner.ID,
+		Checks: catalog.CheckedUpstream, Upstream: &catalog.UpstreamPackage{Repository: "example/render", AssetID: 9, Files: []catalog.NativeFile{{From: "x64/test.dll", To: "test.dll"}}}}
+	if _, err := s.CreateRelease(ctx, imported); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Release(ctx, p.ID, version)
+	if err != nil || got.Upstream == nil || got.Upstream.AssetID != 9 || len(got.Upstream.Files) != 1 || got.Upstream.Files[0].From != "x64/test.dll" || got.Checks != catalog.CheckedUpstream {
+		t.Fatalf("lost import record %+v, %v", got, err)
+	}
+	if err := s.SetComponent(ctx, p.ID, nil); !errors.Is(err, catalog.ErrConflict) {
+		t.Fatalf("unregistered imported package: %v", err)
+	}
 }
 
 func testSearchClientCompatibility(t *testing.T, s catalog.Store) {

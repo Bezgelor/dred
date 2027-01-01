@@ -27,8 +27,20 @@ func (s *Store) Component(ctx context.Context, id string) (*catalog.ComponentRul
 
 func (s *Store) SetComponent(ctx context.Context, id string, rules *catalog.ComponentRules) error {
 	if rules == nil {
-		_, err := s.db.ExecContext(ctx, `DELETE FROM native_components WHERE project_id=?`, id)
-		return err
+		result, err := s.db.ExecContext(ctx, `DELETE FROM native_components WHERE project_id=? AND NOT EXISTS (SELECT 1 FROM releases WHERE upstream_component=?)`, id, id)
+		if err != nil {
+			return err
+		}
+		if n, err := result.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			if existing, err := s.Component(ctx, id); err != nil {
+				return err
+			} else if existing != nil {
+				return catalog.ErrConflict
+			}
+		}
+		return nil
 	}
 	raw, err := json.Marshal(rules)
 	if err != nil {

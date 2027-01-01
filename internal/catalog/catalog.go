@@ -373,10 +373,23 @@ type Release struct {
 	HoldReason      string        // why a person must look at it before it is published (spec 3.4)
 	UploadedBy      int64
 	UploadAddr      string
+	Upstream        *UpstreamPackage
 	SourceURL       string // the page it was imported from (a GitHub release), if any
 	CreatedAt       time.Time
 	PublishedAt     time.Time
 	Downloads       int64
+}
+
+// UpstreamPackage records the pinned inputs of a reviewed binary import.
+// The installed names, sizes and digests are in Release.Files.
+type UpstreamPackage struct {
+	Repository    string       `json:"repository"`
+	ReleaseURL    string       `json:"release_url"`
+	Tag           string       `json:"tag"`
+	Asset         string       `json:"asset"`
+	AssetID       int64        `json:"asset_id"`
+	ArchiveSHA256 string       `json:"archive_sha256"`
+	Files         []NativeFile `json:"files"`
 }
 
 // UploadChecks uses stable, persisted bits. Zero means no evidence was recorded.
@@ -393,6 +406,7 @@ const (
 	ScanDisabled
 	NoLuaFiles
 	CheckedLanguage
+	CheckedUpstream
 )
 
 func (r Release) LanguagePack() bool { return r.Checks&CheckedLanguage != 0 }
