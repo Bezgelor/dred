@@ -32,6 +32,7 @@ func Run(t *testing.T, open func(t *testing.T) catalog.Store) {
 		{"DraftLimit", testDraftLimit},
 		{"SearchProjects", testSearchProjects},
 		{"SearchClientCompatibility", testSearchClientCompatibility},
+		{"ComponentOffers", testComponentOffers},
 		{"AuditLog", testAuditLog},
 		{"AddressRetention", testAddressRetention},
 		{"LocalPasswords", testLocalPasswords},
@@ -520,6 +521,57 @@ func testSearchProjects(t *testing.T, s catalog.Store) {
 			}
 		})
 	}
+}
+
+func testComponentOffers(t *testing.T, s catalog.Store) {
+	owner := seedCatalogue(t, s)
+	const parent = "bezgelor-field-kit"
+	p := catalog.Project{ID: "renderer", Name: "Renderer", Kind: catalog.KindNative, State: catalog.StateListed, License: "MIT"}
+	if err := s.CreateProject(ctx, p, []int64{owner.ID}); err != nil {
+		t.Fatal(err)
+	}
+	rules := &catalog.ComponentRules{Windows: true, Linux: true, Conflicts: []string{"alt/render.dll"}}
+	if err := s.SetComponent(ctx, p.ID, rules); err != nil {
+		t.Fatal(err)
+	}
+	choice := catalog.ComponentOffer{ID: p.ID, Enabled: true, Windows: true, Linux: true, Preselected: true}
+	if err := s.SetComponentOffer(ctx, parent, choice); err != nil {
+		t.Fatal(err)
+	}
+	expect := func(n int) {
+		t.Helper()
+		got, err := s.ComponentOffers(ctx, parent, false)
+		if err != nil || len(got) != n {
+			t.Fatalf("wanted %d components, got %+v, %v", n, got, err)
+		}
+		if n > 0 && (got[0].Rules.Windows != choice.Windows || got[0].Preselected != choice.Preselected || got[0].Rules.Conflicts[0] != "alt/render.dll") {
+			t.Fatalf("bad settings %+v", got)
+		}
+	}
+	expect(0)
+	version, _ := catalog.ParseVersion("1.0.0")
+	now := time.Now()
+	rel, err := s.CreateRelease(ctx, catalog.Release{ProjectID: p.ID, Version: version, Channel: catalog.ChannelRelease, State: catalog.ReleaseHeld, FileSHA256: "00", FileName: "test.zip", FileSize: 1, CreatedAt: now, UploadedBy: owner.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect(0)
+	if err := s.ApproveRelease(ctx, rel.ID, now, "key", []byte("signed")); err != nil {
+		t.Fatal(err)
+	}
+	expect(1)
+	choice.Windows, choice.Preselected = false, false
+	if err := s.SetComponentOffer(ctx, parent, choice); err != nil {
+		t.Fatal(err)
+	}
+	expect(1)
+	if err := s.SetComponent(ctx, p.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetComponent(ctx, p.ID, rules); err != nil {
+		t.Fatal(err)
+	}
+	expect(0)
 }
 
 func testSearchClientCompatibility(t *testing.T, s catalog.Store) {

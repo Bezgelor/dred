@@ -874,7 +874,7 @@ func likeEscape(s string) string {
 
 func (s *Store) Categories(ctx context.Context) ([]catalog.CategoryCount, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT c.category, COUNT(*) FROM project_categories c JOIN projects p ON p.id = c.project_id
-		WHERE p.state IN ('listed', 'archived') AND p.discovery = 0 GROUP BY c.category ORDER BY COUNT(*) DESC, c.category`)
+		WHERE p.state IN ('listed', 'archived') AND p.discovery = 0 AND NOT EXISTS (SELECT 1 FROM native_components nc WHERE nc.project_id=p.id) GROUP BY c.category ORDER BY COUNT(*) DESC, c.category`)
 	if err != nil {
 		return nil, err
 	}
@@ -897,6 +897,7 @@ func (s *Store) SearchProjects(ctx context.Context, q catalog.SearchQuery) ([]ca
 		where = append(where, `NOT (p.kind = 'addon' AND p.state = 'archived')`)
 	}
 	if !q.IncludeHidden {
+		where = append(where, `NOT EXISTS (SELECT 1 FROM native_components nc WHERE nc.project_id=p.id)`)
 		where = append(where, `p.state IN ('listed', 'archived')`)
 		if !q.IncludeDiscovery && q.Kind != catalog.KindNative {
 			where = append(where, `p.discovery = 0`)

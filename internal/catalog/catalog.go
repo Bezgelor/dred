@@ -583,6 +583,10 @@ type SearchQuery struct {
 
 // Store is DRED's persistence. Implementations must be safe for concurrent use.
 type Store interface {
+	Component(context.Context, string) (*ComponentRules, error)
+	SetComponent(context.Context, string, *ComponentRules) error
+	ComponentOffers(context.Context, string, bool) ([]ComponentOffer, error)
+	SetComponentOffer(context.Context, string, ComponentOffer) error
 	StartSync(ctx context.Context, userID int64, pairing string, expires int64) error
 	PairSync(ctx context.Context, pairing, device string, now int64) error
 	ForgetSync(ctx context.Context, userID int64) error

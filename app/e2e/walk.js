@@ -321,8 +321,18 @@ async function nativeMod() {
   const box = await until("consent", () => document.querySelector("dialog.consent[open]"));
   check(button(".consent", "Install").disabled, "Install works without the tick");
   check(box.textContent.includes("version.dll") && box.textContent.includes("v0.9.1 · 51d0e7a"), `consent says: ${box.textContent}`);
+  const extra = box.querySelector(".component input");
+  check(!box.textContent.includes("Unsupported") && !browsed("Render Test"), "component leaked into unsupported systems or browse");
+  const supported = !(await call("overview")).mac;
+  check(supported ? extra?.checked && box.textContent.includes("render.dll") : !extra, "wrong optional component default");
   await picture("consent");
-  box.querySelector("input").click();
+  if (supported) {
+    box.querySelector(".consent > label input").click();
+    extra.click();
+    check(button(".consent", "Install").disabled, "changed selection reused trust");
+    extra.click();
+  }
+  box.querySelector(".consent > label input").click();
   button(".consent", "Install").click();
   await until("mod installed", () => said("Installed Soft Light 0.9.1"));
   check(!document.querySelector(".consent"), "consent stays open");
@@ -330,6 +340,46 @@ async function nativeMod() {
   check(mod().textContent.includes("Test author") && !mod().textContent.includes("–"), `the installed mod's row: ${mod().textContent}`);
   await tell("mod on");
   await picture("native-mods");
+  if (supported) {
+    await until("component installed alongside", () => installed("Render Test"));
+    await tell("component present");
+    // Preserve the outstanding addon update for removeAndBringBack.
+    await call("set_held", { id: "field-kit", held: true });
+    await tell("component update");
+    const { prefs } = await call("overview");
+    await call("set_prefs", { prefs: { ...prefs, auto_update: true, auto_native: false } });
+    await call("update_all", { auto: true });
+    check((await call("overview")).mods.find(m => m.project === "render-test").version === "1.0.0", "native auto-update disabled");
+    await call("set_prefs", { prefs: { ...prefs, auto_update: true, auto_native: true } });
+    const updated = await call("update_all", { auto: true });
+    check(updated.done.includes("Render Test 1.0.1"), JSON.stringify(updated));
+    await tell("component updated");
+    await tell("mod on");
+    await call("set_prefs", { prefs });
+    await call("set_held", { id: "field-kit", held: false });
+    mod().querySelector(".name").click();
+    (await until("manage component", () => button(".components", "Disable"))).click();
+    (await until("re-enable component", () => button(".components", "Enable"))).click();
+    await until("component enabled", () => button(".components", "Disable"));
+    await picture("components");
+    async function removeExtra() {
+      button(".components", "Remove").click();
+      button(".components", "Remove Render Test").click();
+      await until("component removed", () => button(".components", "Add Render Test"));
+      await tell("component absent");
+      await tell("mod on");
+    }
+    await removeExtra();
+    button(".components", "Add Render Test").click();
+    const install = await until("extra consent", () => button(".consent", "Install"));
+    check(install.disabled, "add later skipped native consent");
+    document.querySelector(".consent input").click();
+    install.click();
+    await until("added separately", () => button(".components", "Disable"));
+    await tell("component present");
+    await removeExtra();
+    byId("back").click();
+  }
   await menu(mod(), "Switch off");
   await until("off", () => mod().textContent.includes("Off"));
   await tell("mod off");

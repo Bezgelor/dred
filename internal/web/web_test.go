@@ -4221,6 +4221,20 @@ func TestNativeBuilds(t *testing.T) {
 		}
 	}
 
+	// A component still installs through the ordinary signed release URL.
+	if err := a.store.SetComponent(ctx, "shades", &catalog.ComponentRules{Linux: true}); err != nil {
+		t.Fatal(err)
+	}
+	if resp, _ := anon.get("/p/shades/v/0.1.0"); resp.StatusCode != 404 {
+		t.Error("component version visible separately")
+	}
+	if resp, body := anon.get("/p/shades/v/0.1.0/download"); resp.StatusCode != 200 || body != string(packed) {
+		t.Error("component download changed or blocked", resp.StatusCode)
+	}
+	if err := a.store.SetComponent(ctx, "shades", nil); err != nil {
+		t.Fatal(err)
+	}
+
 	// The next release is reviewed as a diff from the last one published.
 	if code, body := build("v0.2.0", zipEntry{"build/version.dll", dll + " v2"}, zipEntry{"build/settings.ini", ini}); code != http.StatusCreated {
 		t.Fatalf("second build: %d %s", code, body)

@@ -108,6 +108,9 @@ pub struct Backup {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct InstalledMod {
+    /// Keep alternate location checks available for offline re-enabling.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub component: Option<crate::api::ComponentRules>,
     /// An existing GitHub binary managed in place.
     pub upstream: bool,
     pub project: String,

@@ -26,7 +26,7 @@ type InstallResult = { Ask: Takeover[] } | { Done: string[] };
 interface Backup { folders: string[]; version: string; settings: number; at: number }
 interface Installed { project: string; name: string; version: string; channel: string; folders: string[]; how: string; at: number; held: boolean; backups: Backup[] }
 interface ModFile { name: string; sha256: string; size: number }
-interface Mod { upstream: boolean; project: string; name: string; version: string; channel: string; files: ModFile[]; disabled: boolean; at: number; held: boolean; backups: { version: string; at: number }[] }
+interface Mod { component?: ComponentOffer["rules"]; upstream: boolean; project: string; name: string; version: string; channel: string; files: ModFile[]; disabled: boolean; at: number; held: boolean; backups: { version: string; at: number }[] }
 interface Prefs { minimize_to_tray: boolean; check_hours: number; auto_update: boolean; auto_native: boolean; channel: string; keep_backups: number; delete_saves: boolean }
 interface Trouble { project: string; missing: string[]; changed: string[] }
 interface Withdrawn { project: string; name: string; version: string; reason: string }
@@ -39,7 +39,7 @@ interface Update { project: string; name: string; from: string; to: string; chan
 interface Listing { project: string; author: string; icon: string; latest: string | null }
 interface Updated { done: string[]; failed: string[] }
 interface Checked { updates: Update[]; listings: Listing[]; withdrawn: Withdrawn[] }
-interface Project { id: string; kind: string; name: string; author: string; icon: string; summary: string; description: string; license: string; categories: string[]; downloads: number; latest: Record<string, string>; discovery: boolean; external_url: string; updated_at: string; links: { page: string; source: string; issues: string; discord: string }; screenshots: { url: string; caption: string }[] }
+interface Project { component?: ComponentOffer["rules"]; components?: ComponentOffer[]; id: string; kind: string; name: string; author: string; icon: string; summary: string; description: string; license: string; categories: string[]; downloads: number; latest: Record<string, string>; discovery: boolean; external_url: string; updated_at: string; links: { page: string; source: string; issues: string; discord: string }; screenshots: { url: string; caption: string }[] }
 interface Release { language_pack?: boolean; min_dred: string; version: string; channel: string; state: string; api_versions: number[]; client_build: number; changelog: string; withdrawn_reason: string; bezgelor: string; published_at: string; dependencies: { id: string; type: string }[]; file: { size: number } | null; build: { tag: string; commit: string; commit_url: string; log_url: string } | null; files: ModFile[]; trusted: boolean }
 interface ModMatch { upstream: ModFile | null; project: string; client: string; version: string; sha256: string; files: string[] }
 type LocalMod = { Match: ModMatch } | { Upstream: string } | { Conflict: string } | { Unavailable: string };
@@ -486,7 +486,129 @@ function askTakeover(offers: Takeover[]): Promise<boolean> {
   });
 }
 
+interface ComponentOffer {
+  id: string;
+  name: string;
+  description: string;
+  preselected: boolean;
+  rules: { windows_note: string; linux_note: string };
+}
+interface Choice { tick: HTMLInputElement; release: Release; project: Project }
+
+// The core has already intersected the owner's choices with this operating system.
+// Never let an optional download or an existing local file block the main install.
+async function componentChoices(p: Project): Promise<{ cards: HTMLElement[]; choices: Choice[] }> {
+  const choices: Choice[] = [];
+  const cards: HTMLElement[] = [];
+  for (const offer of p.components ?? []) {
+    if (modOf(offer.id)) continue;
+    const card = el("div", "card component", el("b", "", offer.name));
+    cards.push(card);
+    try {
+      const { project, local, releases } = await call<Details>("details", { id: offer.id });
+      const release = releases.find(r => r.version === project.latest.release && r.state === "published" && r.channel === "release");
+      if (project.id !== offer.id || project.kind !== "native" || !project.component || !release?.trusted || !release.file || !release.files.length) {
+        throw new Error("No verified release available.");
+      }
+      if (local) {
+        const reason = "Conflict" in local ? `${local.Conflict} is already installed. DRED will leave it alone.` : localNotice(project, local);
+        card.append(el("div", "dim", reason));
+        continue;
+      }
+      const tick = el("input") as HTMLInputElement;
+      tick.type = "checkbox";
+      tick.checked = offer.preselected;
+      choices.push({ tick, project, release });
+      const note = state.wine ? offer.rules.linux_note : offer.rules.windows_note;
+      card.replaceChildren(
+        el("label", "fits", tick, el("b", "", `Add ${project.name} ${release.version}`), chip("Optional", "t-nat")),
+        el("div", "text", offer.description),
+        el("div", "dim", [project.author, size(release.file.size), "Signed native code"].filter(Boolean).join(" · ")),
+        note && el("div", "dim", note),
+        el("div", "dim", "Files in ", state.client_dir, ": ", release.files.map(f => f.name).join(", ")),
+        project.links.source && button("View source ↗", "name", () => openLink(project.links.source)),
+      );
+    } catch {
+      card.append(el("div", "dim", "Unavailable. You can add it later from My Addons."));
+    }
+  }
+  return { cards, choices };
+}
+
+async function addComponents(parent: string, choices: Choice[]): Promise<void> {
+  for (const { tick, project, release } of choices) {
+    if (!tick.checked) continue;
+    try {
+      await installMod(project.id, release.version, "release", release.files.map(f => f.name), parent);
+    } catch (e) {
+      modProblem(project.name, `The main installation is complete. ${String(e)}`);
+    }
+  }
+}
+
+// An ordinary Lua addon must never silently opt the player into running native code.
+async function askExtras(id: string): Promise<Choice[] | null> {
+  if (haveOf(id) || !state.client_dir || state.mac) return [];
+  const info = await call<Details>("details", { id }).catch(() => null);
+  if (!info || info.project.id !== id || !info.project.components?.length) return [];
+  const { project } = info;
+  const { cards, choices } = await componentChoices(project);
+  if (!cards.length) return [];
+  const box = el("dialog", "consent") as HTMLDialogElement;
+  box.setAttribute("aria-label", "Optional components");
+  const trust = el("input") as HTMLInputElement;
+  trust.type = "checkbox";
+  const consent = el("label", "fits", trust, "I trust the selected native components to run with my account’s permissions.");
+  const go = button("Install", "btn", async () => box.close("install"));
+  const update = () => {
+    consent.hidden = !choices.some(c => c.tick.checked);
+    go.disabled = !consent.hidden && !trust.checked;
+  };
+  box.addEventListener("change", e => {
+    if (e.target !== trust) trust.checked = false;
+    update();
+  });
+  box.append(el("div", "nm big", `Install ${project.name}?`), el("div", "review-files", ...cards), consent,
+    el("div", "line end", button("Cancel", "btn ghost", async () => box.close()), go));
+  update();
+  return new Promise(resolve => {
+    box.addEventListener("close", () => {
+      box.remove();
+      resolve(box.returnValue === "install" ? choices : null);
+    });
+    document.body.append(box);
+    box.showModal();
+  });
+}
+
+function componentPanel(p: Project): HTMLElement {
+  const panel = el("section", "components", el("b", "", "Optional components"));
+  for (const c of p.components ?? []) {
+    const m = modOf(c.id);
+    const head = el("div", "line", el("b", "", c.name), el("span", "grow"));
+    const card = el("div", "card component", head, el("div", "text", c.description));
+    if (m) {
+      const remove = button("Remove", "btn ghost", async () => {
+        const confirm = button(`Remove ${m.name}`, "btn", () => removeMod(m));
+        card.append(el("div", "line", "This removes it for all projects using this game folder.", confirm,
+          button("Cancel", "btn ghost", async () => renderPage())));
+        remove.hidden = true;
+      });
+      head.append(chip(m.disabled ? "Disabled" : "Enabled"), el("span", "dim", m.version),
+        button(m.disabled ? "Enable" : "Disable", "btn ghost", () => switchMod(m)), remove);
+    } else {
+      head.append(button(`Add ${c.name}`, "btn", () => askMod(c.id, null, "release", p.id)));
+      const note = state.wine ? c.rules.linux_note : c.rules.windows_note;
+      if (note) card.append(el("div", "dim", note));
+    }
+    panel.append(card);
+  }
+  return panel;
+}
+
 async function install(id: string, channel: string, version: string | null = null): Promise<void> {
+  const choices = await askExtras(id);
+  if (!choices) return;
   log(`Installing ${id}…`);
   let done: string[];
   try {
@@ -504,6 +626,7 @@ async function install(id: string, channel: string, version: string | null = nul
   } finally {
     await refresh(); // an addon it needs may be in, even if it is not
   }
+  await addComponents(id, choices);
   const held = version && haveOf(id)?.held;
   log(done.length ? `Installed ${done.join(", ")}.${held ? " It stays at this version until you ask for updates again." : ""}` : `${id} is up to date.`, "ok");
 }
@@ -515,9 +638,9 @@ async function update(u: Update): Promise<void> {
   return installMod(u.project, null, u.channel, null);
 }
 
-async function installMod(id: string, version: string | null, channel: string, agreed: string[] | null): Promise<void> {
+async function installMod(id: string, version: string | null, channel: string, agreed: string[] | null, parent: string | null = null): Promise<void> {
   log(`Installing ${id}…`);
-  const done = await call<string>("install_mod", { id, channel, version, agreed });
+  const done = await call<string>("install_mod", { id, channel, version, agreed, parent });
   await refresh();
   if (id === "wsmod" && state.wsmod_settings) offerSettings();
   log(`Installed ${done}.${modOf(id)?.held ? " It stays at this version until you ask for updates again." : ""}`, "ok");
@@ -586,7 +709,7 @@ function modProblem(name: string, message: string): void {
 
 // The consent screen (spec 6.5): what a native mod is, how it was built and every
 // file it places. Install waits for the tick.
-async function askMod(id: string, version: string | null, channel: string): Promise<void> {
+async function askMod(id: string, version: string | null, channel: string, parent: string | null = null): Promise<void> {
   if (!state.client_dir) {
     show("settings");
     const message = "Choose WildStar’s client folder first. Native mods go next to WildStar64.exe.";
@@ -606,12 +729,14 @@ async function askMod(id: string, version: string | null, channel: string): Prom
     renderPage();
   }
   if (local && !("Match" in local)) return modProblem(p.name, localNotice(p, local));
+  if (p.id !== id || (!!p.component !== !!parent && !modOf(id))) return modProblem(p.name, "Open the main project to review its optional components.");
   const offer = local?.Match;
   const want = offer?.version ?? version ?? newest(p, channel);
   const r = releases.find((x) => x.version === want && x.state === "published");
   if (!r) return modProblem(p.name, `${p.name} ${want ?? ""} is not on offer.`);
   if (!r.trusted) return modProblem(p.name, `${p.name} ${r.version} is not signed by a key this app trusts.`);
   const box = el("dialog", "consent") as HTMLDialogElement;
+  const { cards, choices } = !parent && !offer && !modOf(id) ? await componentChoices(p) : { cards: [], choices: [] };
   const title = offer ? `Manage ${p.name} ${r.version}?` : `Install ${p.name}?`;
   box.setAttribute("aria-label", title);
   const tick = el("input") as HTMLInputElement;
@@ -627,7 +752,8 @@ async function askMod(id: string, version: string | null, channel: string): Prom
         if (id === "wsmod" && state.wsmod_settings) offerSettings();
         log(`Managing ${managed}. Your files are unchanged.`, "ok");
       } else {
-        await installMod(id, r.version, channel, r.files.map((f) => f.name));
+        await installMod(id, r.version, channel, r.files.map((f) => f.name), parent);
+        await addComponents(id, choices);
       }
     } catch (e) {
       modProblem(p.name, String(e));
@@ -635,13 +761,16 @@ async function askMod(id: string, version: string | null, channel: string): Prom
   });
   go.disabled = true;
   tick.addEventListener("change", () => (go.disabled = !tick.checked));
+  for (const c of choices) c.tick.addEventListener("change", () => { tick.checked = false; go.disabled = true; });
   const b = r.build;
   const github = offer?.upstream;
   const files = github ? [github] : r.files;
-  const hint = wineHint(files);
+  const hint = p.component ? null : wineHint(files);
+  const platformNote = state.wine ? p.component?.linux_note : p.component?.windows_note;
   const had = new Set(modOf(id)?.files.map((f) => f.name));
   box.append(
     el("div", "line", tile(p.id, p.name, p.icon), el("div", "", el("div", "nm big", title, chip("Native mod", "t-nat")), el("div", "by", [r.version, p.author && `by ${p.author}`, github ? size(github.size) : r.file && size(r.file.size)].filter((x) => x).join("  ·  ")))),
+    el("div", "review-files",
     el("div", "card hot", el("b", "", "This runs outside the game's sandbox. "), "Addons are limited game Lua. A native mod is a program file placed next to the game, and it runs with everything your user account may do. Install it only if you trust where it comes from."),
     github ? el("div", "card", kv("Your copy", "GitHub release"), kv("SHA-256", el("code", "", github.sha256)),
       el("div", "dim", "DRED verified the source version for its own build. The GitHub DLL has a separate checksum and carries no DRED signature.")) :
@@ -652,7 +781,9 @@ async function askMod(id: string, version: string | null, channel: string): Prom
     ...(state.client_warning ? [el("div", "card hot", state.client_warning,
       p.id === "wsmod" && !state.wine ? " You can separately allow your account to create files in Client64\\wsmod." : "")] : []),
     ...(hint ? [el("div", "card", el("div", "dim", hint.why), el("code", "", hint.code))] : []),
-    el("label", "fits", tick, "I understand this runs outside the sandbox, and I trust this mod"),
+    platformNote && el("div", "card", platformNote),
+    ...cards),
+    el("label", "fits", tick, choices.length ? "I trust this mod and the selected components to run outside the sandbox." : "I understand this runs outside the sandbox, and I trust this mod"),
     el("div", "line end", button("Cancel", "btn ghost", async () => box.close()), go),
   );
   box.addEventListener("close", () => box.remove());
@@ -676,7 +807,7 @@ function modRow(m: Mod, l: Omit<Listing, "project"> | undefined): HTMLElement {
   const u = updates.find((x) => x.project === m.project);
   const t = state.mod_trouble.find((x) => x.project === m.project);
   const marks = [
-    chip("Native mod", "t-nat"),
+    chip(m.component ? "Component" : "Native mod", "t-nat"),
     m.disabled ? chip("Off", "t-warn") : chip("On", "t-ok"),
     m.held && chip("Kept at this version", "t-warn"),
     withdrawn.some((w) => w.project === m.project) && chip("Withdrawn", "t-warn"),
@@ -685,12 +816,12 @@ function modRow(m: Mod, l: Omit<Listing, "project"> | undefined): HTMLElement {
     t && t.changed.length > 0 && chip(`Not as DRED placed it: ${t.changed.join(", ")}`, "t-warn"),
   ];
   const act = u ? button("Update", "btn", () => update(u)) : t?.missing.length ? button("Put it back", "btn", () => installMod(m.project, m.version, m.channel, null)) : el("span", "", m.held ? "Kept" : "Up to date");
-  const hint = wineHint(m.files);
+  const hint = m.component ? null : wineHint(m.files);
   return row(
     el("td", "", el("div", "who", tile(m.project, m.name, l?.icon), el("div", "", el("div", "nm", named(m.project, m.name)), el("small", "", m.version), el("div", "chips", ...marks), u && whatChanged(u), hint && !m.disabled && el("div", "by", state.mac ? hint.why : "Under Wine:", " ", el("code", "", hint.code))))),
     el("td", "", act),
     el("td", "", u ? u.to : (l?.latest ?? "–")),
-    el("td", "", channelPick(m)),
+    el("td", "", m.component ? "Release" : channelPick(m)),
     el("td", "", l?.author || "–"),
     el("td", "more", moreFor(m)),
   );
@@ -780,7 +911,7 @@ function offer(p: Project): HTMLElement {
   const channels = ["release", "beta", "alpha"].filter((c) => p.latest[c]);
   const act = el("div", "act");
   const local = details?.local;
-  if (have) act.append(moreFor(have, p), channelPick(have), action(p, "btn"));
+  if (have) act.append(moreFor(have, p), ...(p.component ? [] : [channelPick(have)]), action(p, "btn"));
   else if (local) act.append(button("Match" in local ? "Manage" : "Check files", "btn", () => askMod(p.id, null, channelFor(p) ?? "release")));
   else if (!p.discovery && channels.length > 1 && (p.kind !== "client-data" || (state.client_dir && !data.find(p.id) && ["absent", "enabled", "disabled"].includes(state.client_data.status)))) {
     const pick = el("select") as HTMLSelectElement;
@@ -978,6 +1109,7 @@ function renderPage(): void {
   else if (newest?.min_dred) body.append(el("div", "note", `Requires DRED ${newest.min_dred} or newer. This plugin is installed in DRED.`));
   if (!have && details.local) body.append(el("div", "banner", localNotice(p, details.local)));
   if (modOf(p.id)?.upstream) body.append(el("div", "banner", "Managing your original GitHub DLL. Future updates use DRED builds."));
+  if (have && p.components?.length) body.append(componentPanel(p));
   const mine = releases.find((r) => r.version === have?.version);
   if (mine && mine.state !== "published") body.append(el("div", "banner", `The version you have, ${mine.version}, was withdrawn${mine.withdrawn_reason ? `: ${mine.withdrawn_reason}` : "."}`));
   const parts: Record<string, () => Child[]> = {

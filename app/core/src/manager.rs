@@ -340,7 +340,10 @@ impl Manager {
         if !CHANNELS.contains(&channel) {
             return Err(Error::Refused(format!("{channel:?} is not a channel")));
         }
-        if self.state.native(project).is_some() {
+        if let Some(m) = self.state.native(project) {
+            if m.component.is_some() && channel != "release" {
+                return Err(Error::Refused("Optional components follow stable releases.".into()));
+            }
             return self.change_mod(project, |m| m.channel = channel.to_string());
         }
         let i = self.state.get_mut(project).ok_or_else(|| Error::Refused(format!("{project} is not installed")))?;
@@ -551,7 +554,7 @@ impl Manager {
                 }
             }
             let (Some(to), Some(from)) = (latest, Version::parse(version)) else { continue };
-            if held {
+            if held || p.component.as_ref().is_some_and(|c| !c.supports(std::env::consts::OS)) {
                 continue;
             }
             if let Some(top) = Version::parse(&to).filter(|t| *t > from) {

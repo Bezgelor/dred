@@ -379,6 +379,24 @@ func latestByChannel(rs []catalog.Release) []channelLatest {
 	return out
 }
 
+// Keep the detail and version pages out of public browsing. The app still
+// needs the API and the normal signed release download for installs and updates.
+func (s *Server) standalonePage(w http.ResponseWriter, r *http.Request, p catalog.Project) bool {
+	if p.Kind != catalog.KindNative || s.privileged(r, p) {
+		return true
+	}
+	c, err := s.store.Component(r.Context(), p.ID)
+	if err != nil {
+		s.serverError(w, r, err)
+		return false
+	}
+	if c != nil {
+		s.notFound(w, r)
+		return false
+	}
+	return true
+}
+
 func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 	p, ok, err := s.visibleProject(r, r.PathValue("id"))
 	if err != nil {
@@ -387,6 +405,9 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 	}
 	if !ok {
 		s.notFound(w, r)
+		return
+	}
+	if !s.standalonePage(w, r, p) {
 		return
 	}
 	priv := s.privileged(r, p)
@@ -495,6 +516,9 @@ func (s *Server) release(w http.ResponseWriter, r *http.Request) {
 	}
 	if !ok {
 		s.notFound(w, r)
+		return
+	}
+	if !s.standalonePage(w, r, p) {
 		return
 	}
 	d := map[string]any{"P": p, "R": rel, "Sig": base64.StdEncoding.EncodeToString(rel.Signature),

@@ -11,6 +11,10 @@ pub const MAX_DOWNLOAD: u64 = 256 << 20;
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Project {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub component: Option<ComponentRules>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub components: Vec<ComponentOffer>,
     pub id: String,
     pub kind: String,
     pub name: String,
@@ -30,6 +34,35 @@ pub struct Project {
     pub screenshots: Vec<Screenshot>,
     pub upstream: Vec<UpstreamDLL>,
     pub updated_at: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ComponentRules {
+    pub windows: bool,
+    pub linux: bool,
+    pub conflicts: Vec<String>,
+    pub windows_note: String,
+    pub linux_note: String,
+}
+
+impl ComponentRules {
+    pub fn supports(&self, os: &str) -> bool {
+        match os {
+            "windows" => self.windows,
+            "linux" => self.linux,
+            _ => false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ComponentOffer {
+    pub id: String,
+    pub name: String,
+    pub rules: ComponentRules,
+    pub preselected: bool,
+    pub description: String,
 }
 
 /// A fingerprint of the author's binary, separate from DRED's signed files.

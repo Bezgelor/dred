@@ -312,3 +312,11 @@ code{font:12px ui-monospace,Consolas,monospace;color:var(--warn);user-select:all
 .viewer img{display:block;min-height:0;max-width:100%;max-height:calc(96vh - 54px);object-fit:contain;background:#101214}
 .viewer p{flex:none;width:0;min-width:100%;padding:10px 14px;max-height:22vh;overflow:auto;overflow-wrap:anywhere;font-size:14px;line-height:1.4;color:var(--steel2)}
 .viewer p:empty{display:none}
+
+.components{display:grid;gap:8px;margin:16px 0}
+.component{display:grid;gap:6px;overflow-wrap:anywhere}
+.component .line{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.component .name{justify-self:start}
+.consent .fits{width:auto;max-width:100%;white-space:normal}
+.consent .component .fits{font-size:14px;color:var(--parch)}
+.consent .review-files{display:grid;gap:12px;overflow:auto;min-height:0;padding-right:4px;overflow-wrap:anywhere}

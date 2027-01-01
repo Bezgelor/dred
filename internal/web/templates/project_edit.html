@@ -1,7 +1,7 @@
 {{define "content"}}
 <p class="by"><a href="/p/{{.D.P.ID}}">{{.D.P.Name}}</a></p>
 <h1>Edit project</h1>
-<nav aria-label="Edit project" class="edit-links"><a href="#visibility">Visibility</a><a href="#picture">Project picture</a><a href="#screenshots">Screenshots</a></nav>
+<nav aria-label="Edit project" class="edit-links"><a href="#visibility">Visibility</a>{{if or .D.CanBeComponent .D.Offers}}<a href="#components">Optional components</a>{{end}}<a href="#picture">Project picture</a><a href="#screenshots">Screenshots</a></nav>
 {{with .D.F.Error}}<p class="banner bad" style="margin-top:14px">{{.}}</p>{{end}}
 <div class="narrow">
 <form method="post" action="/p/{{.D.P.ID}}/edit" class="rivet card" id="edit-project">
@@ -48,6 +48,44 @@
   </fieldset>
   <p class="submit"><button class="btn big" type="submit">Save project details</button> <a class="btn ghost" href="/p/{{.D.P.ID}}">Cancel</a></p>
 </form>
+{{if or .D.CanBeComponent .D.Offers}}
+<section id="components" class="image-editor">
+<h2>Optional components</h2>
+{{range .D.Offers}}
+<form method="post" action="/p/{{$.D.P.ID}}/components" class="card">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="setting" value="offer">
+  <input type="hidden" name="id" value="{{.ID}}">
+  <h3>{{.Name}}</h3>
+  <p class="hint">Players can add this native component during installation or later. DRED offers only reviewed, signed stable releases.</p>
+  <label><input type="checkbox" name="enabled"{{if .Enabled}} checked{{end}}> Offer {{.Name}} with {{$.D.P.Name}}</label>
+  {{if .Rules.Windows}}<label><input type="checkbox" name="windows"{{if .Windows}} checked{{end}}> Windows</label>{{end}}
+  {{if .Rules.Linux}}<label><input type="checkbox" name="linux"{{if .Linux}} checked{{end}}> Linux</label>{{end}}
+  <label><input type="checkbox" name="preselected"{{if .Preselected}} checked{{end}}> Check by default on first install</label>
+  <label>Why recommend it?<textarea name="description" rows="3" maxlength="500">{{.Description}}</textarea></label>
+  <button class="btn" type="submit">Save {{.Name}} recommendation</button>
+</form>
+{{end}}
+{{if .D.CanBeComponent}}
+<details{{if .D.Component}} open{{end}}><summary>Provide {{.D.P.Name}} as a shared component</summary>
+<form method="post" action="/p/{{.D.P.ID}}/components" class="card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="setting" value="component">
+  {{$c := .D.Component}}
+  <label><input type="checkbox" name="enabled"{{if $c}} checked{{end}}> Offer only through other projects</label>
+  <p class="hint">This hides the standalone listing. Turning this off restores the listing and clears recommendations from other projects. Installed copies stay in place.</p>
+  <label><input type="checkbox" name="windows"{{if and $c $c.Windows}} checked{{end}}> Windows</label>
+  <label>Windows note<input type="text" name="windows_note" maxlength="300" value="{{with $c}}{{.WindowsNote}}{{end}}"></label>
+  <label><input type="checkbox" name="linux"{{if and $c $c.Linux}} checked{{end}}> Linux</label>
+  <label>Linux note<input type="text" name="linux_note" maxlength="300" value="{{with $c}}{{.LinuxNote}}{{end}}"></label>
+  <label>Other DLLs to check for<textarea name="conflicts" rows="3">{{with $c}}{{range .Conflicts}}{{.}}{{"\n"}}{{end}}{{end}}</textarea></label>
+  <p class="hint">DRED already checks each destination. Add alternate locations relative to Client64, one per line, using / between folders. If any exist, DRED leaves them alone.</p>
+  <button class="btn" type="submit">Save component settings</button>
+</form>
+</details>
+{{end}}
+</section>
+{{end}}
 <section id="picture" class="image-editor" aria-labelledby="picture-title">
 <h2 id="picture-title">Project picture</h2>
 <p class="by">Shown beside your project name on the site and in the app. Choose a PNG or JPEG up to 5 MB, at least 64 pixels on each side. DRED crops the centre to a square. 256 × 256 works best.</p>

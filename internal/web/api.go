@@ -30,22 +30,24 @@ type apiLinks struct {
 }
 
 type apiProject struct {
-	ID          string            `json:"id"`
-	Kind        catalog.Kind      `json:"kind"`
-	Name        string            `json:"name"`
-	Author      string            `json:"author,omitempty"`
-	Icon        string            `json:"icon,omitempty"` // a square PNG, at most 256 pixels a side
-	Summary     string            `json:"summary"`
-	Description string            `json:"description,omitempty"`
-	License     string            `json:"license"`
-	Categories  []string          `json:"categories"`
-	State       string            `json:"state"`
-	Owners      []apiOwner        `json:"owners"`
-	Links       apiLinks          `json:"links"`
-	Downloads   int64             `json:"downloads"`
-	CreatedAt   time.Time         `json:"created_at"`
-	UpdatedAt   time.Time         `json:"updated_at"`
-	Latest      map[string]string `json:"latest,omitempty"` // channel -> version
+	Component   *catalog.ComponentRules  `json:"component,omitempty"`
+	Components  []catalog.ComponentOffer `json:"components,omitempty"`
+	ID          string                   `json:"id"`
+	Kind        catalog.Kind             `json:"kind"`
+	Name        string                   `json:"name"`
+	Author      string                   `json:"author,omitempty"`
+	Icon        string                   `json:"icon,omitempty"` // a square PNG, at most 256 pixels a side
+	Summary     string                   `json:"summary"`
+	Description string                   `json:"description,omitempty"`
+	License     string                   `json:"license"`
+	Categories  []string                 `json:"categories"`
+	State       string                   `json:"state"`
+	Owners      []apiOwner               `json:"owners"`
+	Links       apiLinks                 `json:"links"`
+	Downloads   int64                    `json:"downloads"`
+	CreatedAt   time.Time                `json:"created_at"`
+	UpdatedAt   time.Time                `json:"updated_at"`
+	Latest      map[string]string        `json:"latest,omitempty"` // channel -> version
 	// Discovery: listed for discovery only (spec 1.4.1), not built, hosted or
 	// installed by DRED; ExternalURL is its author's page. Left out of lists
 	// unless ?discovery=1.
@@ -276,6 +278,11 @@ func (s *Server) apiProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a := s.toAPIProject(p, true)
+	if err := s.componentAPI(r.Context(), p, &a); err != nil {
+		s.log.Error("api components", "err", err)
+		writeJSONError(w, 500, "server error")
+		return
+	}
 	if mirrored(p) {
 		check, err := s.store.Upstream(r.Context(), p)
 		if err != nil {
