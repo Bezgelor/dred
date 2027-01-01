@@ -393,7 +393,7 @@ async function nativeMod() {
   await until("off", () => mod().textContent.includes("Off"));
   await tell("mod off");
   await menu(mod(), "Switch on");
-  await until("on", () => said("is on again"));
+  await until("main mod enabled", () => !mod().textContent.includes("Off") && said("Soft Light is on again"));
   await tell("mod on");
   await tell("withdraw");
   go("installed");
