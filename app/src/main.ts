@@ -583,24 +583,33 @@ async function askExtras(id: string): Promise<Choice[] | null> {
 }
 
 function componentPanel(p: Project): HTMLElement {
-  const panel = el("section", "components", el("b", "", "Optional components"));
+  const panel = el("section", "components", el("h2", "sub", "Optional components"));
   for (const c of p.components ?? []) {
     const m = modOf(c.id);
-    const head = el("div", "line", el("b", "", c.name), el("span", "grow"));
-    const card = el("div", "card component", head, el("div", "text", c.description));
+    const title = el("div", "line", el("h3", "", c.name));
+    const copy = el("div", "component-copy", title, c.description && el("div", "text", c.description));
+    const actions = el("div", "component-actions");
+    const card = el("div", "component component-detail", el("span", "component-art"), copy, actions);
     if (m) {
+      title.append(el("span", "component-version", m.version),
+        el("span", m.disabled ? "component-status off" : "component-status", m.disabled ? "Disabled" : "Enabled"));
       const remove = button("Remove", "btn ghost", async () => {
         const confirm = button(`Remove ${m.name}`, "btn", () => removeMod(m));
-        card.append(el("div", "line", "This removes it for all projects using this game folder.", confirm,
-          button("Cancel", "btn ghost", async () => renderPage())));
-        remove.hidden = true;
+        const cancel = button("Cancel", "btn ghost", async () => {
+          prompt.remove();
+          actions.hidden = false;
+          remove.focus();
+        });
+        const prompt = el("div", "line component-confirm", el("span", "grow", "This removes it for all projects using this game folder."), cancel, confirm);
+        actions.hidden = true;
+        card.append(prompt);
+        cancel.focus();
       });
-      head.append(chip(m.disabled ? "Disabled" : "Enabled"), el("span", "dim", m.version),
-        button(m.disabled ? "Enable" : "Disable", "btn ghost", () => switchMod(m)), remove);
+      actions.append(button(m.disabled ? "Enable" : "Disable", "btn ghost", () => switchMod(m)), remove);
     } else {
-      head.append(button(`Add ${c.name}`, "btn", () => askMod(c.id, null, "release", p.id)));
+      actions.append(button(`Add ${c.name}`, "btn component-add", () => askMod(c.id, null, "release", p.id)));
       const note = state.wine ? c.rules.linux_note : c.rules.windows_note;
-      if (note) card.append(el("div", "dim", note));
+      if (note) copy.append(el("div", "component-note", note));
     }
     panel.append(card);
   }

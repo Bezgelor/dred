@@ -368,14 +368,30 @@ async function nativeMod() {
     await call("set_prefs", { prefs });
     await call("set_held", { id: "field-kit", held: false });
     mod().querySelector(".name").click();
+    function checkComponent(status) {
+      const panel = document.querySelector(".component-detail");
+      check(panel.querySelector(".component-status")?.textContent === status, "component status");
+      check(panel.scrollWidth <= panel.clientWidth, "component fits the page");
+      for (const b of panel.querySelectorAll("button")) {
+        if (!b.closest("[hidden]")) check(b.clientWidth && b.scrollHeight <= b.clientHeight, "component action fits");
+      }
+    }
     (await until("manage component", () => button(".components", "Disable"))).click();
-    (await until("re-enable component", () => button(".components", "Enable"))).click();
+    const enable = await until("re-enable component", () => button(".components", "Enable"));
+    checkComponent("Disabled");
+    enable.click();
     await until("component enabled", () => button(".components", "Disable"));
+    checkComponent("Enabled");
+    button(".components", "Remove").click();
+    checkComponent("Enabled");
+    button(".components", "Cancel").click();
+    check(!button(".components", "Remove Render Test") && button(".components", "Remove").offsetWidth, "cancel restores actions");
     await picture("components");
     async function removeExtra() {
       button(".components", "Remove").click();
       button(".components", "Remove Render Test").click();
       await until("component removed", () => button(".components", "Add Render Test"));
+      checkComponent(undefined);
       await tell("component absent");
       await tell("mod on");
     }
