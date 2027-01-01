@@ -1960,6 +1960,14 @@ func TestOpenUploadsAndQueue(t *testing.T) {
 		if strings.Contains(page, versionPage+"#withdraw") != allowed || strings.Contains(page, "/v/1.8.0#withdraw") {
 			t.Errorf("wrong withdrawal links for viewer (allowed %t)", allowed)
 		}
+		if allowed {
+			_, link, _ := strings.Cut(page, versionPage+"#withdraw")
+			link, _, _ = strings.Cut(link, "</a>")
+			if !strings.Contains(link, `aria-label="Withdraw 1.7.0"`) || !strings.Contains(link, `title="Withdraw 1.7.0"`) ||
+				!strings.Contains(link, "<svg") || strings.Contains(link, "Withdraw…") {
+				t.Error("expected an icon with an accessible name and tooltip for the published version")
+			}
+		}
 		_, page = b.get(versionPage)
 		if strings.Contains(page, `id="withdraw"`) != allowed {
 			t.Errorf("wrong withdrawal form visibility (allowed %t)", allowed)

@@ -439,13 +439,14 @@ html:has(.viewer[open]){overflow:hidden}
 .viewer p{flex:none;width:0;min-width:100%;padding:10px 14px;max-height:22vh;overflow:auto;overflow-wrap:anywhere;font-size:14px;line-height:1.4;color:var(--steel2)}
 .viewer p:empty{display:none}
 
-/* Version permalinks */
+/* Release links and actions */
 .release-link{display:inline-flex;align-items:center;gap:4px}
 .release-title{display:flex;margin:4px 0 10px;gap:8px}
 .release-title h1{margin:0}
-.copy-link{position:relative;flex:none;width:28px;height:28px;padding:0;border:0;border-radius:4px;color:var(--steel);background:none;cursor:pointer}
+.copy-link,.withdraw-link{position:relative;flex:none;width:28px;height:28px;padding:0;border:0;border-radius:4px;color:var(--steel);background:none;cursor:pointer}
+.withdraw-link{display:grid;place-items:center}
 .copy-link svg{display:block;margin:auto}
-.copy-link:hover,.copy-link:focus-visible{color:white;background:var(--iron3)}
+:is(.copy-link,.withdraw-link):is(:hover,:focus-visible){color:white;background:var(--iron3)}
 .copy-link:focus-visible{outline:2px solid var(--orange2)}
 .copy-link .tick,.copy-link[data-copied=true] .chain{display:none}
 .copy-link[data-copied=true] .tick{display:inline;color:var(--ok)}

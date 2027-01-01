@@ -36,7 +36,16 @@
     {{range .D.Releases}}<tr{{if or (eq .State "withdrawn") (eq .State "deleted")}} class="withdrawn"{{end}}>
       <td><span class="release-link"><a href="/p/{{$p.ID}}/v/{{.Version}}">{{.Version}}</a>{{template "copy-release" .}}</span></td><td>{{.Channel}}</td><td>{{if or (eq $p.Kind "native") (eq $p.Kind "client-data")}}{{.ClientBuild}}{{else if .MinDred}}{{.MinDred}}+{{else}}{{ints .APIVersions}}{{end}}</td>
       <td>{{if .PublishedAt.IsZero}}—{{else}}{{date .PublishedAt}}{{end}}</td><td>{{bytes .FileSize}}</td><td>{{count .Downloads}}</td>
-      <td>{{if and $p.ArchivedAddon (eq .State "published")}}<span class="chip t-warn">archived</span>{{else if eq .State "published"}}<span class="chip t-ok">published</span>{{else if or (eq .State "withdrawn") (eq .State "deleted")}}<span class="chip t-bad">{{.State}}</span>{{else}}<span class="chip t-warn">{{.State}}</span>{{end}}{{if and $.D.CanWithdraw (eq .State "published")}} <a href="/p/{{$p.ID}}/v/{{.Version}}#withdraw" aria-label="Withdraw {{.Version}}">Withdraw…</a>{{end}}</td></tr>{{end}}
+      <td><span class="release-link">
+        {{if and $p.ArchivedAddon (eq .State "published")}}<span class="chip t-warn">archived</span>{{else if eq .State "published"}}<span class="chip t-ok">published</span>{{else if or (eq .State "withdrawn") (eq .State "deleted")}}<span class="chip t-bad">{{.State}}</span>{{else}}<span class="chip t-warn">{{.State}}</span>{{end}}
+        {{if and $.D.CanWithdraw (eq .State "published")}}
+        <a class="withdraw-link" href="/p/{{$p.ID}}/v/{{.Version}}#withdraw" aria-label="Withdraw {{.Version}}" title="Withdraw {{.Version}}">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>
+          </svg>
+        </a>
+        {{end}}
+      </span></td></tr>{{end}}
   </table><script src="/static/copy-link.js?v={{assets}}" defer></script>{{else}}<p class="empty">No releases yet.</p>{{end}}
   {{if .D.Relations}}<h2 id="relations">Relations</h2>
   <div class="pair">{{with .D.Current}}{{if .Dependencies}}<div class="card"><b>Needs</b>{{range .Dependencies}}<div class="kv"><a href="/p/{{.ProjectID}}">{{.ProjectID}}</a><b>{{.Version}} · {{.Type}}</b></div>{{end}}</div>{{end}}{{end}}

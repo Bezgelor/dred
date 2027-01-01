@@ -16,6 +16,9 @@ type releaseNote struct {
 // Prepend releases in publication order, newest first, including within a day.
 // Desktop notes stay hidden until the corresponding download is offered.
 var releaseHistory = []releaseNote{
+	{"Website", "0.2.21", "2026-12-31", "Withdraw icon in Versions", []string{
+		"Owners and moderators can select the minus icon beside a published version to open its withdrawal form.",
+	}},
 	{"Website", "0.2.20", "2026-12-30", "Release notes in publication order", []string{
 		"Website and desktop updates now appear newest first, even when several ship on the same day.",
 	}},
