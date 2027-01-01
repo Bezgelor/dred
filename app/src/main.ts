@@ -1,3 +1,4 @@
+import { relativeCheck } from "./check-time.js";
 // The DRED app's UI. Every file operation is the core's: this only asks it and
 // shows the answers. Text from the server is always set as text, never as HTML.
 
@@ -37,7 +38,7 @@ interface Candidate { path: string; source: string; exists: boolean }
 interface Folder { name: string; project: string | null; version: string | null; how: string }
 interface Update { project: string; name: string; from: string; to: string; channel: string; changes: { version: string; changelog: string }[]; native: boolean; asks: boolean }
 interface Listing { project: string; author: string; icon: string; latest: string | null }
-interface Updated { done: string[]; failed: string[] }
+interface Updated { done: string[]; failed: string[]; errors: string[]; checked: Checked; phases: Record<string, Phase> }
 interface Checked { updates: Update[]; listings: Listing[]; withdrawn: Withdrawn[] }
 interface Project { component?: ComponentOffer["rules"]; components?: ComponentOffer[]; id: string; kind: string; name: string; author: string; icon: string; summary: string; description: string; license: string; categories: string[]; downloads: number; latest: Record<string, string>; discovery: boolean; external_url: string; updated_at: string; links: { page: string; source: string; issues: string; discord: string }; screenshots: { url: string; caption: string }[] }
 interface Release { upstream_package?: { repository: string; release_url: string; archive_sha256: string }; language_pack?: boolean; min_dred: string; version: string; channel: string; state: string; api_versions: number[]; client_build: number; changelog: string; withdrawn_reason: string; bezgelor: string; published_at: string; dependencies: { id: string; type: string }[]; file: { size: number } | null; build: { tag: string; commit: string; commit_url: string; log_url: string } | null; files: ModFile[]; trusted: boolean }
@@ -153,6 +154,8 @@ let folders: Folder[] = []; // as the last scan found them
 let page = 1;
 let category = ""; // the category Browse is narrowed to
 let found: ProjectList | null = null; // the page of search results on show
+let resultOrder = "";
+let returnScroll = 0;
 let searches = 0; // how many were asked for
 let popular: Project[] = []; // what Discover draws from: the most downloaded,
 let recent: Project[] = []; // and the last updated
@@ -165,7 +168,15 @@ let slide = 0; // the addon in Discover's banner
 
 async function refresh(): Promise<void> {
   const previousProblem = state.client_data.problem;
+  const prior = [...state.installed, ...state.mods];
   state = await call<Overview>("overview");
+  for (const i of prior) {
+    const next = haveOf(i.project);
+    if (!next || next.channel !== i.channel || (next.at !== i.at && !checking && phases.get(i.project) !== "updating")) {
+      phases.delete(i.project);
+      times.delete(i.project);
+    }
+  }
   // A damaged backup blocks the Install action before it can log a failure.
   const problem = state.client_data.problem;
   if (problem && problem !== previousProblem) log(problem, "err");
@@ -362,28 +373,30 @@ function renderInstalled(): void {
     if (!asked(i.name, l?.author ?? "", ...i.folders)) continue;
     const u = updates.find((x) => x.project === i.project);
     const marks = [i.how === "adopted" && chip("Adopted", "t-ok"), i.held && chip("Kept at this version", "t-warn"), ...outOfDate(i.folders)].filter((m) => m);
-    const act = u ? button("Update", "btn", () => update(u)) : el("span", "", i.held ? "Kept" : "Up to date");
+    const act = updateAction(i, u, el("span", "", i.held ? "Kept" : "Up to date"));
     const notes = u && whatChanged(u);
     const main = row(
       el("td", "", el("div", "who", tile(i.project, i.name, l?.icon), el("div", "", el("div", "nm", named(i.project, i.name)), el("small", "", i.version), marks.length > 0 && el("div", "chips", ...marks)))),
       el("td", "", act),
       el("td", "", u ? u.to : (l?.latest ?? "–")),
+      checkedCell(i.project),
       el("td", "", channelPick(i)),
       el("td", "", l?.author || "–"),
       el("td", "more", moreFor(i)),
     );
+    main.dataset.project = i.project;
     rows.push(main);
     if (notes) {
       main.className = "over";
       const cell = el("td", "notes", notes) as HTMLTableCellElement;
-      cell.colSpan = 6;
+      cell.colSpan = 7;
       rows.push(row(cell));
     }
   }
   for (const f of folders.filter((f) => f.how === "unmanaged" && asked(f.name))) {
-    rows.push(row(el("td", "", el("div", "who", tile(f.name, f.name, undefined), el("div", "", el("div", "nm", f.name), el("div", "chips", chip("Not from DRED", "t-warn"), ...outOfDate([f.name]))))), el("td", "", "Unmanaged"), el("td", "", "–"), el("td", "", "–"), el("td", "", "–"), el("td", "more", moreForUnmanaged(f))));
+    rows.push(row(el("td", "", el("div", "who", tile(f.name, f.name, undefined), el("div", "", el("div", "nm", f.name), el("div", "chips", chip("Not from DRED", "t-warn"), ...outOfDate([f.name]))))), el("td", "", "Unmanaged"), el("td", "", "–"), el("td", "", "–"), el("td", "", "–"), el("td", "", "–"), el("td", "more", moreForUnmanaged(f))));
   }
-  if (rows.length) box.replaceChildren(table([["Name", ""], ["Action", "142px"], ["Latest version", "110px"], ["Channel", "118px"], ["Author", "130px"], ["", "44px"]], rows));
+  if (rows.length) box.replaceChildren(table([["Name", ""], ["Action", "142px"], ["Latest", "90px"], ["Last checked", "114px"], ["Channel", "110px"], ["Author", "110px"], ["", "44px"]], rows));
   else if (!$("installed-data").hidden || !$("installed-plugins").hidden) box.replaceChildren();
   else box.replaceChildren(el("p", "note", q ? "No matching addons or mods." : "Nothing installed yet. Discover and Browse have addons and mods to try."));
 }
@@ -428,37 +441,147 @@ async function scan(): Promise<void> {
   log(`Scanned ${folders.length} folders; ${adopted} matched to DRED.`, "ok");
 }
 
+type Phase = "checking" | "queued" | "updating" | "current" | "available" | "updated" | "withdrawn" | "unlisted" | "check-failed" | "update-failed";
+const phases = new Map<string, Phase>();
+const times = new Map<string, number>();
+let checkRun = 0;
+let checking = false;
+
+function loadTimes(): void {
+  try {
+    const saved = JSON.parse(localStorage.getItem("addon-checks") || "{}");
+    for (const i of [...state.installed, ...state.mods]) {
+      const stamp = saved?.[i.project];
+      if (stamp?.installed === i.at && Number.isFinite(stamp.time) && stamp.time > 0 && stamp.time <= Date.now()) times.set(i.project, stamp.time);
+    }
+  } catch { /* A check still works without local history. */ }
+}
+
+function saveTimes(): void {
+  const entries = [...state.installed, ...state.mods].map(i => [i.project, { installed: i.at, time: times.get(i.project) }]);
+  try { localStorage.setItem("addon-checks", JSON.stringify(Object.fromEntries(entries))); } catch { /* session only */ }
+}
+
+function checkedCell(id: string): HTMLElement {
+  const at = times.get(id);
+  if (!at) return el("td", "last-check", "Not yet");
+  const t = el("time", "", relativeCheck(at, Date.now()));
+  t.setAttribute("datetime", new Date(at).toISOString());
+  t.title = activityTime.format(at);
+  return el("td", "last-check", t);
+}
+
+function progressLabel(i: Installed | Mod): HTMLElement | null {
+  const phase = phases.get(i.project);
+  if (!phase && !checked) return el("span", "", "Waiting");
+  switch (phase) {
+    case "checking": return el("span", "working", "Checking…");
+    case "queued": return el("span", "", "Queued");
+    case "updating": return el("span", "working", "Updating…");
+    case "updated": return el("span", "checked-ok", "Updated");
+    case "check-failed": return el("span", "checked-error", "Check failed");
+    case "unlisted": return el("span", "", "No longer listed");
+    case "withdrawn": return el("span", "checked-error", "Withdrawn");
+    case "available": return checking ? el("span", "", "Update available") : null;
+    default: return null;
+  }
+}
+
+function updateAction(i: Installed | Mod, u: Update | undefined, fallback: HTMLElement): HTMLElement {
+  const result = progressLabel(i);
+  if (result && !(phases.get(i.project) === "updated" && fallback.tagName === "BUTTON")) return result;
+  if (!u) return fallback;
+  const retry = phases.get(i.project) === "update-failed";
+  const b = button(retry ? "Retry" : "Update", "btn", () => update(u));
+  return retry ? el("div", "", el("small", "checked-error", "Update failed"), b) : b;
+}
+
+// Update only the two status cells. Replacing the whole table here loses
+// focus and makes the rows move while the player is reading them.
+function progress(id: string, phase: Phase): void {
+  phases.set(id, phase);
+  const i = haveOf(id);
+  if (!i) return;
+  const tr = document.querySelector<HTMLTableRowElement>(`#installed-rows tr[data-project="${CSS.escape(id)}"]`);
+  if (!tr) return;
+  const label = progressLabel(i);
+  if (label) tr.cells[1].replaceChildren(label);
+  else if (phase === "current") tr.cells[1].textContent = i.held ? "Kept" : "Up to date";
+  else if (phase === "update-failed") tr.cells[1].textContent = "Update failed";
+  tr.querySelector(".last-check")?.replaceWith(checkedCell(id));
+}
+
 async function checkUpdates(): Promise<void> {
-  checked = Date.now();
-  await lookForUpdates();
-  const auto = updates.filter((u) => state.prefs.auto_update && (!u.native || (state.prefs.auto_native && !u.asks)));
-  if (!auto.length) return;
-  log(`Installing ${auto.length} update${auto.length === 1 ? "" : "s"} on its own, as set in Settings…`);
-  await busy(null, () => updateAll(true), true);
+  return updateAll(true);
 }
 
 async function updateAll(auto: boolean): Promise<void> {
-  const { done, failed } = await call<Updated>("update_all", { auto });
-  if (done.length) log(`${auto ? "Updated on its own" : "Updated"}: ${done.join(", ")}.`, "ok");
-  for (const f of failed) log(`Could not update ${f}`, "err");
-  if (!auto) {
-    await plugins.updateAll(failed);
-    const client = await data.updateAll(failed);
-    if (failed.length) errorDialog("Could not update", failed.join("\n\n"), client);
+  if (checking) return;
+  checking = true;
+  const run = ++checkRun;
+  checked = Date.now();
+  const check = $("check") as HTMLButtonElement;
+  const all = $("update-all") as HTMLButtonElement;
+  check.disabled = all.disabled = true;
+  check.textContent = "Checking…";
+  $("check-result").textContent = "";
+  phases.clear();
+  for (const i of [...state.installed, ...state.mods]) progress(i.project, "checking");
+  let stop: (() => void) | undefined;
+  try {
+    stop = await window.__TAURI__.event.listen<[number, string, Phase]>("addon-progress", ({payload: [n, id, phase]}) => {
+      if (n !== run || !checking) return;
+      if (phases.get(id) === "checking" && phase !== "check-failed") times.set(id, Date.now());
+      progress(id, phase);
+    });
+    const result = await call<Updated>("update_all", { auto, run });
+    stop();
+    stop = undefined;
+    const { done, failed, errors } = result;
+    // An unavailable project must not lose its last known withdrawal warning.
+    const unavailable = (i: { project: string }) => result.phases[i.project] === "check-failed";
+    updates = result.checked.updates;
+    listings = result.checked.listings.concat(listings.filter(unavailable));
+    withdrawn = result.checked.withdrawn.concat(withdrawn.filter(unavailable));
+    for (const [id, phase] of Object.entries(result.phases)) {
+      if (phases.get(id) === "checking" && phase !== "check-failed") times.set(id, Date.now());
+      phases.set(id, phase);
+    }
+    if (done.length) log(`${auto ? "Updated on its own" : "Updated"}: ${done.join(", ")}.`, "ok");
+    for (const f of failed) log(`Could not update ${f}`, "err");
+    for (const error of errors) log(error, "err");
+    setOnline(!errors.some(e => e.includes("could not reach the server")));
+    if (done.length) await refresh();
+    saveTimes();
+    await plugins.checkUpdates();
+    await data.checkUpdates();
+    if (!auto) {
+      await plugins.updateAll(failed);
+      const client = await data.updateAll(failed);
+      if (failed.length) errorDialog("Could not update", failed.join("\n\n"), client);
+      await refresh();
+    }
+    const n = updates.length + plugins.updateCount() + data.updateCount();
+    if (!failed.length && !errors.length) log(n ? `${n} update${n === 1 ? "" : "s"} found.` : "Everything is up to date.", "ok");
+    for (const w of result.checked.withdrawn) log(`${w.name} ${w.version} was withdrawn${w.reason ? `: ${w.reason}` : "."} See My Addons.`, "err");
+  } finally {
+    stop?.();
+    checking = false;
+    for (const [id, phase] of phases) {
+      if (phase === "checking") phases.set(id, "check-failed");
+      if (phase === "queued" || phase === "updating") phases.set(id, "update-failed");
+    }
+    check.disabled = all.disabled = false;
+    check.textContent = "Check for updates";
+    const results = [...phases.values()];
+    const updated = results.filter(s => s === "updated").length;
+    const problems = results.filter(s => s === "check-failed" || s === "update-failed").length;
+    const checkedCount = results.filter(s => s !== "check-failed").length;
+    $("check-result").textContent = [
+      checkedCount && `${checkedCount} checked`, updated && `${updated} updated`, problems && `${problems} failed`,
+    ].filter(Boolean).join(" · ");
+    render();
   }
-  await refresh();
-  await lookForUpdates();
-}
-
-async function lookForUpdates(): Promise<void> {
-  ({ updates, listings, withdrawn } = await call<Checked>("updates"));
-  await plugins.checkUpdates();
-  await data.checkUpdates();
-  const n = updates.length + plugins.updateCount() + data.updateCount();
-  setOnline(true);
-  render();
-  log(n ? `${n} update${n === 1 ? "" : "s"} found.` : "Everything is up to date.", "ok");
-  for (const w of withdrawn) log(`${w.name} ${w.version} was withdrawn${w.reason ? `: ${w.reason}` : "."} See My Addons.`, "err");
 }
 
 // Only a player's own install can ask. Closing the dialog never grants consent.
@@ -643,9 +766,19 @@ async function install(id: string, channel: string, version: string | null = nul
 
 // Takes a waiting update. A native mod that places more files than before asks first.
 async function update(u: Update): Promise<void> {
-  if (!u.native) return install(u.project, u.channel);
   if (u.asks) return askMod(u.project, u.to, u.channel);
-  return installMod(u.project, null, u.channel, null);
+  progress(u.project, "updating");
+  try {
+    if (u.native) await installMod(u.project, null, u.channel, null);
+    else await install(u.project, u.channel);
+    if (haveOf(u.project)?.version !== u.from) phases.set(u.project, "updated");
+    else phases.delete(u.project);
+  } catch (e) {
+    phases.set(u.project, "update-failed");
+    throw e;
+  } finally {
+    renderInstalled();
+  }
 }
 
 async function installMod(id: string, version: string | null, channel: string, agreed: string[] | null, parent: string | null = null): Promise<void> {
@@ -835,16 +968,19 @@ function modRow(m: Mod, l: Omit<Listing, "project"> | undefined): HTMLElement {
     t && t.missing.length > 0 && chip(`Missing: ${t.missing.join(", ")}. An antivirus may have taken it`, "t-warn"),
     t && t.changed.length > 0 && chip(`Not as DRED placed it: ${t.changed.join(", ")}`, "t-warn"),
   ];
-  const act = u ? button("Update", "btn", () => update(u)) : t?.missing.length ? button("Put it back", "btn", () => installMod(m.project, m.version, m.channel, null)) : el("span", "", m.held ? "Kept" : "Up to date");
+  const act = updateAction(m, u, t?.missing.length ? button("Put it back", "btn", () => installMod(m.project, m.version, m.channel, null)) : el("span", "", m.held ? "Kept" : "Up to date"));
   const hint = m.component ? null : wineHint(m.files);
-  return row(
+  const tr = row(
     el("td", "", el("div", "who", tile(m.project, m.name, l?.icon), el("div", "", el("div", "nm", named(m.project, m.name)), el("small", "", m.version), el("div", "chips", ...marks), u && whatChanged(u), hint && !m.disabled && el("div", "by", state.mac ? hint.why : "Under Wine:", " ", el("code", "", hint.code))))),
     el("td", "", act),
     el("td", "", u ? u.to : (l?.latest ?? "–")),
+    checkedCell(m.project),
     el("td", "", m.component ? "Release" : channelPick(m)),
     el("td", "", l?.author || "–"),
     el("td", "more", moreFor(m)),
   );
+  tr.dataset.project = m.project;
+  return tr;
 }
 
 // Installs the version picked on an addon's page.
@@ -879,12 +1015,16 @@ async function remove(i: Installed | Mod): Promise<void> {
 
 async function search(): Promise<void> {
   const q = ($("search-q") as HTMLInputElement).value.trim();
-  const sort = ($("search-sort") as HTMLSelectElement).value;
+  const order = $("search-sort") as HTMLSelectElement;
+  order.querySelector<HTMLOptionElement>('[value="relevance"]')!.hidden = !q;
+  if (!q && order.value === "relevance") order.value = "updated";
+  const sort = order.value;
   const fits_client = ($("search-fits") as HTMLInputElement).checked;
   const kind = ($("search-kind") as HTMLSelectElement).value;
   const turn = ++searches;
   const list = await call<ProjectList>("search", { search: { q, category, sort, kind, fits_client, page } });
   if (turn !== searches) return; // another was asked for meanwhile
+  resultOrder = sort;
   found = list;
   renderBrowse();
   setOnline(true);
@@ -1084,8 +1224,25 @@ function renderBrowse(): void {
   $("browse-count").textContent = `${total.toLocaleString("en")} ${total === 1 ? "result" : "results"} found`;
   $("category").hidden = !category;
   $("category").replaceChildren(button(`${category} ✕`, "chip pick", () => pickCategory("")));
-  if (list.projects.length) box.replaceChildren(table([["Name", ""], ["Action", "142px"], ["Downloads", "96px"], ["Updated", "100px"], ["Category", "140px"], ["Author", "120px"]], list.projects.map(projectRow)));
-  else box.replaceChildren(el("p", "note", ($("search-fits") as HTMLInputElement).checked ? "Nothing found for your game version. Untick the box above to see everything." : "Nothing found."));
+  if (list.projects.length) {
+    const grid = table([["Name", ""], ["Action", "165px"], ["Downloads", "112px"], ["Updated", "100px"], ["Category", "140px"], ["Author", "120px"]], list.projects.map(projectRow));
+    // Use the catalogue order across all pages, like the website.
+    for (const th of grid.querySelectorAll("th")) {
+      const label = th.textContent!;
+      const key = label.toLowerCase();
+      if (!["name", "downloads", "updated", "author"].includes(key)) continue;
+      const descending = key === "downloads" || key === "updated";
+      if (resultOrder === key) th.setAttribute("aria-sort", descending ? "descending" : "ascending");
+      const sort = button(label, "column-sort", async () => {
+        ($("search-sort") as HTMLSelectElement).value = key;
+        page = 1;
+        await search();
+      });
+      sort.title = "Sort by " + label + (key === "updated" ? " (latest first)" : descending ? " (most first)" : " (A–Z)");
+      th.replaceChildren(sort);
+    }
+    box.replaceChildren(grid);
+  } else box.replaceChildren(el("p", "note", ($("search-fits") as HTMLInputElement).checked ? "Nothing found for your game version. Untick the box above to see everything." : "Nothing found."));
   const pages = Math.max(1, Math.ceil(list.total / Math.max(1, list.per_page)));
   $("page-info").textContent = pages > 1 ? `Page ${list.page} of ${pages}` : "";
   $("prev").hidden = list.page <= 1;
@@ -1094,6 +1251,7 @@ function renderBrowse(): void {
 
 // Opens an addon's page over the screen it was asked from.
 async function openPage(id: string): Promise<void> {
+  if (!wanted) returnScroll = $("scroll").scrollTop;
   details = null;
   wanted = id;
   tab = "Overview";
@@ -1367,7 +1525,7 @@ async function useFolder(path: string): Promise<void> {
 
 // A player with nothing installed starts at Discover, not at an empty list.
 function welcome(): void {
-  if (!state.installed.length && !state.mods.length && state.client_data.status === "absent" && !wanted) show("discover");
+  if (!state.installed.length && !state.mods.length && !folders.length && !state.plugins.length && state.client_data.status === "absent" && !wanted) show("discover");
 }
 
 // Offers a newer version of the app itself. Addons work without it, so a failed check is only noted.
@@ -1453,9 +1611,10 @@ async function finishSetup(): Promise<void> {
 
 async function startSession(): Promise<void> {
   // Each on its own: a start without the network must not stop the later checks.
+  loadTimes();
+  if (!wanted) show("installed");
   void busy(null, openAsked);
   await busy(null, scan, true);
-  if (from === "installed") welcome();
   await busy(null, syncAddons, true);
   await busy(null, checkUpdates, true);
 }
@@ -1521,12 +1680,16 @@ function wire(): void {
     if (e.key === "Escape") closeMenu();
   });
   $("scroll").addEventListener("scroll", () => closeMenu());
-  $("back").addEventListener("click", () => show(from));
+  $("back").addEventListener("click", () => {
+    show(from);
+    $("scroll").scrollTop = returnScroll;
+  });
   $("check").addEventListener("click", (e) => void busy(e.currentTarget as HTMLButtonElement, checkUpdates));
   $("update-all").addEventListener("click", (e) => void busy(e.currentTarget as HTMLButtonElement, () => updateAll(false)));
   // The search on top looks through everything, in Browse.
   $("search-form").addEventListener("submit", (e) => {
     e.preventDefault();
+    ($("search-sort") as HTMLSelectElement).value = ($("search-q") as HTMLInputElement).value.trim() ? "relevance" : "updated";
     void busy(null, () => pickCategory(""));
   });
   for (const id of ["search-sort", "search-fits", "search-kind"]) {
@@ -1592,6 +1755,7 @@ window.addEventListener("DOMContentLoaded", () => {
   });
   void checkApp();
   setInterval(() => {
+    for (const t of document.querySelectorAll<HTMLTimeElement>(".last-check time")) t.textContent = relativeCheck(Date.parse(t.dateTime), Date.now());
     const recent = recentEntries(activity, Date.now());
     if (recent.length !== activity.length) {
       activity = recent;

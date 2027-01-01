@@ -58,7 +58,7 @@ export async function serve(told) {
   const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
   const key = "k1:" + publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("base64");
   const files = {}, releases = {};
-  let base = "", broken = false;
+  let base = "", broken = false, offlineKit = false;
 
   function add(project, version, channel, at, body, name, extra) {
     const sum = sha256(body), path = `/files/${project}-${version}`;
@@ -173,6 +173,10 @@ export async function serve(told) {
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, base);
+    if (offlineKit && url.pathname === "/api/v1/projects/field-kit") {
+      res.writeHead(503);
+      return res.end("temporarily unavailable");
+    }
     if (files[url.pathname]) return res.end(broken ? "broken" : files[url.pathname]);
     const body = await answer(url);
     res.writeHead(body ? 200 : 404, { "content-type": "application/json" });
@@ -194,6 +198,7 @@ export async function serve(told) {
       });
     },
     withdraw: () => Object.assign(releases["soft-light"][0], { state: "withdrawn", withdrawn_reason: "It crashed on log-in." }),
+    offlineKit: (b) => void (offlineKit = b),
     breakFiles: (b) => void (broken = b),
     close: () => server.close(),
   };

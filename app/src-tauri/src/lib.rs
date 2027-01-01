@@ -324,11 +324,6 @@ async fn sync_addons(app: State<'_, App>) -> Answer<Vec<String>> {
 }
 
 #[tauri::command]
-async fn updates(app: State<'_, App>) -> Answer<Checked> {
-    app.manager.lock().await.check().await.map_err(text)
-}
-
-#[tauri::command]
 async fn set_prefs(app: State<'_, App>, prefs: Prefs) -> Answer<()> {
     let enabled = prefs.minimize_to_tray;
     let mut manager = app.manager.lock().await;
@@ -337,25 +332,62 @@ async fn set_prefs(app: State<'_, App>, prefs: Prefs) -> Answer<()> {
     Ok(())
 }
 
-/// What became of the waiting updates: "Name version", and "Name: why not".
 #[derive(Default, Serialize)]
 struct Updated {
+    checked: Checked,
     done: Vec<String>,
     failed: Vec<String>,
+    errors: Vec<String>,
+    phases: std::collections::HashMap<String, &'static str>,
 }
 
-/// Installs the waiting updates; with `auto`, only those the player wants unasked.
+/// One catalogue pass for both startup and the Check button. All writes still go
+/// through the manager in order, including dependency resolution and backups.
 #[tauri::command]
-async fn update_all(app: State<'_, App>, auto: bool) -> Answer<Updated> {
+async fn update_all(app: State<'_, App>, handle: AppHandle, auto: bool, run: Option<u32>) -> Answer<Updated> {
     let mut m = app.manager.lock().await;
     let mut out = Updated::default();
-    for u in m.updates().await.map_err(text)? {
-        if auto && !m.unasked(&u) {
+    let mut progress = |id: &str, phase: &'static str| {
+        out.phases.insert(id.to_owned(), phase);
+        if let Some(run) = run {
+            let _ = handle.emit("addon-progress", (run, id, phase));
+        }
+    };
+    let results = m
+        .check_each(|id, result| {
+            let phase = match result {
+                Err(_) => "check-failed",
+                Ok(c) if c.listings.is_empty() => "unlisted",
+                Ok(c) if !c.withdrawn.is_empty() && c.updates.is_empty() => "withdrawn",
+                Ok(c) => match c.updates.first() {
+                    Some(u) if !auto || m.unasked(u) => "queued",
+                    Some(_) => "available",
+                    None => "current",
+                },
+            };
+            progress(id, phase);
+        })
+        .await;
+    for (id, result) in results {
+        match result {
+            Ok(c) => out.checked.extend(c),
+            Err(e) => out.errors.push(format!("Could not check {id}: {e}")),
+        }
+    }
+    for u in &out.checked.updates {
+        if auto && !m.unasked(u) {
             continue;
         }
-        match m.apply_update(&u, auto).await {
-            Ok(names) => out.done.extend(names),
-            Err(e) => out.failed.push(format!("{}: {e}", u.name)),
+        progress(&u.project, "updating");
+        match m.apply_update(u, auto).await {
+            Ok(names) => {
+                progress(&u.project, "updated");
+                out.done.extend(names);
+            }
+            Err(e) => {
+                progress(&u.project, "update-failed");
+                out.failed.push(format!("{}: {e}", u.name));
+            }
         }
     }
     Ok(out)
@@ -577,7 +609,6 @@ pub fn run() {
             remove_mod,
             set_held,
             set_channel,
-            updates,
             set_prefs,
             update_all,
             rollback,

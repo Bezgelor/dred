@@ -177,7 +177,7 @@ async function install() {
   check(installed("Treasure Ledger").textContent.includes("Test author"), "no author for an addon just installed");
   await menu(installed("Treasure Ledger"), "Get updates again");
   (await until("an update", () => within(installed("Treasure Ledger"), "Update"))).click();
-  await until("up to date", () => installed("Treasure Ledger").textContent.includes("Up to date"));
+  await until("manual update completed", () => installed("Treasure Ledger").cells[1].textContent === "Updated" && installed("Treasure Ledger").textContent.includes("2.4.0"));
 }
 
 async function mine() {
@@ -243,12 +243,26 @@ async function sortAndUpdate() {
   (await until("Source", () => button("#page-body", "Source ↗"))).click();
   await sleep(1000);
   go("browse");
-  set(byId("search-sort"), "name", "change");
+  for (const [label, key, direction] of [["Downloads", "downloads", "descending"], ["Author", "author", "ascending"], ["Updated", "updated", "descending"], ["Name", "name", "ascending"]]) {
+    button("#browse-rows thead", label).click();
+    await until("sort by " + label, () => byId("search-sort").value === key &&
+      document.querySelector("#browse-rows th[aria-sort=" + direction + "]")?.textContent === label);
+  }
   await until("by name", () => {
     const names = all("#browse-rows .nm .name").map(node => node.textContent);
     return names.includes("Carbine Lib") && names.includes("Bezgelor Server") &&
       names.every((name, i) => !i || names[i - 1].localeCompare(name) <= 0);
   });
+  byId("scroll").scrollTop = 80;
+  const distance = byId("scroll").scrollTop;
+  browsed("Treasure Ledger").querySelector(".name").click();
+  byId("back").click();
+  check(byId("scroll").scrollTop === distance, "Back lost the position in Browse");
+  byId("scroll").scrollTop = 0;
+  for (const b of all("#browse-rows td .btn")) {
+    check(b.getBoundingClientRect().right <= b.closest("td").getBoundingClientRect().right + 1, "button overflows its cell");
+  }
+  await picture("browse-sort");
   within(browsed("Treasure Ledger"), "Update").click();
   await until("one update left", () => byId("update-count").textContent === "1");
   button("#browse-rows", "Crafting").click();
@@ -505,6 +519,18 @@ async function removeAndBringBack() {
   go("installed");
   await menu(installed("Field Kit"), "Get updates again");
   await until("its update", () => byId("update-count").textContent === "1");
+  const kitRow = () => installed("Field Kit");
+  const time = () => kitRow().querySelector(".last-check time");
+  const prior = time()?.dateTime;
+  await tell("kit offline");
+  byId("check").click();
+  check(kitRow().cells[1].textContent === "Checking…" && byId("check").disabled, "check did not show its progress");
+  await until("check failure", () => !byId("check").disabled && kitRow().cells[1].textContent === "Check failed");
+  check(time()?.dateTime === prior, "failed check advanced Last checked");
+  check(all("#installed-rows .last-check time").some(t => t.textContent === "Just now" && t.title), "other checks did not finish");
+  await tell("kit online");
+  byId("check").click();
+  await until("retry after check failed", () => !byId("check").disabled && within(kitRow(),"Update"));
   await tell("break files");
   within(installed("Field Kit"), "Update").click();
   await until("single update failed", () => byId("log").firstElementChild.classList.contains("err"));
@@ -513,6 +539,8 @@ async function removeAndBringBack() {
   await until("a failed update said as one", () => [...byId("log").querySelectorAll(".err > span")].some((e) => e.textContent.startsWith("Could not update Field Kit")));
   await dismissError("Field Kit");
   check(byId("update-count").textContent === "1", "a failed update no longer waits");
+  check(kitRow().cells[1].textContent.includes("Update failed") && within(kitRow(),"Retry"), "no failed action or retry");
+  check(time().dateTime !== prior && time().textContent === "Just now", "missing successful check time");
   await tell("mend files");
 }
 
@@ -594,6 +622,16 @@ async function settings() {
   toggles()[0].click();
   await until("saved", () => toggles()[0].checked && !toggles()[1].disabled && said("Settings saved"));
   go("installed");
+  const kitRow = () => installed("Field Kit");
+  const time = () => kitRow().querySelector(".last-check time");
+  const prior = time()?.dateTime;
+  await tell("kit offline");
+  byId("check").click();
+  check(kitRow().cells[1].textContent === "Checking…" && byId("check").disabled, "check did not show its progress");
+  await until("check failure", () => !byId("check").disabled && kitRow().cells[1].textContent === "Check failed");
+  check(time()?.dateTime === prior, "failed check advanced Last checked");
+  check(all("#installed-rows .last-check time").some(t => t.textContent === "Just now" && t.title), "other checks did not finish");
+  await tell("kit online");
   await tell("break files");
   const failures = () => all("#log .err").filter((e) => e.textContent.includes("Could not update Field Kit")).length;
   const old = failures();
@@ -601,9 +639,14 @@ async function settings() {
   await until("automatic failure logged", () => failures() > old && !byId("check").disabled);
   check(activityText(loadActivity(), Date.now()).includes("[ERROR] Could not update Field Kit"), "missing failed update in export");
   check(!document.querySelector("dialog[open]") && !byId("update-count").hidden, "automatic error interrupted play or discarded the update");
+  check(kitRow().cells[1].textContent.includes("Update failed") && within(kitRow(),"Retry"), "no failed action or retry");
+  check(time().dateTime !== prior && time().textContent === "Just now", "missing successful check time");
   await tell("mend files");
   byId("check").click();
-  await until("updated on its own", () => said("Updated on its own: ") && byId("update-count").hidden);
+  await until("updated on its own", () => said("Updated on its own: ") && byId("update-count").hidden && !byId("check").disabled);
+  check(kitRow().cells[1].textContent === "Updated", "missing automatic success");
+  check(Date.parse(time().dateTime) === JSON.parse(localStorage.getItem("addon-checks"))["field-kit"].time, "last check did not persist");
+  await picture("checked-addons");
   document.querySelector("[data-rail=settings]").click();
   await picture("settings");
   byId("licences").click();
@@ -778,9 +821,17 @@ async function plugins() {
   await until("plugin removed", () => !rail() && !button("#plugin-options", "Remove"));
 }
 
+async function returning() {
+  await until("startup checks", () => installed("Field Kit")?.cells[1].textContent === "Updated" && !byId("check").disabled);
+  check(!byId("view-installed").hidden, "normal startup did not open My Addons");
+  check(installed("Field Kit").textContent.includes("1.1.0") && byId("check-result").textContent.includes("1 updated"), "no visible update result on startup");
+  await picture("startup-update");
+}
+
 try {
-  const fresh = !(await call("overview")).installed.length;
-  for (const step of fresh ? [firstStart] : [link, discover, browse, install, mine, foundInPlace, secondLink, sortAndUpdate, nativeMod, clientData, removeAndBringBack, shelves, settings, plugins]) {
+  const initial = await call("overview");
+  const fresh = !initial.installed.length;
+  for (const step of fresh ? [firstStart] : initial.prefs.auto_update ? [returning] : [link, discover, browse, install, mine, foundInPlace, secondLink, sortAndUpdate, nativeMod, clientData, removeAndBringBack, shelves, settings, plugins]) {
     await step();
     await tell(`passed ${step.name}`);
   }

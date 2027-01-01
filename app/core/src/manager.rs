@@ -96,6 +96,14 @@ pub struct Checked {
     pub withdrawn: Vec<Withdrawn>,
 }
 
+impl Checked {
+    pub fn extend(&mut self, other: Self) {
+        self.updates.extend(other.updates);
+        self.listings.extend(other.listings);
+        self.withdrawn.extend(other.withdrawn);
+    }
+}
+
 /// What the server lists for one of them, held ones too. An addon it no longer has is not here.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Listing {
@@ -518,63 +526,110 @@ impl Manager {
     /// The updates waiting, and what the server lists for every addon the app manages.
     pub async fn check(&self) -> Result<Checked> {
         let mut out = Checked::default();
+        for (_, result) in self.check_each(|_, _| {}).await {
+            out.extend(result?);
+        }
+        Ok(out)
+    }
+
+    /// Check up to four independent projects at once. Notify the UI as each finishes,
+    /// but keep the original install order for dependencies and shared folders.
+    pub async fn check_each(&self, mut report: impl FnMut(&str, &Result<Checked>)) -> Vec<(String, Result<Checked>)> {
+        use std::future::{poll_fn, Future};
+        use std::task::Poll;
+
         let addons = self.state.installed.iter().map(|i| (&i.project, &i.name, &i.version, &i.channel, i.held, false));
         let mods = self.state.mods.iter().map(|m| (&m.project, &m.name, &m.version, &m.channel, m.held, true));
-        for (project, name, version, channel, held, native) in addons.chain(mods) {
-            let gone = |reason: &str| Withdrawn {
-                project: project.clone(),
-                name: name.clone(),
-                version: version.clone(),
-                reason: reason.to_string(),
-            };
-            let p = match self.api.project(project).await {
-                Ok(p) => p,
-                // Taken down or made private.
-                Err(Error::Server(404, _)) => {
-                    if native {
-                        out.withdrawn.push(gone("DRED no longer lists this mod"));
+        let mut todo = addons.chain(mods).enumerate().map(|(index, (id, name, version, channel, held, native))| {
+            let check = self.check_one(id, name, version, channel, held, native);
+            (index, id, Box::pin(check))
+        });
+        let mut results = Vec::new();
+        let mut running: Vec<_> = todo.by_ref().take(4).collect();
+        while !running.is_empty() {
+            let (slot, result) = poll_fn(|cx| {
+                for (slot, (_, _, check)) in running.iter_mut().enumerate() {
+                    if let Poll::Ready(value) = check.as_mut().poll(cx) {
+                        return Poll::Ready((slot, value));
                     }
-                    continue;
                 }
-                Err(e) => return Err(e),
-            };
-            let latest = best(&p, channel);
-            out.listings.push(Listing {
-                project: project.clone(),
-                author: p.author.clone(),
-                icon: p.icon.clone(),
-                latest: latest.clone(),
+                Poll::Pending
+            })
+            .await;
+            let (index, id, _) = running.swap_remove(slot);
+            report(id, &result);
+            results.push((index, (id.clone(), result)));
+            if let Some(next) = todo.next() {
+                running.push(next);
+            }
+        }
+        results.sort_unstable_by_key(|(index, _)| *index);
+        results.into_iter().map(|(_, row)| row).collect()
+    }
+
+    async fn check_one(
+        &self,
+        project: &str,
+        name: &str,
+        version: &str,
+        channel: &str,
+        held: bool,
+        native: bool,
+    ) -> Result<Checked> {
+        let mut out = Checked::default();
+        let gone = |reason: &str| Withdrawn {
+            project: project.to_string(),
+            name: name.to_string(),
+            version: version.to_string(),
+            reason: reason.to_string(),
+        };
+        let p = match self.api.project(project).await {
+            Ok(p) => p,
+            // Taken down or made private.
+            Err(Error::Server(404, _)) => {
+                if native {
+                    out.withdrawn.push(gone("DRED no longer lists this mod"));
+                }
+                return Ok(out);
+            }
+            Err(e) => return Err(e),
+        };
+        let latest = best(&p, channel);
+        out.listings.push(Listing {
+            project: project.to_string(),
+            author: p.author.clone(),
+            icon: p.icon.clone(),
+            latest: latest.clone(),
+        });
+        let mut releases = Vec::new();
+        if native {
+            // Withdrawn program code is news the player must get: a list that cannot be read is an error.
+            releases = self.api.releases(project).await?;
+            if let Some(r) = releases.iter().find(|r| r.version == version && r.state != "published") {
+                out.withdrawn.push(gone(&r.withdrawn_reason));
+            }
+        }
+        let (Some(to), Some(from)) = (latest, Version::parse(version)) else { return Ok(out) };
+        if held || p.component.as_ref().is_some_and(|c| !c.supports(std::env::consts::OS)) {
+            return Ok(out);
+        }
+        if let Some(top) = Version::parse(&to).filter(|t| *t > from) {
+            if !native {
+                // The notes are extra: an update is offered without them too.
+                releases = self.api.releases(project).await.unwrap_or_default();
+            }
+            let asks =
+                native && !releases.iter().find(|r| r.version == to).is_some_and(|r| self.accepted(project, r, None));
+            out.updates.push(Update {
+                changes: changes(&releases, channel, from, top),
+                project: project.to_string(),
+                name: name.to_string(),
+                from: version.to_string(),
+                to,
+                channel: channel.to_string(),
+                native,
+                asks,
             });
-            let mut releases = Vec::new();
-            if native {
-                // Withdrawn program code is news the player must get: a list that cannot be read is an error.
-                releases = self.api.releases(project).await?;
-                if let Some(r) = releases.iter().find(|r| r.version == *version && r.state != "published") {
-                    out.withdrawn.push(gone(&r.withdrawn_reason));
-                }
-            }
-            let (Some(to), Some(from)) = (latest, Version::parse(version)) else { continue };
-            if held || p.component.as_ref().is_some_and(|c| !c.supports(std::env::consts::OS)) {
-                continue;
-            }
-            if let Some(top) = Version::parse(&to).filter(|t| *t > from) {
-                if !native {
-                    // The notes are extra: an update is offered without them too.
-                    releases = self.api.releases(project).await.unwrap_or_default();
-                }
-                let asks = native
-                    && !releases.iter().find(|r| r.version == to).is_some_and(|r| self.accepted(project, r, None));
-                out.updates.push(Update {
-                    changes: changes(&releases, channel, from, top),
-                    project: project.clone(),
-                    name: name.clone(),
-                    from: version.clone(),
-                    to,
-                    channel: channel.clone(),
-                    native,
-                    asks,
-                });
-            }
         }
         Ok(out)
     }

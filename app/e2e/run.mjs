@@ -218,6 +218,7 @@ async function walk() {
     if (m === "new demo") return publishDemo("1.2.10");
     if (m === "new server") return publishServer("1.2.10");
     if (m === "withdraw") return server.withdraw();
+    if (m === "kit offline" || m === "kit online") return server.offlineKit(m === "kit offline");
     if (m === "break files" || m === "mend files") return server.breakFiles(m === "break files");
     assert.equal(m, "link");
     const second = spawn(exe, ["dred://install/field-kit"], { stdio: "ignore", env });
@@ -297,7 +298,11 @@ async function walk() {
   assert(saved.prefs.auto_update && !saved.prefs.auto_native);
   untouched();
   console.log("Returning player");
+  const kit = { project: "field-kit", name: "Field Kit", version: "1.0.0", channel: "release", folders: ["FieldKit"], how: "installed", at: 1, backups: [] };
+  state(server.base, { ...saved, installed: [kit] });
+  write(path.join(addons, "FieldKit", "toc.xml"), "x");
   await play(exe, [], server.key, start, on);
+  assert.match(fs.readFileSync(path.join(addons, "FieldKit", "toc.xml"), "utf8"), /Version='1\.1\.0'/);
   server.close();
 }
 

@@ -429,3 +429,67 @@ async fn native_mods() {
     mgr.remove_mod("light").unwrap();
     assert_eq!(fs::read_dir(&client).unwrap().count(), 1);
 }
+
+#[tokio::test]
+async fn checks_overlap_report_early_and_isolate_failure() {
+    use dred_core::state::Installed;
+    use std::time::Duration;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let server = format!("http://{}", listener.local_addr().unwrap());
+    let installed = (0..5)
+        .map(|n| Installed {
+            project: format!("addon-{n}"),
+            name: format!("Addon {n}"),
+            version: "1.0.0".into(),
+            channel: "release".into(),
+            folders: vec![],
+            how: "installed".into(),
+            at: 1,
+            held: false,
+            backups: vec![],
+        })
+        .collect();
+    let state = State { server, installed, ..State::default() };
+    let manager = Manager::new(state, "unused".into(), "unused".into(), Keys::default()).unwrap();
+    let server = std::thread::spawn(move || {
+        let read = || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut request = String::new();
+            let mut reader = BufReader::new(&mut conn);
+            reader.read_line(&mut request).unwrap();
+            for line in reader.lines() {
+                if line.unwrap().is_empty() {
+                    break;
+                }
+            }
+            let id = request.split_whitespace().nth(1).unwrap().rsplit('/').next().unwrap().to_string();
+            (id, conn)
+        };
+        // Hold the first four responses. The fifth must start as soon as one slot frees.
+        let mut pending: Vec<_> = (0..4).map(|_| read()).collect();
+        assert!(pending.iter().all(|(id, _)| id != "addon-4"));
+        let (_, mut conn) = pending.swap_remove(pending.iter().position(|(id, _)| id == "addon-2").unwrap());
+        write!(conn, "HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+        drop(conn);
+        pending.push(read());
+        for (id, mut conn) in pending {
+            let body = serde_json::json!({"id":id,"kind":"addon","name":id,"latest":{"release":"1.0.0"}}).to_string();
+            write!(conn, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+                .unwrap();
+        }
+    });
+    let mut events = Vec::new();
+    let results = tokio::time::timeout(
+        Duration::from_secs(5),
+        manager.check_each(|id, r| events.push((id.to_string(), r.is_ok()))),
+    )
+    .await
+    .unwrap();
+    server.join().unwrap();
+    assert_eq!(events[0], ("addon-2".to_owned(), false));
+    assert_eq!(events.len(), 5);
+    for (i, (id, result)) in results.iter().enumerate() {
+        assert_eq!(id, &format!("addon-{i}"));
+        assert_eq!(result.is_ok(), i != 2);
+    }
+}
