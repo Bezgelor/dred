@@ -30,6 +30,28 @@ fn capacity(file: &mut File, at: u64, file_check: FileCheck<'_>) -> Result<u64> 
     Ok(cap)
 }
 
+// A free KCAP allocation has two matching negative capacity tags. The
+// header counts both tags as free bytes. Never read or reuse its contents.
+fn free_run(file: &mut File, mut pos: u64, end: u64, budget: &mut usize, check: FileCheck<'_>) -> Result<()> {
+    while pos < end {
+        check.require(*budget > 0 && end - pos >= 32, format_args!("unexpected free block at {pos}"))?;
+        *budget -= 1;
+        let tag = i64::from_le_bytes(read(file, pos, 8)?.try_into().unwrap());
+        let cap = tag.unsigned_abs();
+        check.require(
+            tag < 0 && cap.is_multiple_of(16) && cap <= end - pos - 16,
+            format_args!("free block at {pos}, invalid capacity tag {tag} before {end}"),
+        )?;
+        let footer = pos + 8 + cap;
+        check.require(
+            read(file, footer, 8)? == tag.to_le_bytes(),
+            format_args!("free block at {pos}, mismatched end tag at {footer}"),
+        )?;
+        pos = footer + 8;
+    }
+    Ok(())
+}
+
 // Bind the complete set of (packed SHA-1, packed length) pairs to this
 // build, independently of block numbers, directory order and padding.
 pub(super) fn catalog_digest(hashes: &[u8]) -> String {
@@ -70,7 +92,10 @@ impl Directory {
         file_check
             .require(&header[..4] == b"KCAP", format_args!("KCAP magic at byte 0: got {magic}, expected 4b434150"))?;
         file_check.require(version == 1, format_args!("KCAP version at byte 4: got {version}, expected 1"))?;
-        file_check.require(free == 0, format_args!("KCAP free space at byte 528: got {free} bytes, expected 0"))?;
+        file_check.require(
+            free == 0 || (free >= 32 && free.is_multiple_of(16) && free <= len - 560),
+            format_args!("KCAP free space at byte 528: invalid size {free} bytes"),
+        )?;
         file_check
             .require(info_block == 1, format_args!("KCAP info block at byte 552: got {info_block}, expected 1"))?;
         // Always read the original prefix. DRED changes the two counts
@@ -131,30 +156,38 @@ impl Directory {
             spans.push((at, size));
         }
         spans.sort_unstable();
-        file_check.require(spans[0].0 == 576, "first allocation offset (expected 576)")?;
-        for pair in spans.windows(2) {
-            let (at, size) = pair[0];
-            let next = pair[1].0;
-            // A reused slot can have one extra unit of padding. Verify
-            // both tags for such a slot instead of assuming an empty gap.
-            file_check.require(next >= at + 16, format_args!("overlapping allocations at {at} and {next}"))?;
-            let allocated = next - at - 16;
-            let rounded = size.next_multiple_of(16);
-            file_check.require(
-                allocated == rounded || (allocated == rounded + 16 && capacity(file, at, file_check)? == allocated),
-                format_args!("allocation padding at {at}, next block {next}"),
-            )?;
+        // Walk from the first tag. Only gaps between known live allocations
+        // can be free. Bound the number of reads independently of file size.
+        let mut budget = spans.len() + 1;
+        let mut remaining = free;
+        let mut cursor = 568;
+        for (i, &(at, used)) in spans.iter().enumerate() {
+            file_check.require(at >= cursor + 8, format_args!("overlapping allocation at {at}"))?;
+            let gap = at - 8 - cursor;
+            file_check.require(gap <= remaining, format_args!("undeclared free space before block {at}"))?;
+            free_run(file, cursor, at - 8, &mut budget, file_check)?;
+            remaining -= gap;
+
+            // A tight pair has no room for a free block. Read both live
+            // tags at every gap boundary, padded allocation and final slot.
+            let rounded = used.next_multiple_of(16);
+            let tight = spans.get(i + 1).is_some_and(|&(next, _)| next == at + rounded + 16);
+            let cap = if gap == 0 && tight { rounded } else { capacity(file, at, file_check)? };
+            file_check.require(cap == rounded || cap == rounded + 16, format_args!("allocation padding at {at}"))?;
+            cursor = at + cap + 8;
         }
-        let (last, used) = spans[n - 1];
-        let cap = capacity(file, last, file_check)?;
+        // Trailing free blocks still belong to the original archive. Do
+        // not use the mutable EOF field, even during interrupted recovery.
         file_check.require(
-            cap == used.next_multiple_of(16) || cap == used.next_multiple_of(16) + 16,
-            format_args!("last allocation at {last}"),
+            remaining <= len - cursor,
+            format_args!("KCAP free space at byte 528: {remaining} bytes missing after {cursor}"),
         )?;
-        // The last original allocation ends before any appended DRED
-        // payload. Plan::validate checks the header, actual EOF and tail
-        // against that boundary and the requested transaction state.
-        let size = last + cap + 8;
+        let size = cursor + remaining;
+        free_run(file, cursor, size, &mut budget, file_check)?;
+        if free > 0 {
+            let blocks = spans.len() + 1 - budget;
+            note(format_args!("Verified {free} free bytes in {blocks} block{}", if blocks == 1 { "" } else { "s" }));
+        }
         file_check.require(len - size <= 134_217_728, format_args!("unexpected trailing data after {size}"))?;
         Ok(Self { size, blocks_at, hashes_at, count_at: info_at + 8, blocks, hashes })
     }

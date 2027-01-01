@@ -95,7 +95,10 @@ DRED reads the directory locations from `ClientData.archive`. Two build
 16042 installations can have different archive sizes and still work. DRED
 checks both indexes, the list of packed file hashes and lengths, the space
 reserved for each directory, and the actual contents of each table it will
-change. It also checks any existing backup before writing. If verification
+change. If the archive reports free space, DRED checks that the gaps between
+allocations have matching free-block tags and total exactly the declared
+number of bytes. It leaves those blocks untouched and appends new data.
+It also checks any existing backup before writing. If verification
 fails, leave the files and backups in place. Never trim or pad an archive
 to make its size match another installation.
 
