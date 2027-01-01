@@ -497,6 +497,103 @@ fn different_archive_layouts_restore_exactly() {
     }
 }
 
+// Insert an unreferenced allocation before an existing tag (or at EOF).
+// Relocate the directory and its pointers, preserving the packed contents.
+fn add_free(a: &mut Vec<u8>, start: usize, size: usize) {
+    let get = |a: &[u8], at| u64::from_le_bytes(a[at..at + 8].try_into().unwrap()) as usize;
+    let put = |a: &mut [u8], at, n: usize| a[at..at + 8].copy_from_slice(&(n as u64).to_le_bytes());
+    let len = a.len() + size;
+    let free = get(a, 528) + size;
+    let blocks = get(a, 536);
+    for at in std::iter::once(536).chain((blocks..blocks + get(a, 544) * 16).step_by(16)) {
+        let offset = get(a, at);
+        if offset > start {
+            put(a, at, offset + size);
+        }
+    }
+    put(a, 520, len);
+    put(a, 528, free);
+    let tag = (16 - size as i64).to_le_bytes();
+    let mut gap = vec![0x55; size];
+    gap[..8].copy_from_slice(&tag);
+    gap[size - 8..].copy_from_slice(&tag);
+    a.splice(start..start, gap);
+}
+
+#[test]
+fn verified_free_space_survives_changes_and_recovery() {
+    for multiple in [false, true] {
+        packed_fixture(tempdir().unwrap().path(), 16, 128, |client, dir, layout| {
+            let path = dir.join(FILES[0]);
+            let mut a = fs::read(&path).unwrap();
+            add_free(&mut a, 648, 32);
+            if multiple {
+                let end = a.len();
+                add_free(&mut a, end, 64);
+                add_free(&mut a, 568, 48);
+                add_free(&mut a, 568, 32);
+            }
+            fs::write(&path, a).unwrap();
+            let original = snapshot(dir);
+            let report = verify::verify_with(client, &keys(), layout);
+            assert!(report.ok, "{}", report.text);
+            assert!(report.text.contains(if multiple {
+                "Verified 176 free bytes in 4 blocks"
+            } else {
+                "Verified 32 free bytes in 1 block"
+            }));
+            for op in [Action::Install, Action::Disable, Action::Enable, Action::Remove] {
+                apply(client, op, layout).unwrap();
+                assert!(verify::verify_with(client, &keys(), layout).ok);
+            }
+            assert_eq!(snapshot(dir), original);
+            apply(client, Action::Install, layout).unwrap();
+            fs::rename(backup(dir, Status::Enabled), backup(dir, Status::Interrupted)).unwrap();
+            let mut partial = fs::read(&path).unwrap();
+            partial[520..528].copy_from_slice(&original[0].0[520..528]);
+            partial.truncate(original[0].0.len() + 12);
+            fs::write(path, partial).unwrap();
+            apply(client, Action::Recover, layout).unwrap();
+            assert_eq!(snapshot(dir), original);
+        });
+    }
+}
+
+#[test]
+fn invalid_free_space_never_reaches_a_write() {
+    fixture(tempdir().unwrap().path(), |client, dir, layout| {
+        let path = dir.join(FILES[0]);
+        let mut stock = fs::read(&path).unwrap();
+        add_free(&mut stock, 648, 32);
+        for fault in ["undeclared", "excess", "positive", "zero", "unaligned", "overlap", "min", "footer", "occupied"] {
+            let mut a = stock.clone();
+            match fault {
+                "undeclared" => a[528] = 0,
+                "excess" => a[528] = 64,
+                "footer" => a[672] ^= 1,
+                "occupied" => a[616..624].copy_from_slice(&(-16i64).to_le_bytes()),
+                _ => {
+                    let tag: i64 = match fault {
+                        "positive" => 16,
+                        "zero" => 0,
+                        "unaligned" => -15,
+                        "overlap" => -32,
+                        "min" => i64::MIN,
+                        _ => unreachable!(),
+                    };
+                    a[648..656].copy_from_slice(&tag.to_le_bytes());
+                }
+            }
+            fs::write(&path, a).unwrap();
+            let before = snapshot(dir);
+            assert!(!verify::verify_with(client, &keys(), layout).ok, "{fault}");
+            assert!(apply(client, Action::Install, layout).is_err(), "{fault}");
+            assert_eq!(snapshot(dir), before, "{fault}");
+            assert_eq!(fs::read_dir(dir).unwrap().count(), 3);
+        }
+    });
+}
+
 #[test]
 fn relocated_directories_must_be_safe_before_any_write() {
     for fault in [
@@ -684,6 +781,45 @@ fn verification_is_read_only_across_install_disable_and_recovery() {
         verify(Status::Disabled);
         fs::rename(backup(dir, Status::Disabled), backup(dir, Status::Interrupted)).unwrap();
         verify(Status::Interrupted);
+    });
+}
+
+#[test]
+fn kcap_diagnostics_identify_unsupported_fields_without_writing() {
+    packed_fixture(tempdir().unwrap().path(), 16, 0, |client, dir, layout| {
+        let path = dir.join(FILES[0]);
+        let stock = fs::read(&path).unwrap();
+        let blocks = u64::from_le_bytes(stock[536..544].try_into().unwrap());
+        for (offset, replacement, reason) in [
+            (0, 0, "KCAP magic at byte 0: got 00434150, expected 4b434150"),
+            (4, 2, "KCAP version at byte 4: got 2, expected 1"),
+            (528, 17, "KCAP free space at byte 528: invalid size 17 bytes"),
+            (552, 3, "KCAP info block at byte 552: got 3, expected 1"),
+        ] {
+            let mut data = stock.clone();
+            data[offset] = replacement;
+            data[32..39].copy_from_slice(b"private");
+            fs::write(&path, data).unwrap();
+            let before = snapshot(dir);
+            let report = verify::verify_with(client, &keys(), layout);
+            let (details, failure) = report.text.split_once("FAIL · ").unwrap();
+            assert!(!report.ok && failure.contains(reason), "{}", report.text);
+            assert!(details.contains(&format!("Declared {} bytes, blocks at {blocks}, count 6", stock.len())));
+            assert!(details.contains("KCAP magic") && details.contains("free bytes") && details.contains("info block"));
+            assert!(!details.contains("Block capacity"));
+            let error = apply(client, Action::Install, layout).unwrap_err().to_string();
+            assert!(error.contains(reason), "{error}");
+            for message in [&report.text, &error] {
+                assert!(!message.contains(dir.parent().unwrap().to_str().unwrap()));
+                assert!(!message.contains("private"));
+            }
+            assert_eq!(snapshot(dir), before);
+            assert_eq!(status(client).unwrap(), Status::Absent);
+        }
+        fs::write(&path, &stock[..559]).unwrap();
+        let report = verify::verify_with(client, &keys(), layout);
+        assert!(!report.ok && report.text.contains("truncated KCAP header"));
+        assert!(!report.text.contains("Declared") && !report.text.contains("KCAP magic"));
     });
 }
 

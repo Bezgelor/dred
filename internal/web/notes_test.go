@@ -183,9 +183,22 @@ func TestReleaseNotes(t *testing.T) {
 		}
 	}
 
+	if strings.Contains(body, `id="desktop-0.2.9"`) {
+		t.Fatal("Client Data fix announced before the update was available")
+	}
+	put("DRED_0.2.9_windows_x64-setup.exe", "windows")
+	put("DRED_0.2.9_linux_amd64.AppImage", "linux")
+	put("downloads.json", `{"version":"0.2.9","platforms":{"windows-x86_64":{"url":"/app/DRED_0.2.9_windows_x64-setup.exe"},"linux-x86_64":{"url":"/app/DRED_0.2.9_linux_amd64.AppImage"}}}`)
+	_, body = b.get("/release-notes?product=desktop")
+	for _, want := range []string{`id="desktop-0.2.9"`, "unused blocks", "KCAP header", "Copy diagnostics"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("desktop 0.2.9 notes missing %q", want)
+		}
+	}
+
 	_, body = b.get("/release-notes")
 	// Same-day releases must stay in publication order across both products.
-	for _, anchor := range []string{"desktop-0.2.8", "website-0.2.19", "website-0.2.18", "desktop-0.2.7", "website-0.2.17"} {
+	for _, anchor := range []string{"desktop-0.2.9", "website-0.2.21", "desktop-0.2.8", "website-0.2.19", "website-0.2.18", "desktop-0.2.7", "website-0.2.17"} {
 		var found bool
 		_, body, found = strings.Cut(body, `<article id="`+anchor+`">`)
 		if !found {
