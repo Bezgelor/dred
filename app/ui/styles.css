@@ -319,4 +319,15 @@ code{font:12px ui-monospace,Consolas,monospace;color:var(--warn);user-select:all
 .component .name{justify-self:start}
 .consent .fits{width:auto;max-width:100%;white-space:normal}
 .consent .component .fits{font-size:14px;color:var(--parch)}
-.consent .review-files{display:grid;gap:12px;overflow:auto;min-height:0;padding-right:4px;overflow-wrap:anywhere}
+.consent .review-files{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:12px;overflow:auto;min-height:0;padding-right:4px;overflow-wrap:anywhere}
+.consent.with-components{width:min(1000px,96vw);max-height:calc(100vh - 32px)}
+.review-columns{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:14px;min-height:0}
+.review-columns .extras{border-left:1px solid var(--line);padding-left:16px}
+.review-columns .sub{margin:0}
+.review-columns .component{gap:10px;padding:14px}
+.review-columns .component .fits{flex-wrap:wrap}
+@media (max-height:680px){
+  .consent.with-components{padding:12px 16px;gap:8px}
+  .review-columns .review-files{gap:8px}
+  .review-columns .card{padding:8px}
+}

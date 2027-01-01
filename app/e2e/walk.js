@@ -326,6 +326,15 @@ async function nativeMod() {
   const supported = !(await call("overview")).mac;
   check(supported ? extra?.checked && box.textContent.includes("render.dll") : !extra, "wrong optional component default");
   await picture("consent");
+  // Both lists and the footer should fit for the standard one-component offer.
+  for (const section of [box, ...box.querySelectorAll(".review-files, .card")]) {
+    check(section.scrollWidth <= section.clientWidth + 1, `horizontal clipping in ${section.className}`);
+    if (innerHeight >= 600 && innerWidth >= 900) {
+      check(section.scrollHeight <= section.clientHeight + 1, `clipped ${section.className} at ${innerWidth}×${innerHeight}: ${section.scrollHeight}/${section.clientHeight}`);
+    }
+  }
+  const footer = button(".consent", "Install").getBoundingClientRect();
+  check(footer.bottom <= Math.min(innerHeight, box.getBoundingClientRect().bottom), "consent buttons cut off");
   if (supported) {
     box.querySelector(".consent > label input").click();
     extra.click();

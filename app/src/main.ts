@@ -737,6 +737,7 @@ async function askMod(id: string, version: string | null, channel: string, paren
   if (!r.trusted) return modProblem(p.name, `${p.name} ${r.version} is not signed by a key this app trusts.`);
   const box = el("dialog", "consent") as HTMLDialogElement;
   const { cards, choices } = !parent && !offer && !modOf(id) ? await componentChoices(p) : { cards: [], choices: [] };
+  if (cards.length) box.classList.add("with-components");
   const title = offer ? `Manage ${p.name} ${r.version}?` : `Install ${p.name}?`;
   box.setAttribute("aria-label", title);
   const tick = el("input") as HTMLInputElement;
@@ -768,9 +769,7 @@ async function askMod(id: string, version: string | null, channel: string, paren
   const hint = p.component ? null : wineHint(files);
   const platformNote = state.wine ? p.component?.linux_note : p.component?.windows_note;
   const had = new Set(modOf(id)?.files.map((f) => f.name));
-  box.append(
-    el("div", "line", tile(p.id, p.name, p.icon), el("div", "", el("div", "nm big", title, chip("Native mod", "t-nat")), el("div", "by", [r.version, p.author && `by ${p.author}`, github ? size(github.size) : r.file && size(r.file.size)].filter((x) => x).join("  ·  ")))),
-    el("div", "review-files",
+  const review = el("div", "review-files",
     el("div", "card hot", el("b", "", "This runs outside the game's sandbox. "), "Addons are limited game Lua. A native mod is a program file placed next to the game, and it runs with everything your user account may do. Install it only if you trust where it comes from."),
     github ? el("div", "card", kv("Your copy", "GitHub release"), kv("SHA-256", el("code", "", github.sha256)),
       el("div", "dim", "DRED verified the source version for its own build. The GitHub DLL has a separate checksum and carries no DRED signature.")) :
@@ -782,7 +781,13 @@ async function askMod(id: string, version: string | null, channel: string, paren
       p.id === "wsmod" && !state.wine ? " You can separately allow your account to create files in Client64\\wsmod." : "")] : []),
     ...(hint ? [el("div", "card", el("div", "dim", hint.why), el("code", "", hint.code))] : []),
     platformNote && el("div", "card", platformNote),
-    ...cards),
+  );
+  const options = cards.length ? el("div", "review-files extras",
+    el("div", "sub", "Optional components"), ...cards,
+    el("div", "dim", "You can manage these separately in My Addons. They follow your native mod update settings.")) : null;
+  box.append(
+    el("div", "line", tile(p.id, p.name, p.icon), el("div", "", el("div", "nm big", title, chip("Native mod", "t-nat")), el("div", "by", [r.version, p.author && `by ${p.author}`, github ? size(github.size) : r.file && size(r.file.size)].filter((x) => x).join("  ·  ")))),
+    options ? el("div", "review-columns", review, options) : review,
     el("label", "fits", tick, choices.length ? "I trust this mod and the selected components to run outside the sandbox." : "I understand this runs outside the sandbox, and I trust this mod"),
     el("div", "line end", button("Cancel", "btn ghost", async () => box.close()), go),
   );
@@ -1275,7 +1280,7 @@ function renderPrefs(): void {
   $("prefs-updates").replaceChildren(
     line("Check for updates", "While DRED is open. It always checks when it starts.", choose([["1", "Every hour"], ["6", "Every 6 hours"], ["24", "Once a day"], ["0", "Only when DRED starts"]], String(p.check_hours), (v) => save({ check_hours: Number(v) }))),
     line("Install addon updates automatically", "DRED keeps the previous version for rollback and skips addons you pinned to a version.", toggle(p.auto_update, (on) => save({ auto_update: on }))),
-    line("Native mods too", "Still asks you first when an update adds a file.", toggle(p.auto_update && p.auto_native, (on) => save({ auto_native: on }), !p.auto_update)),
+    line("Native mods too", state.mac ? "Still asks you first when an update adds a file." : "Includes optional native components. DRED asks you first when an update adds a file.", toggle(p.auto_update && p.auto_native, (on) => save({ auto_native: on }), !p.auto_update)),
   );
   // On a Mac the Dock does this.
   $("group-window").hidden = state.mac;
