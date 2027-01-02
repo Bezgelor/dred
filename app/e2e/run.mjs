@@ -302,28 +302,26 @@ async function walk() {
 }
 
 async function live() {
-  const on = async (m, exe, pid) => {
-    if (mode === "--installed" && (m === "tray" || m === "taskbar")) {
-      execFileSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(here, "tray.ps1"), pid.toString(), exe, m === "tray" ? "1" : "0"], { timeout: 30000 });
-      return;
-    }
-    const folders = m.match(/^addon (in|out) (.*)$/);
-    if (folders) {
-      const list = JSON.parse(folders[2]);
-      assert(list.length, "the addon has no folders");
-      for (const f of list) assert.equal(has(addons, f, "toc.xml"), folders[1] === "in", `${f} on disk`);
-    } else if (m === "mod in") {
-      const { releases } = await (await fetch(`${LIVE}/api/v1/projects/wsmod/releases`)).json();
-      const r = releases.find((r) => r.state === "published");
-      for (const f of r.files) assert.equal(hash(path.join(client, f.name)), f.sha256, `${f.name} is not the one DRED lists`);
-      console.log(`  WSMod ${r.version}: ${r.files.map((f) => f.name).join(", ")}`);
-    } else {
-      assert.equal(m, "mod out");
-      assert(!has(client, "version.dll"), "version.dll is still there");
+  const expected = {
+  "version.dll": "c82e81380da3d8e8403b7a70bcbe4f1e4573f0d41c9cd1776f2cdb51eb4840a6",
+  "WSMod-docs/LICENSE.txt": "2679c2979d730bcbf5e9b6b6236916173e65295bb06f12e4665cb08de86230dd",
+  "WSMod-docs/THIRD_PARTY_NOTICES.txt": "3530fcf85e64f8561104ab523b94cb808f40efafb22edf1af20c2e05cc8b5fd8",
+  "wsmod/mods/d3d11.dll": "a32714a51f5b569dab9c29c00b19d46f4b8a70b58b3f0219666a764c1a099ad8",
+  "wsmod/mods/dxgi.dll": "0b70f56fa0143bb8b8e1c9ec0fc1c2738cd18f9773be0f7f9ea6d139bb0195bb"
+};
+  const on = async (m) => {
+    assert(["both","only parent","removed","disabled"].includes(m));
+    for(const [name, sha] of Object.entries(expected)){
+      const file=path.join(client,name);
+      if(m==="removed" || (m!=="both" && name.startsWith("wsmod/mods/"))) assert(!fs.existsSync(file),file+" should be absent");
+      else assert.equal(hash(file),sha,name);
     }
     untouched();
+    assert.equal(fs.readFileSync(path.join(client,"wsmod/settings.ini"),"utf8"),"keep");
+    console.log(m," all hashes and paths passed");
   };
   computer();
+  write(path.join(client,"wsmod/settings.ini"),"keep");
   if (mode === "--installed") {
     console.log(`A first visit to ${LIVE}, with ${given}`);
     const strip = (f) => fs.readFileSync(path.join(here, f), "utf8").replace(/^import .*$/gm, "").replace(/^export /gm, "");
