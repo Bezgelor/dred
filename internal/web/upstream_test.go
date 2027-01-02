@@ -244,9 +244,9 @@ func TestMirrorReleaseNotes(t *testing.T) {
 	}
 }
 
-func TestGitHubChangelogLimit(t *testing.T) {
+func TestReleaseChangelogLimit(t *testing.T) {
 	want := strings.Repeat("a", 19999)
-	if got := githubChangelog(" \x00" + want + "🎉 extras"); got != want {
+	if got := releaseChangelog(" \x00" + want + "🎉 extras"); got != want {
 		t.Errorf("expected intact UTF-8 without NULs, got %d bytes", len(got))
 	}
 }

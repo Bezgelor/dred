@@ -45,6 +45,7 @@ type DredJSON struct {
 
 // Manifest is what an addon zip declares.
 type Manifest struct {
+	Changelog   []byte   // optional CHANGELOG.md in the main addon folder
 	Folder      string   // the main addon folder, which names the version
 	Folders     []string // every addon folder, sorted
 	Version     catalog.Version
@@ -243,6 +244,11 @@ func inspect(data []byte, allowSuffix bool) (Manifest, error) {
 		return Manifest{}, err
 	}
 	m.Flags = reviewFlags(files)
+	if f := files[m.Folder+"/CHANGELOG.md"]; f != nil {
+		if data, err := readSmall(f); err == nil {
+			m.Changelog = data
+		}
+	}
 
 	if f := files[m.Folder+"/dred.json"]; f != nil {
 		b, err := readSmall(f)

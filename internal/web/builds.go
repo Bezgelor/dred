@@ -504,7 +504,8 @@ func (s *Server) buildResult(w http.ResponseWriter, r *http.Request) {
 		rel, refused, err = s.publishNative(ctx, p, b, data)
 	} else {
 		rel, refused, err = s.publish(ctx, p, b.ActorID, "forge-build", publishInput{
-			Data: data, WantVersion: b.Version, WantedBy: "The tag " + b.Tag, SourceURL: s.cfg.Forge.URL + "/" + p.ForgeRepo + "/src/commit/" + b.CommitSHA,
+			Data: data, Changelog: s.forgeAddonNotes(r, p, b), WantVersion: b.Version,
+			WantedBy: "The tag " + b.Tag, SourceURL: s.cfg.Forge.URL + "/" + p.ForgeRepo + "/src/commit/" + b.CommitSHA,
 		})
 	}
 	if err != nil {

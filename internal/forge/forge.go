@@ -327,6 +327,7 @@ type Tag struct {
 	Reason      string // why it is not, in the forge's words
 	SignerEmail string // the forge account address the verified key belongs to
 	Annotated   bool
+	Message     string // annotation of the tag, never the commit message
 }
 
 // Tag reads a tag of a project's repository and whether its signature verifies.
@@ -348,6 +349,7 @@ func (c *Client) Tag(ctx context.Context, repo, name string) (Tag, error) {
 		return out, nil
 	}
 	var a struct {
+		Message      string `json:"message"`
 		Verification struct {
 			Verified bool   `json:"verified"`
 			Reason   string `json:"reason"`
@@ -359,6 +361,7 @@ func (c *Client) Tag(ctx context.Context, repo, name string) (Tag, error) {
 	if err := c.do(ctx, http.MethodGet, base+"/git/tags/"+url.PathEscape(t.ID), nil, &a); err != nil {
 		return Tag{}, err
 	}
+	out.Message = a.Message
 	out.Annotated, out.Signed, out.Reason = true, a.Verification.Verified, a.Verification.Reason
 	if a.Verification.Signer != nil {
 		out.SignerEmail = a.Verification.Signer.Email
@@ -454,4 +457,22 @@ func (c *Client) File(ctx context.Context, repo, path, commit string) ([]byte, e
 		return nil, fmt.Errorf("forge: file: %s", resp.Status)
 	}
 	return io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+}
+
+// ReleaseNotes reads only the public release description for this tag.
+// The forge API uses an administrator token and may also return drafts.
+func (c *Client) ReleaseNotes(ctx context.Context, repo, tag string) (string, error) {
+	var r struct {
+		Tag   string `json:"tag_name"`
+		Body  string `json:"body"`
+		Draft bool   `json:"draft"`
+	}
+	path := "/repos/" + url.PathEscape(c.Org) + "/" + url.PathEscape(repo) + "/releases/tags/" + url.PathEscape(tag)
+	if err := c.do(ctx, http.MethodGet, path, nil, &r); err != nil {
+		return "", err
+	}
+	if r.Draft || r.Tag != tag {
+		return "", nil
+	}
+	return r.Body, nil
 }

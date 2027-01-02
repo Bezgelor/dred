@@ -3434,6 +3434,8 @@ func (f *buildForge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			n = 0
 		}
 		reply(http.StatusOK, fmt.Sprintf(`{"total_commits":%d}`, n))
+	case repo == "kit" && sub == "releases/tags/v1.0.0":
+		reply(http.StatusOK, `{"tag_name":"v1.0.0","body":"**Improved** quest tracking."}`)
 	case repo == "kit" && sub == "raw/toc.xml":
 		reply(http.StatusOK, `<Addon Name="Kit" Version="1.0.0" APIVersion="16"/>`)
 	case strings.HasPrefix(sub, "archive/"):
@@ -3622,7 +3624,7 @@ func TestForgeBuilds(t *testing.T) {
 		t.Errorf("finished build: %+v", b)
 	}
 	rels, _ := a.store.Releases(ctx, "kit", false)
-	if len(rels) != 1 || rels[0].UploadedBy != player.viewer().User.ID || !strings.Contains(rels[0].SourceURL, "/projects/kit/src/commit/commit-v1.0.0") {
+	if len(rels) != 1 || rels[0].Changelog != "**Improved** quest tracking." || rels[0].UploadedBy != player.viewer().User.ID || !strings.Contains(rels[0].SourceURL, "/projects/kit/src/commit/commit-v1.0.0") {
 		t.Errorf("the release: %+v", rels)
 	}
 	if resp, _ := job("GET", src, in["token"], nil, nil); resp.StatusCode != http.StatusGone {
@@ -3630,7 +3632,7 @@ func TestForgeBuilds(t *testing.T) {
 	}
 	// The release says what it was built from, and its log is there for whoever can see it.
 	if _, body := player.get("/p/kit/v/1.0.0"); !strings.Contains(body, `id="build"`) || !strings.Contains(body, fs.URL+"/projects/kit/commit/commit-v1.0.0") ||
-		!strings.Contains(body, sha256Hex("source of commit-v1.0.0.tar.gz")) || strings.Contains(body, "GitHub release") {
+		!strings.Contains(body, sha256Hex("source of commit-v1.0.0.tar.gz")) || !strings.Contains(body, "<strong>Improved</strong> quest tracking.") || strings.Contains(body, "GitHub release") {
 		t.Errorf("the release page does not show its build:\n%s", body)
 	}
 	if resp, body := player.get("/p/kit/v/1.0.0/build.log"); resp.StatusCode != http.StatusOK || body != "built" || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/plain") {

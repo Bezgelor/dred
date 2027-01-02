@@ -225,7 +225,7 @@ func (s *Server) importGitHubRelease(ctx context.Context, p catalog.Project, gr 
 	if gr.Prerelease {
 		channel = catalog.ChannelBeta
 	}
-	rel, refused, err := s.publish(ctx, p, actor, addr, publishInput{Data: data, Channel: channel, Changelog: githubChangelog(gr.Body),
+	rel, refused, err := s.publish(ctx, p, actor, addr, publishInput{Data: data, Channel: channel, Changelog: releaseChangelog(gr.Body),
 		WantVersion: version, WantedBy: "The tag " + gr.Tag + " says", SourceURL: gr.HTMLURL})
 	if refused != nil {
 		refused.Msg = asset.Name + ": " + refused.Msg
@@ -233,8 +233,8 @@ func (s *Server) importGitHubRelease(ctx context.Context, p catalog.Project, gr 
 	return rel, refused, err
 }
 
-// Keep the same UTF-8 byte limit for GitHub imports and builds.
-func githubChangelog(body string) string {
+// Apply the upload limit to notes from both GitHub and the forge.
+func releaseChangelog(body string) string {
 	changelog := strings.TrimSpace(strings.ReplaceAll(body, "\x00", ""))
 	if len(changelog) > 20000 {
 		cut := 20000

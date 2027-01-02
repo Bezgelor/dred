@@ -398,7 +398,7 @@ func (s *Server) publishNative(ctx context.Context, p catalog.Project, b catalog
 			if err != nil {
 				s.log.Warn("GitHub release notes unavailable", "project", p.ID, "tag", b.Tag, "err", err)
 			} else {
-				rel.Changelog = githubChangelog(notes)
+				rel.Changelog = releaseChangelog(notes)
 			}
 		}
 	}

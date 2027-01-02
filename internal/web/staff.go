@@ -512,6 +512,7 @@ func (s *Server) publishInspected(ctx context.Context, p catalog.Project, actor 
 		}
 		return catalog.Release{}, &refusal{http.StatusUnprocessableEntity, fmt.Sprintf("%s version %s but toc.xml says %s.", who, in.WantVersion, m.Version)}, nil
 	}
+	in.Changelog = s.uploadNotes(ctx, p, in, m, rel.Files)
 	rel.Checks = catalog.CheckedAddon
 	if len(m.Flags) > 0 {
 		rel.Checks |= catalog.LuaReviewFlag

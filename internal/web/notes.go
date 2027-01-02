@@ -16,6 +16,9 @@ type releaseNote struct {
 // Prepend releases in publication order, newest first, including within a day.
 // Desktop notes stay hidden until the corresponding download is offered.
 var releaseHistory = []releaseNote{
+	{"Website", "0.2.24", "2027-01-01", "Release notes for addons hosted on DRED’s forge", []string{
+		"Leave What changed blank and DRED checks the forge release description, the annotated tag message and the matching version in CHANGELOG.md, in that order. DRED checks the uploaded files against the tag before using notes from the forge.",
+	}},
 	{"Website", "0.2.23", "2027-01-01", "GitHub release notes for native mods", []string{
 		"Open a native mod’s version to see what changed and follow a link to the original GitHub release. DRED copies the notes before review when the tag matches the exact commit it built.",
 	}},

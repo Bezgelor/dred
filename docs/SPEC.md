@@ -708,6 +708,13 @@ project's source, issues and CI, and where DRED's own build jobs run.
   builds the release in an isolated runner with a pinned toolchain (addon zip, module source tarball, or a native
   mod's binary, section 1.4), records the source hash and build log, and hands the result to DRED's signing step
   (3.5) and, for native mods, to the review queue. Authors never upload built files.
+* For addons built on DRED’s forge, DRED saves the first available notes when the build finishes.
+  It checks the published release description for the tag, then the signed tag message, then the matching
+  version section (for example, `## [1.2.3] - 2027-01-01`) in `CHANGELOG.md` at the built commit.
+  If the tag moved, only the file is considered. If an author uploads a ZIP manually or through the API for a
+  forge-hosted addon, their own notes win. With an empty changelog, DRED checks the listed project’s tag
+  (`v1.2.3` or `1.2.3`) and uses forge notes only if all uploaded files match that commit. The final fallback
+  is the matching section of `CHANGELOG.md` in the ZIP’s main addon folder.
 * **Outside forges stay first-class** (the linked mode of section 7.1): a project on GitHub, Codeberg or another Forgejo is mirrored read-only into
   git.dred.bezgelor.com by tag, and the same CI builds it. Staff can also import pinned upstream components under section 1.4. Release zips imported from GitHub (3.3) remain for UI addons only.
 * **Runners:** isolated, ephemeral, no network after fetching declared dependencies, no secrets; the signing key

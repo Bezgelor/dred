@@ -216,7 +216,7 @@ g tag -a v0.9.0 -m "unsigned" && g push -q origin main v0.9.0 2>"$WORK/push.log"
 for i in $(seq 50); do c "$DRED/staff/audit" | grep -q "not signed with a key" && break; sleep 0.2; done
 c "$DRED/staff/audit" | grep -q "not signed with a key" || fail "an unsigned tag was not refused: $(tail -3 "$WORK/dred.log")"
 ok "forge: an unsigned tag is refused, and nothing is built"
-g tag -s v1.0.0 -m "1.0.0" && g push -q origin v1.0.0 2>"$WORK/push.log" || fail "signed tag: $(cat "$WORK/push.log")"
+g tag -s v1.0.0 -m "Fixed the quest list." && g push -q origin v1.0.0 2>"$WORK/push.log" || fail "signed tag: $(cat "$WORK/push.log")"
 RUN=""
 for i in $(seq 50); do RUN=$(api "/repos/dred-ci/builder/actions/runs" | python3 -c 'import json,sys; r=json.load(sys.stdin)["workflow_runs"]; print(r[0]["event_payload"] if r else "")'); [ -n "$RUN" ] && break; sleep 0.2; done
 [ -n "$RUN" ] || fail "no build started on the forge: $(grep -i build "$WORK/dred.log" | tail -3)"
@@ -243,6 +243,7 @@ with zipfile.ZipFile(out, "w") as z:
                 z.write(p, os.path.join(folder, os.path.relpath(p, src)))
 PY
 curl -s -H "Authorization: Bearer $JOBTOKEN" -F "file=@$JOB/release.zip" -F "log=built by the e2e run" "$DRED/forge/builds/$BUILD/result" | grep -q '"state":"succeeded"' || fail "the build's result was not taken: $(tail -3 "$WORK/dred.log")"
+c "$DRED/api/v1/projects/e2e-forged/releases/1.0.0" | grep -Fq '"changelog": "Fixed the quest list."' || fail "expected the signed tag message without its signature"
 c "$DRED/api/v1/projects/e2e-forged/releases/1.0.0" | grep -q '"signature": "' || fail "the built release is not published and signed"
 c "$DRED/api/v1/projects/e2e-forged/releases/1.0.0" | grep -q "\"source_sha256\": \"$(sha256sum "$JOB/src.tar.gz" | cut -d' ' -f1)\"" || fail "the API does not give the build's source hash"
 [ "$(curl -fs "$DRED/p/e2e-forged/v/1.0.0/build.log")" = "built by the e2e run" ] || fail "the build log is not published"
