@@ -525,6 +525,9 @@ func (s *Server) release(w http.ResponseWriter, r *http.Request) {
 		"CanWithdraw": rel.State == catalog.ReleasePublished && s.privileged(r, p)}
 	if b, ok := s.releaseBuild(r.Context(), rel); ok {
 		d["B"], d["CommitURL"] = b, s.commitURL(p.ID, b.CommitSHA)
+		if repo, err := github.ParseRepo(p.Repo); err == nil && mirrored(p) && rel.Changelog != "" {
+			d["NotesURL"] = repo.URL() + "/releases/tag/" + url.PathEscape(b.Tag)
+		}
 	}
 	if ahead, ok := s.scanPlace(r.Context(), rel); ok {
 		d["Ahead"] = ahead

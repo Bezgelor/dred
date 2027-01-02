@@ -217,7 +217,7 @@ func TestReleaseNotes(t *testing.T) {
 		t.Fatal("missing progress notes")
 	}
 	// Same-day releases must stay in publication order across both products.
-	for _, anchor := range []string{"desktop-0.2.11", "desktop-0.2.10", "website-0.2.22", "desktop-0.2.9", "website-0.2.21", "desktop-0.2.8", "website-0.2.19", "website-0.2.18", "desktop-0.2.7", "website-0.2.17"} {
+	for _, anchor := range []string{"website-0.2.23", "desktop-0.2.11", "desktop-0.2.10", "website-0.2.22", "desktop-0.2.9", "website-0.2.21", "desktop-0.2.8", "website-0.2.19", "website-0.2.18", "desktop-0.2.7", "website-0.2.17"} {
 		var found bool
 		_, body, found = strings.Cut(body, `<article id="`+anchor+`">`)
 		if !found {

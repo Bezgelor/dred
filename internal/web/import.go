@@ -221,7 +221,21 @@ func (s *Server) importGitHubRelease(ctx context.Context, p catalog.Project, gr 
 	if err != nil {
 		return catalog.Release{}, &refusal{http.StatusBadGateway, githubMessage(err)}, nil
 	}
-	changelog := strings.TrimSpace(gr.Body)
+	channel := catalog.Channel("")
+	if gr.Prerelease {
+		channel = catalog.ChannelBeta
+	}
+	rel, refused, err := s.publish(ctx, p, actor, addr, publishInput{Data: data, Channel: channel, Changelog: githubChangelog(gr.Body),
+		WantVersion: version, WantedBy: "The tag " + gr.Tag + " says", SourceURL: gr.HTMLURL})
+	if refused != nil {
+		refused.Msg = asset.Name + ": " + refused.Msg
+	}
+	return rel, refused, err
+}
+
+// Keep the same UTF-8 byte limit for GitHub imports and builds.
+func githubChangelog(body string) string {
+	changelog := strings.TrimSpace(strings.ReplaceAll(body, "\x00", ""))
 	if len(changelog) > 20000 {
 		cut := 20000
 		for cut > 0 && !utf8.RuneStart(changelog[cut]) {
@@ -229,14 +243,5 @@ func (s *Server) importGitHubRelease(ctx context.Context, p catalog.Project, gr 
 		}
 		changelog = changelog[:cut]
 	}
-	channel := catalog.Channel("")
-	if gr.Prerelease {
-		channel = catalog.ChannelBeta
-	}
-	rel, refused, err := s.publish(ctx, p, actor, addr, publishInput{Data: data, Channel: channel, Changelog: changelog,
-		WantVersion: version, WantedBy: "The tag " + gr.Tag + " says", SourceURL: gr.HTMLURL})
-	if refused != nil {
-		refused.Msg = asset.Name + ": " + refused.Msg
-	}
-	return rel, refused, err
+	return changelog
 }

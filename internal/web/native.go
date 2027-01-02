@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"dred/internal/catalog"
+	"dred/internal/github"
 )
 
 // Native client mods built by DRED (spec 1.4). A moderator sets how a native
@@ -387,6 +388,20 @@ func (s *Server) publishNative(ctx context.Context, p catalog.Project, b catalog
 	}
 	rel := catalog.Release{Checks: catalog.CheckedNative, ProjectID: p.ID, Version: v, ClientBuild: nb.ClientBuild, Files: files,
 		UploadedBy: b.ActorID, UploadAddr: "forge-build", SourceURL: s.commitURL(p.ID, b.CommitSHA)}
+	// Take one snapshot before moderation. Missing notes or a GitHub outage
+	// must never stop a build, and later edits must not bypass review.
+	if mirrored(p) && github.VersionFromTag(b.Tag) == b.Version {
+		if repo, err := github.ParseRepo(p.Repo); err == nil {
+			lookup, cancel := context.WithTimeout(ctx, 5*time.Second)
+			notes, err := s.gh.BuildNotes(lookup, repo, b.Tag, b.CommitSHA)
+			cancel()
+			if err != nil {
+				s.log.Warn("GitHub release notes unavailable", "project", p.ID, "tag", b.Tag, "err", err)
+			} else {
+				rel.Changelog = githubChangelog(notes)
+			}
+		}
+	}
 	return s.stageNative(ctx, p, rel, packed)
 }
 

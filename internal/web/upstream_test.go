@@ -183,3 +183,70 @@ func TestUpstreamPin(t *testing.T) {
 		t.Fatalf("replaced archive: %+v %q", files, msg)
 	}
 }
+
+func TestMirrorReleaseNotes(t *testing.T) {
+	ctx := context.Background()
+	commit := strings.Repeat("a", 40)
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/Maker/shadows/releases/tags/v1.2.3":
+			fmt.Fprint(w, `{"tag_name":"v1.2.3","body":" **New** lighting. <script>bad()</script> ","assets":[{"browser_download_url":"https://example.org/mod.zip"}]}`)
+		case "/repos/Maker/shadows/commits/refs/tags/v1.2.3":
+			fmt.Fprint(w, commit)
+		default:
+			t.Errorf("unexpected GitHub request: %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer gh.Close()
+	a := newApp(t, func(c *config.Config) { c.GitHub.API = gh.URL })
+	staff := a.browser()
+	staff.signInStaff()
+	owner := staff.viewer().User.ID
+	p := catalog.Project{ID: "shadows", Name: "Shadows", Kind: catalog.KindNative, State: catalog.StateListed,
+		Repo: "https://github.com/Maker/shadows", ForgeRepo: "projects/shadows", CreatedAt: a.now(), UpdatedAt: a.now()}
+	if err := a.store.CreateProject(ctx, p, []int64{owner}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.store.SetNativeBuild(ctx, catalog.NativeBuild{ProjectID: p.ID, Recipe: "meson-mingw64", ClientBuild: 16042,
+		Files: []catalog.NativeFile{{From: "build/version.dll", To: "version.dll"}}, UpdatedBy: owner, UpdatedAt: a.now()}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := a.store.CreateBuild(ctx, catalog.Build{ProjectID: p.ID, ActorID: owner, Version: "1.2.3", Tag: "v1.2.3", CommitSHA: commit, State: catalog.BuildRunning, CreatedAt: a.now()}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := addonZip(t, zipEntry{"build/version.dll", "MZ from forge"})
+	rel, refused, err := a.srvr.publishNative(ctx, p, b, data)
+	if err != nil || refused != nil || rel.State != catalog.ReleaseHeld || rel.Changelog != "**New** lighting. <script>bad()</script>" || len(rel.Files) != 1 || rel.Files[0].SHA256 != sha256Hex("MZ from forge") {
+		t.Fatalf("held release notes %q, state %s, refused %v, error %v", rel.Changelog, rel.State, refused, err)
+	}
+	b.ReleaseID, b.State = rel.ID, catalog.BuildSucceeded
+	if err := a.store.UpdateBuild(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	gh.Close()
+	page := "/p/shadows/v/1.2.3"
+	if _, body := staff.get(page); !strings.Contains(body, "<strong>New</strong> lighting.") || strings.Contains(body, "<script>bad()") || !strings.Contains(body, `href="https://github.com/Maker/shadows/releases/tag/v1.2.3"`) {
+		t.Error("missing safe Markdown or source in the review page")
+	}
+	staff.post(fmt.Sprintf("/staff/queue/%d", rel.ID), url.Values{"action": {"approve"}})
+	var api apiRelease
+	apiGet(t, a.browser(), "/api/v1/projects/shadows/releases/1.2.3", 200, &api)
+	if api.Changelog != rel.Changelog {
+		t.Error("missing stored notes in desktop API")
+	}
+	// The lookup is optional. The same review gate applies with GitHub offline.
+	b.Tag, b.Version = "v1.2.4", "1.2.4"
+	offline, refused, err := a.srvr.publishNative(ctx, p, b, addonZip(t, zipEntry{"build/version.dll", "MZ next"}))
+	if err != nil || refused != nil || offline.State != catalog.ReleaseHeld || offline.Changelog != "" {
+		t.Fatalf("offline release: state %s, refused %v, error %v", offline.State, refused, err)
+	}
+}
+
+func TestGitHubChangelogLimit(t *testing.T) {
+	want := strings.Repeat("a", 19999)
+	if got := githubChangelog(" \x00" + want + "🎉 extras"); got != want {
+		t.Errorf("expected intact UTF-8 without NULs, got %d bytes", len(got))
+	}
+}

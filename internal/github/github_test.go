@@ -103,3 +103,51 @@ func TestReleasesAndDownload(t *testing.T) {
 		t.Fatal("a plain-http asset elsewhere was fetched")
 	}
 }
+
+func TestBuildNotes(t *testing.T) {
+	commit := strings.Repeat("a", 40)
+	const notes = `{"tag_name":"v1.2.3","target_commitish":"main","body":"Changes"}`
+	for _, tt := range []struct {
+		name, release, sha, want string
+		status                   int
+		fail                     bool
+	}{
+		{"exact", notes, commit + "\n", "Changes", 200, false},
+		{"moved tag", notes, strings.Repeat("b", 40), "", 200, true},
+		{"short commit", notes, commit[:8], "", 200, true},
+		{"unresolved tag", notes, "missing", "", 200, true},
+		{"different tag", `{"tag_name":"v9.9.9","body":"Other"}`, "", "", 200, false},
+		{"draft", `{"draft":true,"tag_name":"v1.2.3","body":"Secret"}`, "", "", 200, false},
+		{"blank", `{"tag_name":"v1.2.3","body":" "}`, "", "", 200, false},
+		{"no release", "", "", "", 404, false},
+		{"unavailable", "", "", "", 503, true},
+		{"bad JSON", "{", "", "", 200, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/repos/owner/mod/releases/tags/v1.2.3":
+					w.WriteHeader(tt.status)
+					fmt.Fprint(w, tt.release)
+				case "/repos/owner/mod/commits/refs/tags/v1.2.3":
+					if tt.sha == "" || r.Header.Get("Accept") != "application/vnd.github.sha" {
+						t.Error("unexpected commit lookup")
+					}
+					if tt.sha == "missing" {
+						w.WriteHeader(404)
+					}
+					fmt.Fprint(w, tt.sha)
+				default:
+					t.Errorf("unexpected request %s", r.URL.Path)
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			c := Client{API: server.URL}
+			got, err := c.BuildNotes(context.Background(), Repo{"owner", "mod"}, "v1.2.3", commit)
+			if got != tt.want || (err != nil) != tt.fail {
+				t.Fatalf("got %q, %v", got, err)
+			}
+		})
+	}
+}

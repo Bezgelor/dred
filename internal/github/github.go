@@ -221,3 +221,43 @@ func VersionFromTag(tag string) string {
 	}
 	return tag
 }
+
+// BuildNotes reads only release text. A release's target_commitish can be a
+// branch, so resolve the exact tag (including annotated tags) to a commit.
+func (c *Client) BuildNotes(ctx context.Context, r Repo, tag, commit string) (string, error) {
+	base := c.API + "/repos/" + r.String()
+	resp, err := c.get(ctx, base+"/releases/tags/"+url.PathEscape(tag), "application/vnd.github+json")
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return "", nil // A git tag need not have release notes.
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("github: release: HTTP %d", resp.StatusCode)
+	}
+	var rel Release
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&rel); err != nil {
+		return "", err
+	}
+	if rel.Draft || rel.Tag != tag || strings.TrimSpace(rel.Body) == "" {
+		return "", nil
+	}
+	ref, err := c.get(ctx, base+"/commits/refs/tags/"+url.PathEscape(tag), "application/vnd.github.sha")
+	if err != nil {
+		return "", err
+	}
+	defer ref.Body.Close()
+	if ref.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("github: commit: HTTP %d", ref.StatusCode)
+	}
+	sha, err := io.ReadAll(io.LimitReader(ref.Body, 64))
+	if err != nil {
+		return "", err
+	}
+	if len(commit) != 40 || strings.TrimSpace(string(sha)) != commit {
+		return "", errors.New("github: tag does not match the built commit")
+	}
+	return rel.Body, nil
+}

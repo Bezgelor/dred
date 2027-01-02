@@ -12,6 +12,7 @@
 <div>
   <h2>What changed</h2>
   <div class="prose overview">{{with markdown $r.Changelog}}{{.}}{{else}}<p class="by">No changelog given.</p>{{end}}</div>
+  {{with .D.NotesURL}}<p class="by">Notes from the <a href="{{.}}" rel="nofollow noopener">GitHub release</a>. DRED built the download from source.</p>{{end}}
   {{if $r.Dependencies}}<h2>Dependencies</h2><table><tr><th>Project</th><th>Version</th><th>Relation</th></tr>
     {{range $r.Dependencies}}<tr><td><a href="/p/{{.ProjectID}}">{{.ProjectID}}</a></td><td>{{.Version}}</td><td>{{.Type}}</td></tr>{{end}}</table>{{end}}
 </div>
