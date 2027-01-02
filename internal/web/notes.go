@@ -16,6 +16,11 @@ type releaseNote struct {
 // Prepend releases in publication order, newest first, including within a day.
 // Desktop notes stay hidden until the corresponding download is offered.
 var releaseHistory = []releaseNote{
+	{"Desktop", "0.2.11", "2027-01-01", "Follow updates in My Addons", []string{
+		"DRED opens on My Addons and checks up to four projects at once. Watch each row as it checks or updates, and see how many finished. Check for updates shows the same progress.",
+		"Last checked shows how long ago each check succeeded. Hover for the exact time. If an update fails, you can retry it from the row.",
+		"In Browse, sort by clicking Name, Downloads, Updated or Author. Search shows the best matches first, and Back returns to your place in the list.",
+	}},
 	{"Desktop", "0.2.10", "2027-01-01", "Optional components on Windows and Linux", []string{
 		"Review recommended components and their files when installing an addon or native mod. Clear the checkbox to skip a recommendation.",
 		"Already installed the mod? Open its page in My Addons to add, disable or remove a component without reinstalling the mod. Shared components get their own updates.",

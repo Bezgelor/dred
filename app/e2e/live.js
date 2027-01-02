@@ -21,6 +21,8 @@ async function live(tell, installedWindows = false) {
   next.click();
   next.click();
   next.click();
+  await until("My Addons after setup", () => !byId("view-installed").hidden);
+  go("discover");
   await until("addons on Discover", () => all("#discover-body .tcard").length > 4, 60);
   await until("their pictures", () => all("#discover-body .tcard .tile.pic img").some((i) => i.naturalWidth), 60);
   await picture("live-discover");
