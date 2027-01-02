@@ -4,7 +4,7 @@ import { relativeCheck } from "./check-time.js";
 
 import { activityText, loadActivity, recentEntries, saveActivity, type Entry } from "./activity.js";
 
-import { renderOverview } from "./overview.js";
+import { renderMarkdown } from "./markdown.js";
 import * as data from "./client-data.js";
 import { addDiagnostics, verify } from "./verification.js";
 import * as plugins from "./plugins.js";
@@ -317,6 +317,7 @@ const haveOf = (id: string): Installed | Mod | undefined => state.installed.find
 const modOf = (id: string): Mod | undefined => state.mods.find((m) => m.project === id);
 
 const openLink = (url: string): Promise<void> => call("open_link", { url });
+const markdown = (text: string) => renderMarkdown(text, (url) => button("", "name", () => openLink(url)));
 
 // What can be done with an installed addon beside updating it.
 function moreFor(i: Installed | Mod, p?: Project): HTMLElement {
@@ -366,15 +367,14 @@ function renderInstalled(): void {
   const waits = (i: Installed | Mod): number => (updates.some((u) => u.project === i.project) ? 0 : 1);
   for (const i of [...state.installed, ...state.mods].sort((a, b) => waits(a) - waits(b) || a.name.localeCompare(b.name))) {
     const l = listed(i.project, i.channel);
+    const u = updates.find((x) => x.project === i.project);
     if ("files" in i) {
-      if (asked(i.name, l?.author ?? "", "native mod", ...i.files.map((f) => f.name))) rows.push(modRow(i, l));
+      if (asked(i.name, l?.author ?? "", "native mod", ...i.files.map((f) => f.name))) rows.push(...withChanges(modRow(i, l, u), u));
       continue;
     }
     if (!asked(i.name, l?.author ?? "", ...i.folders)) continue;
-    const u = updates.find((x) => x.project === i.project);
     const marks = [i.how === "adopted" && chip("Adopted", "t-ok"), i.held && chip("Kept at this version", "t-warn"), ...outOfDate(i.folders)].filter((m) => m);
     const act = updateAction(i, u, el("span", "", i.held ? "Kept" : "Up to date"));
-    const notes = u && whatChanged(u);
     const main = row(
       el("td", "", el("div", "who", tile(i.project, i.name, l?.icon), el("div", "", el("div", "nm", named(i.project, i.name)), el("small", "", i.version), marks.length > 0 && el("div", "chips", ...marks)))),
       el("td", "", act),
@@ -385,13 +385,7 @@ function renderInstalled(): void {
       el("td", "more", moreFor(i)),
     );
     main.dataset.project = i.project;
-    rows.push(main);
-    if (notes) {
-      main.className = "over";
-      const cell = el("td", "notes", notes) as HTMLTableCellElement;
-      cell.colSpan = 7;
-      rows.push(row(cell));
-    }
+    rows.push(...withChanges(main, u));
   }
   for (const f of folders.filter((f) => f.how === "unmanaged" && asked(f.name))) {
     rows.push(row(el("td", "", el("div", "who", tile(f.name, f.name, undefined), el("div", "", el("div", "nm", f.name), el("div", "chips", chip("Not from DRED", "t-warn"), ...outOfDate([f.name]))))), el("td", "", "Unmanaged"), el("td", "", "–"), el("td", "", "–"), el("td", "", "–"), el("td", "", "–"), el("td", "more", moreForUnmanaged(f))));
@@ -401,10 +395,15 @@ function renderInstalled(): void {
   else box.replaceChildren(el("p", "note", q ? "No matching addons or mods." : "Nothing installed yet. Discover and Browse have addons and mods to try."));
 }
 
-// What a waiting update brings, folded away until it is asked for.
-function whatChanged(u: Update): Child {
-  if (!u.changes.length) return null;
-  return el("details", "changes", el("summary", "", "What changed"), ...u.changes.map((c) => el("div", "", el("b", "", c.version), el("div", "desc text", c.changelog))));
+// Give the notes the width of the table, even for native mods.
+function withChanges(main: HTMLElement, u?: Update): HTMLElement[] {
+  if (!u?.changes.length) return [main];
+  const notes = el("details", "changes", el("summary", "", "What changed"),
+    ...u.changes.map((c) => el("div", "", el("b", "", c.version), markdown(c.changelog))));
+  const cell = el("td", "notes", notes) as HTMLTableCellElement;
+  cell.colSpan = main.childElementCount;
+  main.classList.add("over");
+  return [main, row(cell)];
 }
 
 // What the game does with an addon made for another version of its API.
@@ -956,8 +955,7 @@ function renderWithdrawn(): void {
   }
 }
 
-function modRow(m: Mod, l: Omit<Listing, "project"> | undefined): HTMLElement {
-  const u = updates.find((x) => x.project === m.project);
+function modRow(m: Mod, l: Omit<Listing, "project"> | undefined, u?: Update): HTMLElement {
   const t = state.mod_trouble.find((x) => x.project === m.project);
   const marks = [
     chip(m.component ? "Component" : "Native mod", "t-nat"),
@@ -971,7 +969,7 @@ function modRow(m: Mod, l: Omit<Listing, "project"> | undefined): HTMLElement {
   const act = updateAction(m, u, t?.missing.length ? button("Put it back", "btn", () => installMod(m.project, m.version, m.channel, null)) : el("span", "", m.held ? "Kept" : "Up to date"));
   const hint = m.component ? null : wineHint(m.files);
   const tr = row(
-    el("td", "", el("div", "who", tile(m.project, m.name, l?.icon), el("div", "", el("div", "nm", named(m.project, m.name)), el("small", "", m.version), el("div", "chips", ...marks), u && whatChanged(u), hint && !m.disabled && el("div", "by", state.mac ? hint.why : "Under Wine:", " ", el("code", "", hint.code))))),
+    el("td", "", el("div", "who", tile(m.project, m.name, l?.icon), el("div", "", el("div", "nm", named(m.project, m.name)), el("small", "", m.version), el("div", "chips", ...marks), hint && !m.disabled && el("div", "by", state.mac ? hint.why : "Under Wine:", " ", el("code", "", hint.code))))),
     el("td", "", act),
     el("td", "", u ? u.to : (l?.latest ?? "–")),
     checkedCell(m.project),
@@ -1319,7 +1317,7 @@ function overview(p: Project): Child[] {
     return b;
   });
   const description = p.description
-    ? renderOverview(p.description, (url) => button("", "name", () => openLink(url)))
+    ? markdown(p.description)
     : el("p", "text", p.summary || "No description.");
   return [links.length > 0 && el("div", "links", ...links), description];
 }
@@ -1327,7 +1325,7 @@ function overview(p: Project): Child[] {
 function changelog(releases: Release[]): Child[] {
   const told = releases.filter((r) => r.state === "published" && r.changelog.trim());
   if (!told.length) return [el("p", "note", "No release says what it changed.")];
-  return told.map((r) => el("div", "told", el("div", "nm", r.version, el("span", "by", ` ${r.channel}, ${day(r.published_at)}`)), el("div", "desc text", r.changelog)));
+  return told.map((r) => el("div", "told", el("div", "nm", r.version, el("span", "by", ` ${r.channel}, ${day(r.published_at)}`)), markdown(r.changelog)));
 }
 
 function gallery(p: Project): HTMLElement {

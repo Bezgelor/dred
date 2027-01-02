@@ -75,7 +75,13 @@ export async function serve(told) {
     add(project, version, channel, at, zip(`${folder}/toc.xml`, `<Addon Name='${folder}' Version='${version}'/>`), `${project}.zip`, { api_versions: [16], files: [{ name: `${folder}/toc.xml` }], changelog, ...extra });
 
   const needs = { dependencies: [{ id: "carbine-lib", version: "1.0.0", type: "required" }] };
-  addon("ledger", "Ledger", "2.5.0", "beta", "2026-12-18T10:00:00Z", "Try the new guild bank view.", needs);
+  addon("ledger", "Ledger", "2.5.0", "beta", "2026-12-18T10:00:00Z", [
+    "## New in Ledger",
+    "- Try the **guild bank** view with `/ledger`.",
+    "- Read the [guide](https://example.org/ledger).",
+    "",
+    "[Unsafe](javascript:void) ![Preview](https://example.org/preview.png) <img src=x>",
+  ].join("\n"), needs);
   addon("ledger", "Ledger", "2.4.0", "release", "2026-12-10T10:00:00Z", "Counts materials in the bank as well as the bag.\nFixes the total for stacked items.", { ...needs, build: { tag: "v2.4.0", commit: "abc" } });
   addon("ledger", "Ledger", "2.3.5", "release", "2026-12-05T10:00:00Z", "The bank view.", { api_versions: [12] });
   addon("ledger", "Ledger", "2.3.0", "release", "2026-12-01T10:00:00Z", "", { state: "withdrawn", withdrawn_reason: "Lost saved totals on log-out.", file: undefined });
@@ -193,6 +199,7 @@ export async function serve(told) {
       render.latest.release = "1.0.1";
       const next = "y".repeat(420000);
       add(render.id, "1.0.1", "release", "2026-12-14T10:00:00Z", zip("render.dll", next), "render.zip", {
+        changelog: "Improved **lighting**.",
         client_build: 16042, files: [{ name: "render.dll", sha256: sha256(next), size: next.length }],
         upstream_package: { repository: "Tester/Render", release_url: "https://github.com/Tester/Render/releases/tag/v1.0.1", archive_sha256: sha256(next) },
       });

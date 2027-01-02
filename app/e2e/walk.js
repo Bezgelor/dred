@@ -75,6 +75,13 @@ async function firstStart() {
   await picture("first-start");
 }
 
+function checkChangelog(root) {
+  check(root?.querySelector("h4")?.textContent === "New in Ledger", "changelog heading");
+  check(root.querySelector("li strong")?.textContent === "guild bank" && root.querySelector("li code")?.textContent === "/ledger", "changelog formatting");
+  check(root.querySelectorAll("button").length === 1 && root.querySelector("button").title === "https://example.org/ledger", "changelog web links");
+  check(!root.querySelector("a,img,script") && root.textContent.includes("Unsafe") && root.textContent.includes("Preview"), "unsafe changelog content");
+}
+
 async function link() {
   await until("updates", () => !byId("update-count").hidden);
   await until("the page of the link that started the app", () => document.querySelector("#page-body .nm")?.textContent === "Treasure Ledger");
@@ -91,7 +98,8 @@ async function link() {
   button("#page-body .tabs", "Versions").click();
   await picture("versions");
   button("#page-body .tabs", "Changelog").click();
-  check(byId("page-body").textContent.includes("guild bank"), "no changelog");
+  checkChangelog(document.querySelector("#page-body .told"));
+  await picture("changelog");
   button("#page-body .tabs", "Gallery").click();
   const thumbs = all("#page-body .shots button");
   check(thumbs.length === 2, "missing gallery buttons");
@@ -189,7 +197,10 @@ async function mine() {
   await until("the beta", () => installed("Treasure Ledger").textContent.includes("2.5.0"));
   const notes = all("#installed-rows details"), text = notes.map((d) => d.textContent).join("|");
   check(notes.length === 2 && ["1.1.0Shows the server", "1.0.5Reports", "guild bank"].every((s) => text.includes(s)) && !text.includes("bag"), `what changed: ${text}`);
-  notes[0].open = true;
+  const ledger = notes.find(d => d.textContent.includes("guild bank"));
+  ledger.open = true;
+  checkChangelog(ledger);
+  await picture("what-changed");
   installed("Carbine Lib").querySelector(".dots").click();
   await until("menu", () => document.querySelector(".menu"));
   await picture("my-addons");
@@ -372,7 +383,9 @@ async function nativeMod() {
     await tell("component update");
     const { prefs } = await call("overview");
     await call("set_prefs", { prefs: { ...prefs, auto_update: true, auto_native: false } });
-    await call("update_all", { auto: true });
+    byId("check").click();
+    const notes = await until("native update notes", () => !byId("check").disabled && installed("Render Test")?.nextElementSibling?.querySelector("td.notes"));
+    check(notes.colSpan === installed("Render Test").cells.length && notes.querySelector("strong")?.textContent === "lighting", "full-width native Markdown");
     check((await call("overview")).mods.find(m => m.project === "render-test").version === "1.0.0", "native auto-update disabled");
     await call("set_prefs", { prefs: { ...prefs, auto_update: true, auto_native: true } });
     const updated = await call("update_all", { auto: true });

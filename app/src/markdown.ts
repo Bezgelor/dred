@@ -13,7 +13,7 @@ function webAddress(href: string): string | undefined {
   return undefined;
 }
 
-export function renderOverview(text: string, link: (url: string) => HTMLButtonElement): HTMLElement {
+export function renderMarkdown(text: string, link: (url: string) => HTMLButtonElement): HTMLElement {
   const root = document.createElement("div");
   root.className = "overview";
 
@@ -84,7 +84,7 @@ export function renderOverview(text: string, link: (url: string) => HTMLButtonEl
   try {
     write(root, Lexer.lex(text, { gfm: true, breaks: true }));
   } catch {
-    // Even a pathologically nested description must leave the page usable.
+    // Even a pathologically nested Markdown document must leave the page usable.
     root.classList.add("text");
     root.textContent = text;
   }

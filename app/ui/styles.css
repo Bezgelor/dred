@@ -118,6 +118,8 @@ tr.over>td{border-bottom:0}
 .mark{width:8px;height:8px;border-radius:50%;border:0;padding:0;background:#555d64;cursor:pointer}.mark.on{background:var(--parch)}
 #page-body{display:flex;flex-direction:column;gap:10px}
 .part{display:flex;flex-direction:column;gap:12px}
+.told+.told{border-top:1px solid var(--line);padding-top:12px}
+.told>.overview,.changes>div>.overview{margin-top:6px}
 .part>.text,.overview{line-height:1.55}
 .overview{overflow-wrap:anywhere;user-select:text}
 .overview>*+*,.overview li>*+*{margin-top:.7em}
