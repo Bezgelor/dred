@@ -1,0 +1,117 @@
+# Builds the Mac downloads of a tagged release, signed with Developer ID and notarized by Apple.
+# Publishes nothing: release.mjs then signs the files with the update key, which stays off GitHub
+# (docs/SIGNING.md).
+#
+# The Apple credentials are secrets of the mac-release environment, which takes jobs from main only
+# and after approval. They reach one step, on a machine that runs no package or build scripts first.
+name: Mac release
+run-name: Mac release ${{ inputs.tag }}
+on:
+  workflow_dispatch:
+    inputs:
+      tag: {description: "Release tag to build, such as v1.2.3", type: string, required: true}
+permissions:
+  contents: read
+concurrency: mac-release
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The signing code comes from main, the app from the tag.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: tools
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          path: source
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the tag
+        id: tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          git -C source merge-base --is-ancestor HEAD origin/main || { echo "The tag is not on main"; exit 1; }
+          git -C source log -1 --format='%H %s'
+          node --input-type=module -e '
+            import fs from "node:fs";
+            import { tagVersion } from "./tools/app/mac-package.mjs";
+            const version = tagVersion(process.env.TAG, fs.readFileSync("source/app/Cargo.toml", "utf8"));
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`);'
+      - name: Tools
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup default 1.95.0
+          rustc -vV; node --version; sw_vers
+      - name: App
+        working-directory: source/app
+        run: |
+          npm ci --no-audit --no-fund
+          npx tauri build --bundles app -- --locked
+          git diff --exit-code
+          mkdir -p "$RUNNER_TEMP/unsigned/app"
+          ditto target/release/bundle/macos/DRED.app "$RUNNER_TEMP/unsigned/app/DRED.app"
+      # An older-looking copy that trusts a throwaway key, for the update test.
+      - name: Starter for the update test
+        working-directory: source/app
+        run: node ../../tools/app/e2e/mac-signed.mjs prepare "$RUNNER_TEMP/unsigned"
+      - name: Pack
+        run: COPYFILE_DISABLE=1 tar --no-xattrs -czf unsigned.tar.gz -C "$RUNNER_TEMP/unsigned" .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned
+          path: unsigned.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+
+  sign:
+    needs: build
+    runs-on: macos-26
+    environment: mac-release
+    timeout-minutes: 180 # Apple can take a while, above all the first time
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned
+          path: in
+      - name: Unpack
+        run: mkdir work && tar -xzf in/unsigned.tar.gz -C work
+      # Removes the credentials again before the next step runs anything that was built or downloaded.
+      - name: Sign and notarize
+        env:
+          MAC_CERTIFICATE_P12: ${{ secrets.MAC_CERTIFICATE_P12 }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: node app/mac-ci-sign.mjs "$VERSION" work/app/DRED.app work/starter/DRED.app dist
+      - name: Update from one signed build to the other
+        timeout-minutes: 10
+        working-directory: app
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node e2e/mac-signed.mjs check "$VERSION" ../work/starter/DRED.app ../dist ../work
+      - name: Checksums
+        run: cd dist && shasum -a 256 DRED_* | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-release
+          path: dist
+          if-no-files-found: error

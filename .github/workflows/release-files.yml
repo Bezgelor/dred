@@ -4,6 +4,7 @@ on:
     paths:
       - app/release*.mjs
       - app/installer-name.mjs
+      - app/mac-*.mjs
       - .github/workflows/release-files.yml
 permissions:
   contents: read
@@ -15,4 +16,4 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: node --test app/release-files.test.mjs
+      - run: node --test app/release-files.test.mjs app/mac-package.test.mjs

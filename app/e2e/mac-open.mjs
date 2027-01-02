@@ -6,11 +6,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 
-export async function openUpgrade({ base, publicKey, tmp, cli, expected, hash }) {
+const program = "Contents/MacOS/dred-app";
+
+// Writes an older-looking DRED to `app`, signed ad hoc. Run from the app folder of the
+// source, after its release bundle is built.
+export function buildStarter({ base, publicKey, cli, app }) {
   assert(process.platform === "darwin" && process.env.GITHUB_ACTIONS === "true");
   assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
-  const app = path.join(fs.realpathSync(tmp), "running", "DRED.app");
-  const exe = path.join(app, "Contents/MacOS/dred-app");
+  const exe = path.join(app, program);
   const api = "src-tauri/src/update.rs", ui = "src/main.ts", lib = "src-tauri/src/lib.rs";
   const commands = fs.readFileSync(lib, "utf8");
   const source = fs.readFileSync(api, "utf8"), view = fs.readFileSync(ui, "utf8");
@@ -43,32 +46,45 @@ export async function openUpgrade({ base, publicKey, tmp, cli, expected, hash })
     fs.writeFileSync(ui, view);
     execFileSync("npm", ["run", "build"], { stdio: "inherit" });
   }
+}
+
+// Waits for the one running DRED to be the release whose executable hashes to `expected`.
+export async function checkRestart({ app, expected, hash }) {
+  const exe = path.join(app, program);
+  let stage = "waiting for replacement on disk";
+  // Tauri can exec in place. Check the inode of the mapped executable, not just
+  // the process name or the bytes at its path, which can change under it.
+  for (let i = 0; i < 90; i++) {
+    await wait(1000);
+    if (hash(fs.readFileSync(exe)) !== expected) continue;
+    const inode = String(fs.statSync(exe, { bigint: true }).ino);
+    // macOS ps can shorten the command name. Check the actual executable
+    // mapping of the only DRED process using the native file identifier.
+    const processes = spawnSync("pgrep", ["-x", "dred-app"], { encoding: "utf8" });
+    const pids = processes.stdout.trim().split(/\s+/).filter(Boolean);
+    stage = "waiting for one DRED process, found " + pids.length;
+    if (pids.length !== 1) continue;
+    const files = spawnSync("lsof", ["-a", "-p", pids[0], "-d", "txt", "-Fin"], { encoding: "utf8" });
+    stage = "waiting for mapped inode " + inode + " in PID " + pids[0] + " (lsof status " + files.status + ")";
+    if (files.status !== 0 || !files.stdout.split("\n").includes("i" + inode)) continue;
+    execFileSync("codesign", ["--verify", "--deep", "--strict", app]);
+    assert(!fs.readdirSync(path.dirname(app)).some((f) => f.startsWith(".praeco-")), "The update left files behind");
+    console.log("Update and restart loaded the signed replacement in a single running DRED.");
+    return;
+  }
+  assert.fail("The running Mac app did not restart into the verified update: " + stage);
+}
+
+export async function openUpgrade({ base, publicKey, tmp, cli, expected, hash }) {
+  const app = path.join(fs.realpathSync(tmp), "running", "DRED.app");
+  const exe = path.join(app, program);
+  buildStarter({ base, publicKey, cli, app });
   assert.notEqual(hash(fs.readFileSync(exe)), expected);
   const child = spawn(exe, [], { stdio: "inherit" });
   child.on("exit", (code, signal) => console.log("Starter exited", code, signal));
-  let stage = "waiting for replacement on disk";
   try {
-    // Tauri can exec in place. Check the inode of the mapped executable, not just
-    // the process name or the bytes at its path, which can change under it.
-    for (let i = 0; i < 90; i++) {
-      await wait(1000);
-      if (hash(fs.readFileSync(exe)) !== expected) continue;
-      const inode = String(fs.statSync(exe, { bigint: true }).ino);
-      // macOS ps can shorten the command name. Check the actual executable
-      // mapping of the only DRED process using the native file identifier.
-      const processes = spawnSync("pgrep", ["-x", "dred-app"], { encoding: "utf8" });
-      const pids = processes.stdout.trim().split(/\s+/).filter(Boolean);
-      stage = "waiting for one DRED process, found " + pids.length;
-      if (pids.length !== 1) continue;
-      const files = spawnSync("lsof", ["-a", "-p", pids[0], "-d", "txt", "-Fin"], { encoding: "utf8" });
-      stage = "waiting for mapped inode " + inode + " in PID " + pids[0] + " (lsof status " + files.status + ")";
-      if (files.status !== 0 || !files.stdout.split("\n").includes("i" + inode)) continue;
-      execFileSync("codesign", ["--verify", "--deep", "--strict", app]);
-      assert.deepEqual(fs.readdirSync(path.dirname(app)), ["DRED.app"]);
-      console.log("Update and restart loaded the signed replacement in a single running DRED.");
-      return;
-    }
-    assert.fail("The running Mac app did not restart into the verified update: " + stage);
+    await checkRestart({ app, expected, hash });
+    assert.deepEqual(fs.readdirSync(path.dirname(app)), ["DRED.app"]);
   } finally {
     child.kill();
   }

@@ -16,6 +16,10 @@ type releaseNote struct {
 // Prepend releases in publication order, newest first, including within a day.
 // Desktop notes stay hidden until the corresponding download is offered.
 var releaseHistory = []releaseNote{
+	{"Website", "0.2.25", "2027-01-02", "DRED for Mac", []string{
+		"Get the app now offers DRED 0.2.11 for Macs with Apple silicon and macOS 13 or later. Drag it into Applications and open it. Apple has checked the download, and later versions install from within DRED.",
+		"Local Server isn’t available on Mac yet.",
+	}},
 	{"Website", "0.2.24", "2027-01-01", "Release notes for addons hosted on DRED’s forge", []string{
 		"Leave What changed blank and DRED checks the forge release description, the annotated tag message and the matching version in CHANGELOG.md, in that order. DRED checks the uploaded files against the tag before using notes from the forge.",
 	}},
