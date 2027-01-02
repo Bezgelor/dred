@@ -124,11 +124,11 @@ sign a test file with the backup and verify the signature against the public key
 npm run tauri signer generate -- -w ~/dred-update-NEW.key    # copy the .pub text into KEY
 ```
 
-To release a version, from the commit it was built from:
+To release a version, tag its commit on `main` and run the **Mac release** workflow on the tag (below).
+Download its `mac-release` artifact. Then, from the tagged commit:
 
 ```sh
 npm run tauri build -- --bundles appimage         # can be done on another machine
-node mac-sign.mjs                                # on the signing Mac
 (
   export TAURI_SIGNING_PRIVATE_KEY_PATH=~/dred-update-0.1.2.key
   IFS= read -rs TAURI_SIGNING_PRIVATE_KEY_PASSWORD || exit 1
@@ -140,7 +140,32 @@ node mac-sign.mjs                                # on the signing Mac
 
 Apply Windows code signing before running `release.mjs`, as it changes the installer.
 
-On an Apple silicon Mac, use a fresh checkout of the release commit, native Node 24, Rust and Xcode.
+### The Mac downloads
+
+`.github/workflows/mac-release.yml` builds the tag on GitHub, signs it with Developer ID, has Apple notarize it and
+makes the disk image and the update archive. It then checks that a Developer ID build in `/Applications` updates
+itself to the new one. It publishes nothing and never sees the update key, so its files reach installed apps only
+after `release.mjs`.
+
+The Apple credentials are secrets of the GitHub environment `mac-release`, never of the repository. The environment
+takes jobs from `main` only, and each run waits for an approval. The job that compiles the app has no access to them.
+
+| Secret | What it is |
+|---|---|
+| `MAC_CERTIFICATE_P12` | The Developer ID Application certificate and its private key, exported as `.p12`, in base64 |
+| `MAC_CERTIFICATE_PASSWORD` | The password chosen for that export |
+| `NOTARY_KEY` | The text of the App Store Connect team API key, `AuthKey_….p8` |
+| `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID` | Shown beside the key in App Store Connect |
+
+Create the certificate with Apple's **G2** intermediate. Those from the older one all expire by 1 February 2027.
+An app that was signed and timestamped before its certificate expired keeps working.
+
+If these secrets leak, revoke the API key in App Store Connect and ask Apple to revoke the certificate. Revoking it
+can stop copies signed with it from opening. The leak alone cannot update installed apps: they want the update key.
+
+### On your own Mac instead
+
+`mac-sign.mjs` makes the same two files without GitHub. Use a fresh checkout of the release commit, native Node 24, Rust 1.95.0 and Xcode.
 In Keychain, check for a Developer ID Application identity with its private key. From the checkout run
 `node app/mac-sign.mjs`. Select the identity if prompted. The first run uses Apple's interactive
 `notarytool store-credentials DRED-notary` to save an Apple Account, team ID and app-specific password
@@ -163,7 +188,7 @@ staples the ticket before building both downloads. It signs and notarizes the di
 On success Finder opens the folder containing the disk image and the verified update archive.
 Try the downloaded image on another Mac with Gatekeeper enabled. Drag DRED to Applications,
 open it, and follow a website Install link. Keep both files together for the release step.
-CI uses ad hoc signatures and never needs Apple credentials.
+The **Desktop app** workflow signs ad hoc and never needs Apple credentials.
 
 Give the script all the files together. macOS has two: players download the disk image, and
 an installed app updates from the `.app.tar.gz`, which goes on the GitHub release only. It checks each signature against the embedded key.
@@ -182,8 +207,6 @@ version and test URLs to the updater libraries. The shipped app never accepts th
 ## Still to build
 
 * **Windows.** The publisher's update signature does not provide an Authenticode identity for SmartScreen.
-* **macOS.** CI builds are signed ad hoc, so players must allow them in System Settings. For updates, DRED checks the
-  publisher's signature, not Apple's.
 
 ## Decided (2026-12-19)
 

@@ -70,7 +70,8 @@ npx tauri build --bundles app,dmg    # the disk image players download
 node mac-archive.mjs                 # the .app.tar.gz an installed app updates from; checks the code signature
 ```
 
-The build is signed ad hoc unless you give it an Apple certificate (docs/SIGNING.md). Without one, macOS makes the player allow the app. Tick
+The build is signed ad hoc unless you give it an Apple certificate (docs/SIGNING.md). Without one, macOS makes the player allow the app.
+Releases come from the **Mac release** workflow, signed with Developer ID and notarized. Tick
 `macos` in the **Desktop app** workflow to build and try it. The app updates itself from any folder the player can write to, but not from the
 disk image, nor when macOS runs it from a temporary copy because it was not moved after the download.
 On macOS DRED finds the prefix `bezgelor-macos.sh` makes, CrossOver bottles and `~/.wine`. It does not look for
@@ -158,4 +159,4 @@ Nothing here starts WildStar: whether an addon loads in the game still takes a p
 
 ## Not yet in it
 
-An app for Intel Macs, Local Server on macOS, the launcher and client set-up of spec 6.4, and code signing.
+An app for Intel Macs, Local Server on macOS, the launcher and client set-up of spec 6.4, and code signing on Windows.

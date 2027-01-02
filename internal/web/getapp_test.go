@@ -91,7 +91,7 @@ func TestGetApp(t *testing.T) {
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15")
 	_, body = b.do(req)
 	mac, win := strings.Index(body, `href="/app/DRED_1.2.0_macos_aarch64.dmg"`), strings.Index(body, `href="/app/DRED_1.2.0_x64-setup.exe"`)
-	if mac < 0 || win < mac || !strings.Contains(body, "Open Anyway") || strings.Contains(body, "no macOS app") {
+	if mac < 0 || win < mac || !strings.Contains(body, "drag DRED into <b>Applications</b>") || strings.Contains(body, "Open Anyway") || strings.Contains(body, "no macOS app") {
 		t.Errorf("/get on a Mac: macOS at %d, Windows at %d", mac, win)
 	}
 }
